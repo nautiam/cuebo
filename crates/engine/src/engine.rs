@@ -7544,9 +7544,11 @@ mod tests {
         renderer.render(&mut [0.0; 2 * BLOCK], block_heard(11));
         let snapshot = renderer.core.snapshot();
         assert_eq!((snapshot.status, snapshot.advances), (Status::Playing, 1));
+        // Heard a block late from 100 short of the end: as far into the next track, then a block.
         assert_eq!(
-            snapshot.position, BLOCK as i64,
-            "the last track was heard on"
+            snapshot.position,
+            near + 2 * BLOCK as i64 - 200_000,
+            "the next track was heard on by as much"
         );
     }
 
