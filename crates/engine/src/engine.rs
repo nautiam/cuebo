@@ -4178,8 +4178,8 @@ impl Control {
             let runs = line.moving && line.ran == Some((line.at, line.position));
             let ran = match moving {
                 _ if sought => None,
-                // Heard running up to where the Pause stops it.
-                Some(false) if runs => Some((at, position)),
+                // Heard running into this turn, whether it stops there or plays on.
+                _ if runs => Some((at, position)),
                 _ => line.ran,
             };
             self.unheard = Some(Unheard {
