@@ -1660,12 +1660,17 @@ fn open_ids(status: &EngineStatus) -> Vec<String> {
 }
 
 /// The page's copy lacks the ids the shell learnt since: one it sends without is kept while the
-/// label is the same.
+/// label is the same. An id the page chose itself is in its copy, so sent without, it is dropped.
 fn kept_ids(before: &Settings, after: &mut Settings) {
     let keep = |old: (&Option<String>, &Option<String>),
                 new: (&Option<String>, &mut Option<String>)| {
-        if new.1.is_none() && new.0 == old.0 {
-            new.1.clone_from(old.1);
+        let learnt = old
+            .0
+            .as_deref()
+            .zip(old.1.as_deref())
+            .and_then(|(label, id)| learnt_id(label, Some(id)));
+        if new.1.is_none() && new.0 == old.0 && learnt.is_some() {
+            *new.1 = learnt;
         }
     };
     let (old, new) = (&before.audio_output, &mut after.audio_output);
@@ -3937,6 +3942,30 @@ mod tests {
             assert!(!learnt_after(&host, &handed, &status), "{why}");
             assert_eq!(host.applied().unwrap(), settings, "{why}");
         }
+    }
+
+    /// An id the page chose itself is in its copy: sent without, under the same plain label, the
+    /// page picked a device listed without one.
+    #[test]
+    fn a_plain_label_sent_without_the_id_the_page_chose_drops_it() {
+        let mut settings = on_device("USB", Some("fake:idA"));
+        settings.audio_output.ltc_slots[0] = settings::LtcSlotSetting {
+            device_id: Some("fake:idB".into()),
+            ..ltc_slot("Desk", 0)
+        };
+        let (host, fake, _handed) = learning(&settings);
+        let mut page = settings.clone();
+        page.audio_output.device_id = None;
+        page.audio_output.ltc_slots[0].device_id = None;
+        let start = fake.calls().len();
+        let saved = host.apply_saved(&page);
+        assert_eq!(saved.audio_output.device_id, None);
+        assert_eq!(saved.audio_output.ltc_slots[0].device_id, None);
+        assert_eq!(engine_calls(&fake, start), ["set_device", "set_ltc_slots"]);
+        assert_eq!(
+            lock(&fake.devices).last().unwrap().clone(),
+            Some((None, "USB".to_string()))
+        );
     }
 
     #[test]

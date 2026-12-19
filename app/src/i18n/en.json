@@ -365,6 +365,7 @@
         "failed": "Could not open the device · Cuebo tries again every second",
         "noDevice": "No audio device · Cuebo opens one when it is plugged in"
       },
+      "byName": "{{name}} (by name)",
       "notConnected": "{{name}} (not connected)",
       "refresh": "Refresh",
       "inUse": "In use: {{name}}, {{channels}} channels, {{rate}} Hz",

@@ -7243,7 +7243,10 @@ fn unix_ms_at(nanos: f64, since_epoch: Duration, now: SystemTime) -> Option<f64>
 /// Not the device `wanted` names, by its id or by the raw id its label carries. A plain label
 /// cannot tell its own device renamed from a stand-in, so that one is taken.
 fn names_another(wanted: &DeviceRef, found: &DeviceRef) -> bool {
-    let raw_of = |device: &DeviceRef| Some(device.id.as_deref()?.split_once(':')?.1.to_string());
+    let raw_of = |device: &DeviceRef| match device.id.as_deref() {
+        Some(id) => Some(id.split_once(':')?.1.to_string()),
+        None => device_watch::parts(&device.label).1.map(str::to_string),
+    };
     match (&wanted.id, device_watch::parts(&wanted.label).1) {
         (Some(_), _) => !same(wanted, found),
         (None, Some(raw)) => {
@@ -7307,6 +7310,13 @@ mod tests {
             &device("USB (id1)", Some("fake:id1"))
         ));
         assert!(names_another(&by_id, &device("USB", Some("fake:id9"))));
+    }
+
+    #[test]
+    fn a_found_device_without_an_id_is_another_by_the_raw_id_of_its_label() {
+        let by_label = DeviceRef::from("USB (id1)");
+        assert!(names_another(&by_label, &DeviceRef::from("USB (hw:2,0)")));
+        assert!(!names_another(&by_label, &DeviceRef::from("USB (id1)")));
     }
 
     #[test]

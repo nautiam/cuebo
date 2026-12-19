@@ -22,9 +22,10 @@ builds of `main` come from CI.
   tells two identical devices apart (*USB Audio (hw:CARD=USB,DEV=0)*). A device found again
   under another name is then known by itself rather than by its name. The settings file keeps
   the name too, so an older Cuebo still reads it.
-- Choosing a device again in Settings remembers that device itself, also one saved under a
-  plain name such as *USB*. The device lists find the device chosen even when its name in the
-  list has changed, and a slot never shows an identical device under the same name as its own.
+- A device saved under a plain name such as *USB* shows in Settings as *USB (by name)*, beside
+  its entry in the list: choose that entry to remember the device itself. The device lists
+  find the device chosen even when its name in the list has changed, and a slot never shows an
+  identical device under the same name as its own.
 - When slot 1 or slot 2 or 3 plays on an identical device because the one chosen is missing,
   Settings say so: *In use in place of …* for slot 1, *Connected in place of …* for slot 2
   or 3. Choose that device in the list to keep it.
