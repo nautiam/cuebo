@@ -34,7 +34,11 @@ impl Drop for Running {
 }
 
 /// Renders its blocks one after another, far faster than they are heard.
-struct Racing;
+#[derive(Default)]
+struct Racing {
+    /// Callbacks stop while set, as a device that hangs.
+    stalled: Arc<AtomicBool>,
+}
 
 impl Devices for Racing {
     fn list(&self) -> Vec<DeviceInfo> {
@@ -55,10 +59,14 @@ impl Devices for Racing {
         let mut renderer = make(RATE, 2);
         let health = Arc::new(Health::default());
         let stop = Arc::new(AtomicBool::new(false));
-        let (stopping, beat) = (stop.clone(), health.clone());
+        let (stopping, beat, stalled) = (stop.clone(), health.clone(), self.stalled.clone());
         let thread = std::thread::spawn(move || {
             let mut out = vec![0.0; BLOCK * 2];
             while !stopping.load(Ordering::SeqCst) {
+                if stalled.load(Ordering::SeqCst) {
+                    sleep(Duration::from_millis(2));
+                    continue;
+                }
                 renderer.render(&mut out, epoch.elapsed().as_nanos() as u64);
                 beat.callback();
                 sleep(Duration::from_millis(2));
@@ -120,13 +128,13 @@ fn wait_until(what: &str, done: impl Fn() -> bool) {
     }
 }
 
-#[test]
-fn the_states_told_never_go_back() {
+/// The engine on a racing device, with every transport state it tells.
+fn started(racing: Arc<Racing>) -> (Engine, Arc<Mutex<Vec<TransportState>>>) {
     let told: Arc<Mutex<Vec<TransportState>>> = Arc::default();
     let sink = told.clone();
     let engine = Engine::start_with_devices(
         loader(),
-        Arc::new(Racing),
+        racing,
         StreamConfig::in_memory_only(),
         move |event| {
             if let EngineEvent::Transport(state) = event {
@@ -137,6 +145,26 @@ fn the_states_told_never_go_back() {
     engine.set_device(Some("racing"));
     engine.load(1, Some(spec()));
     wait_until("the load", || engine.state().track_id.is_some());
+    (engine, told)
+}
+
+fn assert_never_back(told: &[TransportState]) {
+    let first = told
+        .iter()
+        .position(|state| state.track_id.is_some())
+        .unwrap();
+    for (before, state) in told.iter().zip(&told[1..]) {
+        assert!(state.seq >= before.seq, "{before:?} then {state:?}");
+    }
+    assert!(
+        told[first..].iter().all(|state| state.track_id.is_some()),
+        "{told:?}"
+    );
+}
+
+#[test]
+fn the_states_told_never_go_back() {
+    let (engine, told) = started(Arc::default());
     let mut seq = 1;
     for _ in 0..30 {
         seq += 1;
@@ -151,16 +179,50 @@ fn the_states_told_never_go_back() {
     }
     wait_until("the last seek", || engine.state().seq == seq);
     assert_ne!(engine.state().status, Status::Playing);
-    let told = told.lock().unwrap();
-    let first = told
-        .iter()
-        .position(|state| state.track_id.is_some())
-        .unwrap();
-    for (before, state) in told.iter().zip(&told[1..]) {
-        assert!(state.seq >= before.seq, "{before:?} then {state:?}");
-    }
-    assert!(
-        told[first..].iter().all(|state| state.track_id.is_some()),
-        "{told:?}"
-    );
+    assert_never_back(&told.lock().unwrap());
+}
+
+/// Sent while the device hangs, the commands are told on the line at once; when it calls back
+/// and applies them, what it applied is older than what was told.
+#[test]
+fn the_states_told_never_go_back_when_the_device_hangs_and_calls_back() {
+    let racing = Arc::new(Racing::default());
+    let (engine, told) = started(racing.clone());
+    engine.play(2);
+    wait_until("the play", || engine.state().status == Status::Playing);
+    racing.stalled.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(150));
+    engine.pause(3);
+    sleep(Duration::from_millis(20));
+    engine.seek(4, 0);
+    sleep(Duration::from_millis(20));
+    engine.play(5);
+    sleep(Duration::from_millis(20));
+    racing.stalled.store(false, Ordering::SeqCst);
+    wait_until("the last play", || engine.state().seq == 5);
+    sleep(Duration::from_millis(100));
+    assert_never_back(&told.lock().unwrap());
+}
+
+/// A Pause sent while the device hangs is told on the line it turned, with its own seq: not with
+/// the older one of the Pause the core stands on.
+#[test]
+fn a_pause_while_the_device_hangs_is_told_with_its_own_seq() {
+    let racing = Arc::new(Racing::default());
+    let (engine, told) = started(racing.clone());
+    engine.play(2);
+    wait_until("the play", || engine.state().status == Status::Playing);
+    engine.pause(3);
+    wait_until("the pause", || engine.state().seq == 3);
+    racing.stalled.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(150));
+    engine.play(4);
+    sleep(Duration::from_millis(20));
+    engine.pause(5);
+    sleep(Duration::from_millis(40));
+    assert_eq!(engine.state().seq, 5, "{:?}", told.lock().unwrap());
+    racing.stalled.store(false, Ordering::SeqCst);
+    wait_until("the last pause", || engine.state().seq == 5);
+    sleep(Duration::from_millis(100));
+    assert_never_back(&told.lock().unwrap());
 }
