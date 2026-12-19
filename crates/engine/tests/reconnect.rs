@@ -1904,6 +1904,40 @@ fn resumed_after_a_stand(play: bool, resume: Duration) -> Resumed {
     }
 }
 
+/// Return to start on, a Pause sent while "A" stands, then "A" calls back again: the transport
+/// goes back to where the play started, as on a device that runs.
+#[test]
+fn a_pause_while_the_device_stands_returns_to_start_when_the_device_calls_back() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let plug = fake.plug("A", None);
+    plug.skips_mute.store(true, Ordering::SeqCst);
+    let engine = start(&fake);
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    engine.set_return_to_start(2, true);
+    wait_until("loaded", || engine.state().track_id.is_some());
+    let started = engine.state().position_samples;
+    engine.play(3);
+    wait_until("A plays", || {
+        engine.state().status == Status::Playing && device(&engine).as_deref() == Some("A")
+    });
+    sleep(Duration::from_millis(500));
+    plug.mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(300));
+    engine.pause(4);
+    sleep(Duration::from_millis(300));
+    plug.mute.store(false, Ordering::SeqCst);
+    sleep(Duration::from_millis(500));
+    let state = engine.state();
+    assert_eq!(device(&engine).as_deref(), Some("A"), "taken as lost");
+    assert_eq!(state.status, Status::Paused);
+    assert!(
+        (state.position_samples - started).abs() <= FRAME,
+        "stands at {}, started at {started}",
+        state.position_samples
+    );
+}
+
 /// A frame at 30 fps.
 const FRAME: i64 = RATE as i64 / 30;
 

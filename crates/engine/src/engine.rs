@@ -2902,7 +2902,7 @@ impl Control {
                 let follows = self.open_unheard();
                 self.turn_unheard(None, Some(false));
                 self.send(Command::Pause { seq });
-                self.land_on_line();
+                self.land_pause_on_line();
                 self.line_took_all(follows);
             }
             Message::Seek(seq, position, _) => {
@@ -4183,6 +4183,14 @@ impl Control {
         if self.device_still() && self.device_callbacks() > 0 {
             let at = line.at.saturating_duration_since(self.epoch).as_nanos() as u64;
             self.jump(line.position, false, Some((at, line.came)));
+        }
+    }
+
+    /// A core that returns to start at a Pause goes back there itself: the line does not know
+    /// where the play started.
+    fn land_pause_on_line(&mut self) {
+        if !self.return_to_start {
+            self.land_on_line();
         }
     }
 
@@ -6355,7 +6363,7 @@ impl Control {
                     let follows = self.open_unheard();
                     self.turn_unheard(None, Some(false));
                     self.send(Command::Pause { seq });
-                    self.land_on_line();
+                    self.land_pause_on_line();
                     self.line_took_all(follows);
                 }
             }
