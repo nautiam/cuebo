@@ -281,6 +281,9 @@ pub const DEFAULT_CACHE_CAP_GB: f64 = 20.0;
 pub struct AudioOutput {
     /// None is the operating system's default output.
     pub device: Option<String>,
+    /// The backend's id of `device`, with its host; the label stays for an older Cuebo.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
     /// By device name; a device not listed gets the default routing.
     pub routes: BTreeMap<String, Vec<ChannelSource>>,
     pub volume_db: f64,
@@ -295,6 +298,7 @@ impl Default for AudioOutput {
     fn default() -> Self {
         Self {
             device: None,
+            device_id: None,
             routes: BTreeMap::new(),
             volume_db: 0.0,
             ltc_slots: vec![LtcSlotSetting::default(); LTC_SLOT_COUNT],
@@ -308,6 +312,8 @@ impl Default for AudioOutput {
 pub struct LtcSlotSetting {
     pub enabled: bool,
     pub device: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
     pub delay_ms: i32,
     /// Off in a file from before it: a device routed for music must not start playing it.
     pub music: bool,
@@ -336,6 +342,7 @@ fn ltc_slots<'de, D: serde::Deserializer<'de>>(
                     .and_then(serde_json::Value::as_str)
                     .filter(|name| !name.trim().is_empty())
                     .map(str::to_string),
+                device_id: None,
                 delay_ms,
                 music: slot.get("music") == Some(&serde_json::Value::Bool(true)),
             }
@@ -1663,6 +1670,7 @@ mod tests {
         Settings {
             audio_output: AudioOutput {
                 device: Some("Scarlett 4i4".into()),
+                device_id: None,
                 routes: BTreeMap::from([(
                     "Scarlett 4i4".to_string(),
                     vec![
@@ -1834,6 +1842,7 @@ mod tests {
         LtcSlotSetting {
             enabled,
             device: device.map(str::to_string),
+            device_id: None,
             delay_ms,
             music: false,
         }

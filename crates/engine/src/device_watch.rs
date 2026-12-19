@@ -279,6 +279,26 @@ fn found_names(
         .collect()
 }
 
+/// ALSA ids that name a card by its index count as none: the index can point at another card
+/// after a replug.
+pub fn stored_id(display: &str) -> Option<String> {
+    let (host, id) = display.split_once(':')?;
+    if host.is_empty() || id.is_empty() {
+        return None;
+    }
+    let by_index = host == "alsa"
+        && id.split_once(':').is_some_and(|(_, args)| {
+            args.split(',').enumerate().any(|(place, arg)| {
+                arg.strip_prefix("CARD=")
+                    .or((place == 0).then_some(arg))
+                    .is_some_and(|card| {
+                        !card.is_empty() && card.bytes().all(|b| b.is_ascii_digit())
+                    })
+            })
+        });
+    (!by_index).then(|| display.to_string())
+}
+
 /// The base name and id a listed name was made from: "name (id)", "name #n", or both.
 pub(crate) fn parts(label: &str) -> (&str, Option<&str>) {
     let label = match label.rsplit_once(" #") {

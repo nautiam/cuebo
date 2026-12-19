@@ -11,7 +11,7 @@ use cpal::{
 };
 
 pub(crate) use crate::device_watch::unique_names;
-use crate::device_watch::{CpalNames, DeviceNames, Listed};
+use crate::device_watch::{stored_id, CpalNames, DeviceNames, Listed};
 use crate::engine::{no_device_named, DeviceInfo, DeviceRef, OpenDevice, Problem};
 use crate::ltc_out::LtcRenderer;
 use crate::outputs::{Devices, Health, Opened, Renderer};
@@ -72,26 +72,6 @@ pub(crate) fn device_name(device: &Device) -> String {
 
 pub(crate) fn device_id(device: &Device) -> Option<String> {
     device.id().ok().map(|id| id.id().to_string())
-}
-
-/// ALSA ids that name a card by its index count as none: the index can point at another card
-/// after a replug.
-pub(crate) fn stored_id(display: &str) -> Option<String> {
-    let (host, id) = display.split_once(':')?;
-    if host.is_empty() || id.is_empty() {
-        return None;
-    }
-    let by_index = host == "alsa"
-        && id.split_once(':').is_some_and(|(_, args)| {
-            args.split(',').enumerate().any(|(place, arg)| {
-                arg.strip_prefix("CARD=")
-                    .or((place == 0).then_some(arg))
-                    .is_some_and(|card| {
-                        !card.is_empty() && card.bytes().all(|b| b.is_ascii_digit())
-                    })
-            })
-        });
-    (!by_index).then(|| display.to_string())
 }
 
 pub(crate) fn device_ref_id(device: &Device) -> Option<String> {

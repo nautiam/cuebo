@@ -8,11 +8,11 @@ use std::sync::{mpsc, Arc, Mutex, OnceLock, PoisonError, RwLock};
 use cuebo_engine::chase::{ChaseConfig, ChaseState, InputProblem, TimecodeSample, TimecodeSource};
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, AuxFailure, AuxSpec, AuxState, ChaseMode, ChaseSetup, DeviceInfo,
-    Driver, EndAction, Engine, EngineEvent, EngineStatus, InProblem, InterfaceInfo, Levels,
-    LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus, MediaReason, MtcConfig, MusicSlotState,
-    MusicSlotStatus, OpenDevice, OscDestination, OscEvent, OscOutState, OscOutStatus, OutputState,
-    Problem, SlotLevels, SlotMix, Status, StreamConfig, TimecodeInStatus, TrackSpec,
-    TransportState,
+    DeviceRef, Driver, EndAction, Engine, EngineEvent, EngineStatus, InProblem, InterfaceInfo,
+    Levels, LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus, MediaReason, MtcConfig,
+    MusicSlotState, MusicSlotStatus, OpenDevice, OscDestination, OscEvent, OscOutState,
+    OscOutStatus, OutputState, Problem, SlotLevels, SlotMix, Status, StreamConfig,
+    TimecodeInStatus, TrackSpec, TransportState,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -29,7 +29,7 @@ pub trait EngineControl: Send + Sync {
     fn devices(&self) -> Vec<DeviceInfo>;
     fn midi_ports(&self) -> Vec<String>;
     fn status(&self) -> EngineStatus;
-    fn set_device(&self, name: Option<&str>);
+    fn set_device(&self, device: Option<DeviceRef>);
     fn set_routing(&self, map: &[cuebo_engine::ChannelSource]);
     fn set_levels(&self, levels: Levels);
     fn set_mtc(&self, config: MtcConfig);
@@ -67,8 +67,8 @@ impl EngineControl for Engine {
     fn status(&self) -> EngineStatus {
         Engine::status(self)
     }
-    fn set_device(&self, name: Option<&str>) {
-        Engine::set_device(self, name)
+    fn set_device(&self, device: Option<DeviceRef>) {
+        Engine::set_device_ref(self, device)
     }
     fn set_routing(&self, map: &[cuebo_engine::ChannelSource]) {
         Engine::set_routing(self, map)
@@ -1587,7 +1587,7 @@ pub fn apply(host: &AudioHost, before: Option<&Settings>, after: &Settings) {
         lock(&host.routes).map = output.routes.clone();
     }
     if device_changed {
-        engine.set_device(output.device.as_deref());
+        engine.set_device(output.device.as_deref().map(DeviceRef::from));
     }
     let music = engine.status();
     let open = music.device.as_ref();
@@ -2027,7 +2027,7 @@ mod tests {
                 output_delay_ms: 0,
             })
         }
-        fn set_device(&self, _: Option<&str>) {
+        fn set_device(&self, _: Option<DeviceRef>) {
             self.call("set_device");
         }
         fn set_routing(&self, map: &[cuebo_engine::ChannelSource]) {
@@ -3419,6 +3419,7 @@ mod tests {
         settings::LtcSlotSetting {
             enabled: true,
             device: Some(device.into()),
+            device_id: None,
             delay_ms,
             music: false,
         }
@@ -3568,6 +3569,7 @@ mod tests {
                 behind: false,
                 joining: false,
                 stand_in: false,
+                wanted_id: None,
             }],
             ..stopped_status().clone()
         };
@@ -3616,6 +3618,7 @@ mod tests {
             wanted: wanted.map(Into::into),
             last_channels: Some(2),
             stand_in: false,
+            wanted_id: None,
         }
     }
 
@@ -3713,6 +3716,7 @@ mod tests {
             behind: false,
             joining: false,
             stand_in: false,
+            wanted_id: None,
         }
     }
 
