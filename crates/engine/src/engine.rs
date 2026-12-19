@@ -6612,11 +6612,8 @@ impl Control {
                         LtcSlotState::Lost | LtcSlotState::Failed => {
                             self.open_ltc_as(index, Some(&found.device))
                         }
-                        // Slot 1 already plays a stand-in. Without an id, its own device renamed
-                        // reads as a stand-in, so that one is taken.
-                        LtcSlotState::WithMusicInstead
-                            if wanted.id.is_some() && !same(&wanted, &found.device) =>
-                        {
+                        // Slot 1 already plays a stand-in.
+                        LtcSlotState::WithMusicInstead if names_another(&wanted, &found.device) => {
                             self.ltc_slots[index].turned_down = Some(found.device.clone());
                         }
                         LtcSlotState::WithMusicInstead => {
@@ -7043,6 +7040,19 @@ fn unix_ms_at(nanos: f64, since_epoch: Duration, now: SystemTime) -> Option<f64>
     Some(now_ms - since_epoch.as_secs_f64() * 1000.0 + nanos / 1e6)
 }
 
+/// Not the device `wanted` names, by its id or by the raw id its label carries. A plain label
+/// cannot tell its own device renamed from a stand-in, so that one is taken.
+fn names_another(wanted: &DeviceRef, found: &DeviceRef) -> bool {
+    let raw_of = |device: &DeviceRef| Some(device.id.as_deref()?.split_once(':')?.1.to_string());
+    match (&wanted.id, device_watch::parts(&wanted.label).1) {
+        (Some(_), _) => !same(wanted, found),
+        (None, Some(raw)) => {
+            found.label != wanted.label && raw_of(found).is_some_and(|found| found != raw)
+        }
+        (None, None) => false,
+    }
+}
+
 /// WASAPI's default reroutes its stream to another device: the id would not stay.
 fn ran_on_id(chosen: &Option<Option<DeviceRef>>, id: Option<String>) -> Option<String> {
     id.filter(|id| !(matches!(chosen, Some(None)) && id.starts_with("wasapi:")))
@@ -7062,6 +7072,42 @@ mod tests {
     use super::*;
     use crate::slot_follow::{follow, FollowConfig, FollowMode};
     use std::io::Write;
+
+    #[test]
+    fn a_found_device_is_another_by_its_id_or_the_raw_id_of_the_label() {
+        let device = |label: &str, id: Option<&str>| DeviceRef {
+            id: id.map(Into::into),
+            ..label.into()
+        };
+        let by_label = device("USB (id1)", None);
+        assert!(names_another(
+            &by_label,
+            &device("USB (id9)", Some("fake:id9"))
+        ));
+        assert!(
+            !names_another(&by_label, &device("USB", Some("fake:id1"))),
+            "renamed"
+        );
+        assert!(
+            !names_another(&by_label, &device("USB", None)),
+            "no id to tell"
+        );
+        let own_brackets = device("Speakers (Realtek)", None);
+        assert!(!names_another(
+            &own_brackets,
+            &device("Speakers (Realtek)", Some("wasapi:{1}"))
+        ));
+        assert!(!names_another(
+            &device("USB", None),
+            &device("USB", Some("fake:id9"))
+        ));
+        let by_id = device("USB", Some("fake:id1"));
+        assert!(!names_another(
+            &by_id,
+            &device("USB (id1)", Some("fake:id1"))
+        ));
+        assert!(names_another(&by_id, &device("USB", Some("fake:id9"))));
+    }
 
     #[test]
     fn the_default_device_keeps_its_id_unless_wasapi_reroutes_it() {
