@@ -2185,6 +2185,41 @@ fn a_timecode_gone_while_the_device_stands_on_a_chase_play_pauses() {
     assert!(at >= ran - FRAME, "paused at {at}, told playing at {ran}");
 }
 
+/// The chase paused for want of timecode while "A" stands, and "A" calls back again: the
+/// transport stays where the pause was told, not back where the core stood.
+#[test]
+fn a_timecode_gone_while_the_device_stands_holds_where_it_was_told_when_the_device_calls_back() {
+    let fake = chasing_fake();
+    let plug = fake.plug("A", None);
+    plug.skips_mute.store(true, Ordering::SeqCst);
+    let (engine, sent) = chasing(&fake);
+    sleep(Duration::from_millis(1_000));
+    sent.stopped.store(true, Ordering::SeqCst);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    sleep(Duration::from_millis(300));
+    plug.mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    sent.stopped.store(false, Ordering::SeqCst);
+    told_playing_at_once(&engine, started);
+    sent.gone.store(true, Ordering::SeqCst);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    let told = engine.state().position_samples;
+    sleep(Duration::from_millis(100));
+    plug.mute.store(false, Ordering::SeqCst);
+    let resumed = Instant::now();
+    let mut least = told;
+    while resumed.elapsed() < Duration::from_millis(500) {
+        least = least.min(engine.state().position_samples);
+        sleep(Duration::from_millis(3));
+    }
+    assert_eq!(device(&engine).as_deref(), Some("A"), "taken as lost");
+    assert!(
+        least >= told - FRAME,
+        "told paused at {told}, went back to {least}"
+    );
+}
+
 /// When, from now until `until`, the transport was first told not playing.
 fn paused_while(engine: &Engine, until: Instant) -> Option<Duration> {
     told_while(engine, until).0

@@ -2902,6 +2902,7 @@ impl Control {
                 let follows = self.open_unheard();
                 self.turn_unheard(None, Some(false));
                 self.send(Command::Pause { seq });
+                self.land_on_line();
                 self.line_took_all(follows);
             }
             Message::Seek(seq, position, _) => {
@@ -4173,7 +4174,8 @@ impl Control {
     }
 
     /// A core heard, then standing, comes in on the line once it calls back again, not late by
-    /// as long as it stood. Sent after the Play, which drops a landing sent before it.
+    /// as long as it stood, or stays where it stops. Sent after the Play or Pause, which drops
+    /// a landing sent before it; a core paused never lands it, only seeks.
     fn land_on_line(&mut self) {
         let Some(line) = self.unheard.filter(|line| line.loads == self.current) else {
             return;
@@ -6353,6 +6355,7 @@ impl Control {
                     let follows = self.open_unheard();
                     self.turn_unheard(None, Some(false));
                     self.send(Command::Pause { seq });
+                    self.land_on_line();
                     self.line_took_all(follows);
                 }
             }
