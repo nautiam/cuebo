@@ -1660,12 +1660,17 @@ fn open_ids(status: &EngineStatus) -> Vec<String> {
 }
 
 /// The page's copy lacks the ids the shell learnt since: one it sends without is kept while the
-/// label is the same.
+/// label is the same. An id the page chose itself is in its copy, so sent without, it is dropped.
 fn kept_ids(before: &Settings, after: &mut Settings) {
     let keep = |old: (&Option<String>, &Option<String>),
                 new: (&Option<String>, &mut Option<String>)| {
-        if new.1.is_none() && new.0 == old.0 {
-            new.1.clone_from(old.1);
+        let learnt = old
+            .0
+            .as_deref()
+            .zip(old.1.as_deref())
+            .and_then(|(label, id)| learnt_id(label, Some(id)));
+        if new.1.is_none() && new.0 == old.0 && learnt.is_some() {
+            *new.1 = learnt;
         }
     };
     let (old, new) = (&before.audio_output, &mut after.audio_output);
