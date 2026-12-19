@@ -3020,3 +3020,88 @@ fn a_chase_that_reaches_the_end_while_its_device_comes_back_holds_there() {
         "{brief:?}"
     );
 }
+
+/// While "A" stands, a Seek to music that never reads is replaced by a newer one; "A" calls
+/// back while the newer one waits for its blocks: what the first one sought is never played.
+#[test]
+fn a_seek_a_newer_one_replaced_while_the_device_stands_is_never_played() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let path = dir.path().join("long.wav");
+    let seconds = 6;
+    let mut writer = hound::WavWriter::create(
+        &path,
+        hound::WavSpec {
+            channels: 2,
+            sample_rate: RATE,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )
+    .unwrap();
+    for i in 0..RATE as usize * seconds * 2 {
+        writer.write_sample((i % 20_000) as i16).unwrap();
+    }
+    writer.finalize().unwrap();
+    let fake = Fake::new(&[("A", None, true)]);
+    let plug = fake.plug("A", None);
+    plug.skips_mute.store(true, Ordering::SeqCst);
+    let devices: Arc<dyn Devices> = fake.clone();
+    let engine = Engine::start_with_devices(
+        Arc::new(cuebo_engine::load_media),
+        devices,
+        StreamConfig {
+            in_memory_max_seconds: 1.0,
+            block_frames: 4_096,
+            ahead_seconds: 0.5,
+            ahead_seconds_while_caching: 0.5,
+            behind_seconds: 0.2,
+            ..StreamConfig::new(cache.clone())
+        },
+        |_| {},
+    );
+    engine.set_device(Some("A"));
+    engine.load(
+        1,
+        Some(TrackSpec {
+            media: Some(path),
+            frames: u64::from(RATE) * seconds as u64,
+            ..spec()
+        }),
+    );
+    engine.play(2);
+    wait_until("A plays", || {
+        engine.state().status == Status::Playing && device(&engine).as_deref() == Some("A")
+    });
+    // Blocks 0 to 23 still read.
+    let file = std::fs::read_dir(&cache)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|e| e == "pcm"))
+        .unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(file)
+        .unwrap()
+        .set_len(4_096 + 24 * 4_096 * 8)
+        .unwrap();
+    plug.mute.store(true, Ordering::SeqCst);
+    // Past a stall, well short of a loss.
+    sleep(Duration::from_millis(300));
+    engine.seek(3, i64::from(RATE) * 4);
+    // Block 24 never reads: this one waits its quarter second, and "A" calls back meanwhile.
+    engine.seek(4, 23 * 4_096);
+    sleep(Duration::from_millis(50));
+    plug.mute.store(false, Ordering::SeqCst);
+    // The newer one lands on its line, past what reads: only what came before it counts.
+    let mut before = 0;
+    wait_until("the newer seek", || {
+        let underruns = engine.status().underruns;
+        let newer = engine.state().seq >= 4;
+        if !newer {
+            before = underruns;
+        }
+        newer
+    });
+    assert_eq!(before, 0, "the seek replaced was played");
+}
