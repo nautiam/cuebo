@@ -2466,6 +2466,37 @@ fn wait_up_to(wait: Duration, mut done: impl FnMut() -> bool) {
 /// The device slot 1 was set to, back while slot 1 runs on a twin, is the slot's: slot 1 no
 /// longer waits for it.
 #[test]
+fn a_slot_on_the_device_slot_1_was_set_to_by_label_is_its_own_once_slot_1_runs_on_a_twin() {
+    let fake = Fake::new(&[
+        ("USB", Some("id1"), true),
+        ("USB", Some("id2"), true),
+        ("USB", Some("id3"), false),
+    ]);
+    let engine = start_loading(&fake, ramp());
+    engine.set_device(Some("USB (id1)"));
+    wait_until("on id1", || device(&engine).as_deref() == Some("USB (id1)"));
+    engine.set_ltc_slots(vec![ltc_slot("USB (id1)"), None]);
+    wait_until("with the music", || {
+        slot_2(&engine).state == LtcSlotState::SameAsMusic
+    });
+    fake.unplug("USB", Some("id2"));
+    fake.unplug("USB", Some("id1"));
+    wait_until("lost", || device(&engine).is_none());
+    fake.plug_in("USB", Some("id3"));
+    wait_until("on the twin", || device(&engine).as_deref() == Some("USB"));
+    fake.plug_in("USB", Some("id1"));
+    wait_up_to(Duration::from_secs(3), || {
+        slot_2(&engine).state == LtcSlotState::Running
+    });
+    let slot = slot_2(&engine);
+    assert_eq!(
+        (slot.state, slot.device.map(|open| open.name)),
+        (LtcSlotState::Running, Some("USB (id1)".to_string())),
+        "slot 2 back on its own device"
+    );
+}
+
+#[test]
 fn a_slot_on_the_device_slot_1_was_set_to_is_its_own_once_slot_1_runs_on_a_twin() {
     let fake = Fake::new(&[
         ("USB", Some("id1"), true),
