@@ -6,11 +6,17 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::engine::DeviceRef;
+
 pub const WATCH_EVERY: Duration = Duration::from_secs(1);
 
 /// Each device as its name and id, as `unique_names` takes them.
 pub trait DeviceNames: Send + Sync {
     fn outputs(&self) -> Vec<(String, Option<String>)>;
+    /// `outputs` with each one's stored id.
+    fn outputs_with_ids(&self) -> Vec<Listed> {
+        with_no_ids(self.outputs())
+    }
     fn inputs(&self) -> Vec<(String, Option<String>)>;
     /// None also where the system cannot tell: ALSA always has a "default".
     fn default_output(&self) -> Option<String>;
@@ -24,12 +30,22 @@ pub enum Kind {
     DefaultOutput,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// A listed device: its name, the backend's id as labels carry it, and its stored id.
+pub type Listed = (String, Option<String>, Option<String>);
+
+pub fn with_no_ids(listed: Vec<(String, Option<String>)>) -> Vec<Listed> {
+    listed
+        .into_iter()
+        .map(|(name, id)| (name, id, None))
+        .collect()
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct Wanted {
-    pub outputs: Vec<String>,
+    pub outputs: Vec<DeviceRef>,
     pub inputs: Vec<String>,
     /// Open on other slots: never given to a wanted name, so a twin is not taken for it.
-    pub outputs_in_use: Vec<String>,
+    pub outputs_in_use: Vec<DeviceRef>,
     pub inputs_in_use: Vec<String>,
     /// Slot 1 is on System default and has no device.
     pub default_output: bool,
@@ -41,19 +57,47 @@ impl Wanted {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Found {
-    pub kind: Kind,
-    pub wanted: String,
-    pub device: String,
+fn exact(a: &DeviceRef, b: &DeviceRef) -> bool {
+    a.id == b.id && a.label == b.label && a.base == b.base
 }
 
-type Listed = Vec<(String, Option<String>)>;
+fn all_exact(a: &[DeviceRef], b: &[DeviceRef]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| exact(a, b))
+}
+
+impl PartialEq for Wanted {
+    fn eq(&self, other: &Self) -> bool {
+        all_exact(&self.outputs, &other.outputs)
+            && all_exact(&self.outputs_in_use, &other.outputs_in_use)
+            && self.inputs == other.inputs
+            && self.inputs_in_use == other.inputs_in_use
+            && self.default_output == other.default_output
+    }
+}
+
+impl Eq for Wanted {}
+
+#[derive(Clone, Debug)]
+pub struct Found {
+    pub kind: Kind,
+    pub wanted: DeviceRef,
+    pub device: DeviceRef,
+}
+
+impl PartialEq for Found {
+    fn eq(&self, other: &Self) -> bool {
+        self.kind == other.kind
+            && exact(&self.wanted, &other.wanted)
+            && exact(&self.device, &other.device)
+    }
+}
+
+impl Eq for Found {}
 
 struct State {
     wanted: Wanted,
     /// The outputs at the last look for System default; None until the first look.
-    default_seen: Option<Listed>,
+    default_seen: Option<Vec<Listed>>,
     /// Counts the times System default was wanted afresh, so a look begun before one of
     /// them does not put back its list.
     default_epoch: u64,
@@ -160,7 +204,7 @@ fn run(shared: &Shared, host: &dyn DeviceNames, every: Duration, mut found: impl
         let mut back = Vec::new();
         let mut seen = None;
         if !wanted.outputs.is_empty() || wanted.default_output {
-            let listed = host.outputs();
+            let listed = host.outputs_with_ids();
             back.extend(found_names(
                 Kind::Output,
                 &wanted.outputs,
@@ -174,19 +218,22 @@ fn run(shared: &Shared, host: &dyn DeviceNames, every: Duration, mut found: impl
                 if host.default_output().is_some() || plugged {
                     back.push(Found {
                         kind: Kind::DefaultOutput,
-                        wanted: String::new(),
-                        device: String::new(),
+                        wanted: DeviceRef::from(""),
+                        device: DeviceRef::from(""),
                     });
                 }
                 seen = Some(sorted);
             }
         }
         if !wanted.inputs.is_empty() {
-            let listed = host.inputs();
+            let listed = with_no_ids(host.inputs());
+            let refs = |labels: &[String]| -> Vec<DeviceRef> {
+                labels.iter().map(|label| label.as_str().into()).collect()
+            };
             back.extend(found_names(
                 Kind::Input,
-                &wanted.inputs,
-                &wanted.inputs_in_use,
+                &refs(&wanted.inputs),
+                &refs(&wanted.inputs_in_use),
                 &listed,
             ));
         }
@@ -198,16 +245,17 @@ fn run(shared: &Shared, host: &dyn DeviceNames, every: Duration, mut found: impl
         // to its twin's name before it is opened.
         for item in &back {
             let wanted = &mut state.wanted;
-            let (names, in_use) = match item.kind {
-                Kind::Output => (&mut wanted.outputs, &mut wanted.outputs_in_use),
-                Kind::Input => (&mut wanted.inputs, &mut wanted.inputs_in_use),
-                Kind::DefaultOutput => {
-                    wanted.default_output = false;
-                    continue;
+            match item.kind {
+                Kind::Output => {
+                    wanted.outputs.retain(|name| !exact(name, &item.wanted));
+                    wanted.outputs_in_use.push(item.wanted.clone());
                 }
-            };
-            names.retain(|name| *name != item.wanted);
-            in_use.push(item.wanted.clone());
+                Kind::Input => {
+                    wanted.inputs.retain(|name| *name != item.wanted.label);
+                    wanted.inputs_in_use.push(item.wanted.label.clone());
+                }
+                Kind::DefaultOutput => wanted.default_output = false,
+            }
         }
         drop(state);
         back.into_iter().for_each(&mut found);
@@ -215,7 +263,12 @@ fn run(shared: &Shared, host: &dyn DeviceNames, every: Duration, mut found: impl
     }
 }
 
-fn found_names(kind: Kind, wanted: &[String], in_use: &[String], listed: &Listed) -> Vec<Found> {
+fn found_names(
+    kind: Kind,
+    wanted: &[DeviceRef],
+    in_use: &[DeviceRef],
+    listed: &[Listed],
+) -> Vec<Found> {
     matches(wanted, in_use, listed)
         .into_iter()
         .map(|(wanted, device)| Found {
@@ -227,7 +280,7 @@ fn found_names(kind: Kind, wanted: &[String], in_use: &[String], listed: &Listed
 }
 
 /// The base name and id a listed name was made from: "name (id)", "name #n", or both.
-fn parts(label: &str) -> (&str, Option<&str>) {
+pub(crate) fn parts(label: &str) -> (&str, Option<&str>) {
     let label = match label.rsplit_once(" #") {
         Some((rest, place)) if !place.is_empty() && place.bytes().all(|b| b.is_ascii_digit()) => {
             rest
@@ -249,21 +302,25 @@ fn parts(label: &str) -> (&str, Option<&str>) {
 /// device of that base name whose id no other name holds: a second one leaves it unfound, and
 /// so does a device in use that cannot be told from it. A device goes to one name only.
 pub(crate) fn matches(
-    wanted: &[String],
-    in_use: &[String],
-    listed: &[(String, Option<String>)],
-) -> Vec<(String, String)> {
-    let labels = unique_names(listed);
-    let bases: Vec<&str> = listed.iter().map(|(name, _)| name.trim()).collect();
-    let ids: Vec<Option<&str>> = listed.iter().map(|(_, id)| id.as_deref()).collect();
+    wanted: &[DeviceRef],
+    in_use: &[DeviceRef],
+    listed: &[Listed],
+) -> Vec<(DeviceRef, DeviceRef)> {
+    let named: Vec<(String, Option<String>)> = listed
+        .iter()
+        .map(|(name, id, _)| (name.clone(), id.clone()))
+        .collect();
+    let labels = unique_names(&named);
+    let bases: Vec<&str> = listed.iter().map(|(name, _, _)| name.trim()).collect();
+    let ids: Vec<Option<&str>> = listed.iter().map(|(_, id, _)| id.as_deref()).collect();
     let held: HashSet<&str> = wanted
         .iter()
         .chain(in_use)
-        .filter_map(|name| parts(name).1)
+        .filter_map(|device| parts(&device.label).1)
         .collect();
-    let same_or_id = |name: &str, i: usize| {
-        let (base, id) = parts(name);
-        labels[i] == name || (id.is_some() && bases[i] == base && ids[i] == id)
+    let same_or_id = |device: &DeviceRef, i: usize| {
+        let (_, id) = parts(&device.label);
+        labels[i] == device.label || (id.is_some() && bases[i] == device.base && ids[i] == id)
     };
     let mut taken = vec![false; listed.len()];
     let mut unplaced = HashSet::new();
@@ -271,12 +328,12 @@ pub(crate) fn matches(
         match (0..listed.len()).find(|&i| same_or_id(name, i)) {
             Some(at) => taken[at] = true,
             None => {
-                unplaced.insert(parts(name).0);
+                unplaced.insert(name.base.as_str());
             }
         }
     }
     let mut out: Vec<Option<usize>> = vec![None; wanted.len()];
-    let mut pass = |fits: &dyn Fn(&str, usize) -> bool, only: bool| {
+    let mut pass = |fits: &dyn Fn(&DeviceRef, usize) -> bool, only: bool| {
         for (index, name) in wanted.iter().enumerate() {
             if out[index].is_some() {
                 continue;
@@ -293,19 +350,19 @@ pub(crate) fn matches(
             }
         }
     };
-    pass(&|name, i| labels[i] == name, false);
+    pass(&|device, i| labels[i] == device.label, false);
     pass(
-        &|name, i| {
-            let (base, id) = parts(name);
-            id.is_some() && bases[i] == base && ids[i] == id
+        &|device, i| {
+            let (_, id) = parts(&device.label);
+            id.is_some() && bases[i] == device.base && ids[i] == id
         },
         false,
     );
     pass(
-        &|name, i| {
-            let (base, own) = parts(name);
-            bases[i] == base
-                && !unplaced.contains(base)
+        &|device, i| {
+            let (_, own) = parts(&device.label);
+            bases[i] == device.base
+                && !unplaced.contains(device.base.as_str())
                 && ids[i].is_none_or(|id| Some(id) == own || !held.contains(id))
         },
         true,
@@ -313,7 +370,15 @@ pub(crate) fn matches(
     wanted
         .iter()
         .zip(out)
-        .filter_map(|(name, at)| Some((name.clone(), labels[at?].clone())))
+        .filter_map(|(device, at)| {
+            let at = at?;
+            let found = DeviceRef {
+                id: listed[at].2.clone(),
+                label: labels[at].clone(),
+                base: bases[at].to_string(),
+            };
+            Some((device.clone(), found))
+        })
         .collect()
 }
 
@@ -366,6 +431,21 @@ impl DeviceNames for CpalNames {
             .unwrap_or_default()
     }
 
+    fn outputs_with_ids(&self) -> Vec<Listed> {
+        use cpal::traits::HostTrait;
+        let host = cpal::default_host();
+        host.output_devices()
+            .map(|devices| {
+                devices
+                    .map(|d| {
+                        let (name, id) = named(&d);
+                        (name, id, crate::device::device_ref_id(&d))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     fn inputs(&self) -> Vec<(String, Option<String>)> {
         use cpal::traits::HostTrait;
         let host = cpal::default_host();
@@ -408,6 +488,13 @@ mod tests {
             .collect()
     }
 
+    fn labels(found: Vec<(DeviceRef, DeviceRef)>) -> Vec<(String, String)> {
+        found
+            .into_iter()
+            .map(|(wanted, device)| (wanted.label, device.label))
+            .collect()
+    }
+
     fn found(wanted: &[&str], devices: &[(&str, Option<&str>)]) -> Vec<(String, String)> {
         found_beside(wanted, &[], devices)
     }
@@ -417,13 +504,12 @@ mod tests {
         in_use: &[&str],
         devices: &[(&str, Option<&str>)],
     ) -> Vec<(String, String)> {
-        let strings = |names: &[&str]| {
-            names
-                .iter()
-                .map(|name| name.to_string())
-                .collect::<Vec<_>>()
-        };
-        matches(&strings(wanted), &strings(in_use), &listed(devices))
+        let refs = |names: &[&str]| names.iter().map(|&name| name.into()).collect::<Vec<_>>();
+        labels(matches(
+            &refs(wanted),
+            &refs(in_use),
+            &with_no_ids(listed(devices)),
+        ))
     }
 
     fn pair(wanted: &str, device: &str) -> (String, String) {

@@ -11,7 +11,7 @@ use cpal::{
 };
 
 pub(crate) use crate::device_watch::unique_names;
-use crate::device_watch::{CpalNames, DeviceNames};
+use crate::device_watch::{CpalNames, DeviceNames, Listed};
 use crate::engine::{no_device_named, DeviceInfo, DeviceRef, OpenDevice, Problem};
 use crate::ltc_out::LtcRenderer;
 use crate::outputs::{Devices, Health, Opened, Renderer};
@@ -297,6 +297,10 @@ impl Devices for Cpal {
         CpalNames.outputs()
     }
 
+    fn outputs_with_ids(&self) -> Vec<Listed> {
+        CpalNames.outputs_with_ids()
+    }
+
     fn inputs(&self) -> Vec<(String, Option<String>)> {
         CpalNames.inputs()
     }
@@ -532,6 +536,7 @@ mod tests {
         let target = DeviceRef {
             id: Some("alsa:id2".to_string()),
             label: "USB".to_string(),
+            base: "USB".to_string(),
         };
         assert_eq!(pick(&listed(), &target), Some(1));
     }
@@ -541,6 +546,7 @@ mod tests {
         let target = DeviceRef {
             id: Some("alsa:id9".to_string()),
             label: "USB (id1)".to_string(),
+            base: "USB".to_string(),
         };
         assert_eq!(pick(&listed(), &target), None);
     }

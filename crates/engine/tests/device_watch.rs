@@ -72,7 +72,7 @@ fn start(host: &Arc<Host>) -> (DeviceWatch, Receiver<Found>) {
 
 fn outputs(names: &[&str]) -> Wanted {
     Wanted {
-        outputs: names.iter().map(|name| name.to_string()).collect(),
+        outputs: names.iter().map(|&name| name.into()).collect(),
         ..Wanted::default()
     }
 }
@@ -263,8 +263,8 @@ fn system_default() -> Wanted {
 fn default_found() -> Found {
     Found {
         kind: Kind::DefaultOutput,
-        wanted: String::new(),
-        device: String::new(),
+        wanted: "".into(),
+        device: "".into(),
     }
 }
 

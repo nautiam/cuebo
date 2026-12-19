@@ -24,7 +24,9 @@ use crate::core::{
     fit_loop, round_back, Command, Core, EndAction, LoadedTrack, Music, SlotMix, Snapshot, Status,
     MAX_OUTPUT_DELAY_MS, MAX_TAPS,
 };
-use crate::device_watch::{self, DeviceNames, DeviceWatch, Found, Kind, WATCH_EVERY};
+use crate::device_watch::{
+    self, with_no_ids, DeviceNames, DeviceWatch, Found, Kind, Listed, WATCH_EVERY,
+};
 use crate::ltc_out::{
     ltc_out, LtcCommand, LtcControl, LtcFeed, LtcNext, LtcRenderer, LtcTrack, MUSIC_PART,
 };
@@ -206,6 +208,8 @@ pub struct SlotLevels {
 pub struct DeviceRef {
     pub id: Option<String>,
     pub label: String,
+    /// The trimmed device name the label was made from, for the stand-in pass.
+    pub base: String,
 }
 
 impl From<&str> for DeviceRef {
@@ -213,6 +217,7 @@ impl From<&str> for DeviceRef {
         DeviceRef {
             id: None,
             label: label.to_string(),
+            base: device_watch::parts(label).0.to_string(),
         }
     }
 }
@@ -894,6 +899,11 @@ pub trait Devices: Send + Sync {
             .collect()
     }
 
+    /// `outputs` with each one's stored id.
+    fn outputs_with_ids(&self) -> Vec<Listed> {
+        with_no_ids(self.outputs())
+    }
+
     fn inputs(&self) -> Vec<(String, Option<String>)> {
         Vec::new()
     }
@@ -932,6 +942,10 @@ impl DeviceNames for Names {
         self.0.outputs()
     }
 
+    fn outputs_with_ids(&self) -> Vec<Listed> {
+        self.0.outputs_with_ids()
+    }
+
     fn inputs(&self) -> Vec<(String, Option<String>)> {
         self.0.inputs()
     }
@@ -949,6 +963,13 @@ pub fn no_device_named(name: &str) -> Problem {
 }
 
 /// An open that failed because the device is not there, so listing it again tells nothing.
+fn refs(labels: Vec<String>) -> Vec<DeviceRef> {
+    labels
+        .iter()
+        .map(|label| DeviceRef::from(label.as_str()))
+        .collect()
+}
+
 fn not_listed(problem: &Problem) -> bool {
     match problem {
         Problem::NoDevice => true,
@@ -3428,10 +3449,10 @@ impl Control {
                 .into_iter()
                 .filter(|other| other != name),
         );
-        let outputs = self.devices.outputs();
-        device_watch::matches(&names, &self.names_in_use(), &outputs)
+        let outputs = self.devices.outputs_with_ids();
+        device_watch::matches(&refs(names), &refs(self.names_in_use()), &outputs)
             .iter()
-            .any(|(wanted, _)| wanted == name)
+            .any(|(wanted, _)| wanted.label == name)
     }
 
     fn waiting_outputs(&self) -> Vec<String> {
@@ -6367,14 +6388,14 @@ impl Control {
             Some(None) => None,
             // Under the name it is listed as, which a twin's coming or going may have changed.
             Some(Some(name)) => {
-                let outputs = self.devices.outputs();
+                let outputs = self.devices.outputs_with_ids();
                 let found = device_watch::matches(
-                    std::slice::from_ref(&name),
-                    &self.names_in_use(),
+                    &[DeviceRef::from(name.as_str())],
+                    &refs(self.names_in_use()),
                     &outputs,
                 );
-                match found.into_iter().find(|(wanted, _)| *wanted == name) {
-                    Some((_, device)) => Some(device),
+                match found.into_iter().find(|(wanted, _)| wanted.label == name) {
+                    Some((_, device)) => Some(device.label),
                     None => return false,
                 }
             }
@@ -6461,7 +6482,7 @@ impl Control {
         match found.kind {
             Kind::Output
                 if self.slot_1_waits()
-                    && matches!(&self.chosen, Some(Some(name)) if *name == found.wanted) =>
+                    && matches!(&self.chosen, Some(Some(name)) if *name == found.wanted.label) =>
             {
                 self.slot_1_found(found)
             }
@@ -6473,9 +6494,9 @@ impl Control {
                         && slot
                             .wanted
                             .as_ref()
-                            .is_some_and(|w| w.device == found.wanted)
+                            .is_some_and(|w| w.device == found.wanted.label)
                     {
-                        self.open_ltc_as(index, Some(&found.device));
+                        self.open_ltc_as(index, Some(&found.device.label));
                     }
                 }
             }
@@ -6483,9 +6504,9 @@ impl Control {
                 self.slot_1_found(found)
             }
             Kind::Input => {
-                if self.lost_input().as_deref() == Some(found.wanted.as_str()) {
+                if self.lost_input().as_deref() == Some(found.wanted.label.as_str()) {
                     if let Some(chase) = &mut self.chase {
-                        chase.source.reopen(&found.device);
+                        chase.source.reopen(&found.device.label);
                     }
                 }
             }
@@ -6504,7 +6525,7 @@ impl Control {
     fn slot_1_found(&mut self, found: Found) {
         let target = match found.kind {
             Kind::DefaultOutput => None,
-            Kind::Output | Kind::Input => Some(found.device),
+            Kind::Output | Kind::Input => Some(found.device.label),
         };
         if self.runs_on() {
             self.attach(target);
@@ -6519,14 +6540,16 @@ impl Control {
 
     fn update_watch(&mut self) {
         let mut wanted = device_watch::Wanted {
-            outputs_in_use: self.names_in_use(),
+            outputs_in_use: refs(self.names_in_use()),
             ..device_watch::Wanted::default()
         };
-        wanted.outputs = self.waiting_outputs();
+        wanted.outputs = refs(self.waiting_outputs());
         // Not to be found again, nor given to a twin, while it attaches.
-        wanted
-            .outputs_in_use
-            .extend(self.incoming.as_ref().map(|i| i.device.info.name.clone()));
+        wanted.outputs_in_use.extend(
+            self.incoming
+                .as_ref()
+                .map(|i| DeviceRef::from(i.device.info.name.as_str())),
+        );
         wanted.default_output =
             self.incoming.is_none() && self.slot_1_waits() && self.chosen == Some(None);
         wanted.inputs.extend(self.lost_input());
