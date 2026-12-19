@@ -40,6 +40,7 @@ import {
 import {
   carriesMusic,
   defaultRouting,
+  goneWithLtc,
   MAX_CHANNELS,
   musicRouteName,
   routingFor,
@@ -320,12 +321,14 @@ function EngineNotice({
   const { t } = useTranslation();
   const problem = useEngineStatus((state) => state.status?.problem ?? null);
   const away = useEngineStatus(slot1Away);
+  const output = useSettings((state) => state.settings.audioOutput);
+  const ltc = useEngineStatus((state) => goneWithLtc(state.status, output, state.lastOpen));
   // Slot 1's state may be Failed or NoDevice rather than waiting (a dead device still listed,
   // System default): the device is gone all the same.
   const gone = away || problem?.code === "deviceLost";
   let key: string | null = null;
   if (engine === "mock") key = "transport.noEngine";
-  else if (gone) key = deviceGoneKey(status);
+  else if (gone) key = deviceGoneKey(status, ltc);
   // Neither is about the device: told even while one is open.
   else if (problem?.code === "media" || problem?.code === "cache") key = NOTICES[problem.code];
   // No device and no problem is the engine still opening one (at start-up, or between losing a
