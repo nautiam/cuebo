@@ -39,12 +39,13 @@ below before you rely on it.
   channel. A device that goes away is opened again by itself when it is plugged back in.
   If the device of slot 1 goes away while playing, its music and any LTC on it are silent,
   and so is the music of slots 2 and 3, which follows slot 1; the playhead, the cues and the
-  timecode on the other outputs run on. When the device is back, the music comes in again
-  at the right place, with no need to press Play. When the system itself opens the device
-  again (after a change of its sample rate, say), the music, the playhead and the timecode
-  go on from where they are heard, with no jump ahead. If the device goes away in a
-  pre-roll, or just before A of an A–B loop, the playhead runs on through the pre-roll, or
-  on to A and into the loop.
+  timecode on the other outputs run on. The bottom bar says so, and says when the LTC on
+  that device is silent too. When the device is back, the music comes in again at the
+  right place, with no need to press Play. When the system itself opens the device again
+  (after a change of its sample rate, say), the music, the playhead and the timecode go on
+  from where they are heard, with no jump ahead. If the device goes away in a pre-roll, or
+  just before A of an A–B loop, the playhead runs on through the pre-roll, or on to A and
+  into the loop.
 - **Timecode out.** LTC on any channel of the three slots, MIDI Timecode and Art-Net, all
   locked to the music; MIDI Timecode and Art-Net each with an offset in frames.
 - **Timecode in.** Receive LTC from an audio input, MIDI Timecode or Art-Net, and follow it
