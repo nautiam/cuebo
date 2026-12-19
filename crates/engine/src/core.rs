@@ -1034,6 +1034,7 @@ impl Core {
             return active;
         }
         if ended && self.hold_at_end {
+            // Not to the start: the timecode stands past the end, and the chase holds there.
             self.status = Status::Paused;
             self.position = self.last();
             self.generation += 1;

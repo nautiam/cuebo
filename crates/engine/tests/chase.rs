@@ -1763,7 +1763,7 @@ fn next_b() -> TrackSpec {
 fn chased_past_the_end(
     loader: Loader,
     next: Option<TrackSpec>,
-) -> (Engine, Vec<TransportState>, Arc<Late>) {
+) -> (Engine, Vec<TransportState>, Arc<Late>, Sender) {
     let (engine, _events, late) = start_late(Duration::from_millis(100), loader);
     if let Some(next) = next {
         engine.set_next(Some(next), EndAction::PlayNext);
@@ -1780,13 +1780,13 @@ fn chased_past_the_end(
         }
         sleep(Duration::from_millis(2));
     }
-    (engine, told, late)
+    (engine, told, late, sender)
 }
 
 #[test]
 fn a_chase_on_a_device_that_runs_past_the_end_holds_at_the_end() {
     on_time(|| {
-        let (_engine, told, _late) = chased_past_the_end(silence(), None);
+        let (_engine, told, _late, _sender) = chased_past_the_end(silence(), None);
         let brief: Vec<_> = told
             .iter()
             .map(|state| (state.status, state.position_samples))
@@ -1804,7 +1804,7 @@ fn a_chase_on_a_device_that_runs_past_the_end_holds_at_the_end() {
 #[test]
 fn a_chase_on_a_device_that_runs_past_the_end_does_not_play_the_next_track() {
     on_time(|| {
-        let (_engine, told, _late) = chased_past_the_end(silence(), Some(next_b()));
+        let (_engine, told, _late, _sender) = chased_past_the_end(silence(), Some(next_b()));
         let brief: Vec<_> = told
             .iter()
             .map(|state| (state.status, state.track_id.clone(), state.position_samples))
@@ -1820,7 +1820,7 @@ fn a_chase_on_a_device_that_runs_past_the_end_does_not_play_the_next_track() {
 #[test]
 fn a_chase_held_at_the_end_plays_no_sample_of_the_next_track() {
     on_time(|| {
-        let (_engine, _told, late) = chased_past_the_end(b_louder(), Some(next_b()));
+        let (_engine, _told, late, _sender) = chased_past_the_end(b_louder(), Some(next_b()));
         let streams = late.streams.lock().unwrap();
         let of_b = streams
             .iter()
@@ -1836,7 +1836,7 @@ fn a_chase_held_at_the_end_plays_no_sample_of_the_next_track() {
 #[test]
 fn a_chase_let_go_at_the_end_waits_there_and_plays_the_track_again() {
     on_time(|| {
-        let (engine, _told, _late) = chased_past_the_end(silence(), Some(next_b()));
+        let (engine, _told, _late, _sender) = chased_past_the_end(silence(), Some(next_b()));
         engine.stop_chasing();
         sleep(Duration::from_millis(500));
         let end = (SECONDS * u64::from(SR)) as i64;
@@ -1875,5 +1875,19 @@ fn a_chase_let_go_before_the_end_plays_on_into_the_next_track() {
             let state = engine.state();
             state.status == Status::Playing && state.track_id.as_deref() == Some("b")
         });
+    });
+}
+
+#[test]
+fn a_chase_held_at_the_end_plays_again_on_the_timecode_once_it_comes_back_into_the_track() {
+    on_time(|| {
+        let (engine, _told, _late, sender) = chased_past_the_end(silence(), Some(next_b()));
+        sender.jump(START + 25 * SECONDS / 2);
+        wait_status(&engine, Status::Playing);
+        sleep(Duration::from_secs(2));
+        let state = engine.state();
+        assert_eq!(state.track_id.as_deref(), Some("a"));
+        let lag = lag(&engine, &sender);
+        assert!(lag.abs() < 0.5, "{lag} frames off");
     });
 }
