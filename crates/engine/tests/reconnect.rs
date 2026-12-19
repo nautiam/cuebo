@@ -2246,19 +2246,19 @@ fn a_chase_play_while_the_device_stands_is_told_on_one_line() {
     let started = Instant::now();
     sent.stopped.store(false, Ordering::SeqCst);
     told_playing_at_once(&engine, started);
-    let mut last = engine.state().position_samples;
-    let mut jumps = 0;
+    let mut jumps = Jumps::default();
+    jumps.look(engine.state().position_samples);
     // Short of when "A" is taken as lost.
     while started.elapsed() < Duration::from_millis(1_300) {
         sleep(Duration::from_millis(5));
-        let position = engine.state().position_samples;
-        if position - last > FRAME * 2 {
-            jumps += 1;
-        }
-        last = position;
+        jumps.look(engine.state().position_samples);
     }
     assert_eq!(device(&engine).as_deref(), Some("A"), "taken as lost");
-    assert_eq!(jumps, 0, "jumped on {jumps} times");
+    assert_eq!(
+        jumps.count, 0,
+        "jumped on {} times, looked {:?} apart at worst",
+        jumps.count, jumps.worst_gap
+    );
 }
 
 /// The chase's play while the music still loads, "A" standing: it waits for the music, not told
@@ -2425,7 +2425,12 @@ fn a_chase_that_has_not_learnt_its_lead_plays_on_one_line_while_the_device_stand
     told_playing_at_once(&engine, started);
     let (paused, jumps) = told_while(&engine, started + Duration::from_millis(1_300));
     assert_eq!(device(&engine).as_deref(), Some("A"), "taken as lost");
-    assert_eq!((paused, jumps), (None, 0), "told paused, or jumped on");
+    assert_eq!(
+        (paused, jumps.count),
+        (None, 0),
+        "told paused, or jumped on; looked {:?} apart at worst",
+        jumps.worst_gap
+    );
 }
 
 /// The chase's first play comes while "A" stands, its lead not learnt yet, and "A" calls back
@@ -2548,23 +2553,45 @@ fn paused_while(engine: &Engine, until: Instant) -> Option<Duration> {
     told_while(engine, until).0
 }
 
-/// From now until `until`: when the transport was first told not playing, and how often it
-/// jumped on by more than two frames while playing.
-fn told_while(engine: &Engine, until: Instant) -> (Option<Duration>, usize) {
+/// From now until `until`: when the transport was first told not playing, and how it jumped on
+/// while playing.
+fn told_while(engine: &Engine, until: Instant) -> (Option<Duration>, Jumps) {
     let from = Instant::now();
-    let (mut last, mut jumps) = (engine.state().position_samples, 0);
+    let mut jumps = Jumps::default();
+    jumps.look(engine.state().position_samples);
     while Instant::now() < until {
         let state = engine.state();
         if state.status != Status::Playing {
             return (Some(from.elapsed()), jumps);
         }
-        if state.position_samples - last > FRAME * 2 {
-            jumps += 1;
-        }
-        last = state.position_samples;
+        jumps.look(state.position_samples);
         sleep(Duration::from_millis(3));
     }
     (None, jumps)
+}
+
+/// Jumps on of more than two frames past what plays between two looks.
+#[derive(Default)]
+struct Jumps {
+    last: Option<(Instant, i64)>,
+    count: usize,
+    worst_gap: Duration,
+}
+
+impl Jumps {
+    fn look(&mut self, position: i64) {
+        let now = Instant::now();
+        if let Some((at, last)) = self.last {
+            let gap = now - at;
+            self.worst_gap = self.worst_gap.max(gap);
+            // A look that wakes late finds the music run on by as long: that is no jump.
+            let ran = (gap.as_secs_f64() * f64::from(RATE)) as i64;
+            if position - last - ran > FRAME * 2 {
+                self.count += 1;
+            }
+        }
+        self.last = Some((now, position));
+    }
 }
 
 fn told_playing_at_once(engine: &Engine, started: Instant) {
