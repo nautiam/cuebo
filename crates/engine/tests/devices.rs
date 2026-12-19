@@ -1495,6 +1495,31 @@ fn a_pause_and_a_play_on_a_core_that_stands_never_go_back() {
     });
 }
 
+/// A Seek on a running line while the core stands: told where it went at once, and not back
+/// from there once the core calls back.
+#[test]
+fn a_seek_on_a_core_that_stands_never_goes_back() {
+    on_time(|fake| {
+        let rates = Arc::default();
+        let engine = playing_long_after(fake, &rates, Duration::from_millis(100));
+        sleep(Duration::from_millis(500));
+        let to = engine.state().position_samples + 96_000;
+        let seen = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                fake.stalled.store(true, Ordering::SeqCst);
+                nap(Duration::from_millis(60));
+                engine.seek(3, to);
+                nap(Duration::from_millis(60));
+                fake.stalled.store(false, Ordering::SeqCst);
+            });
+            told(&engine, Duration::from_millis(800))
+        });
+        let (_, back) = stood(&seen);
+        assert!(!back, "went back");
+        assert!(seen.last().unwrap().1 > to, "not past where it went");
+    });
+}
+
 fn invalidate(fake: &Fake) {
     let health = fake.health.lock().unwrap().clone().unwrap();
     health.invalidate("the sample rate changed".into());
