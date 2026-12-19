@@ -334,10 +334,11 @@ impl TimeMap {
         self.rendered_until.load(Ordering::Acquire)
     }
 
-    /// The latest anchor, and until when what is rendered is heard.
+    /// The latest anchor, and until when what is rendered is heard. Read in this order: a
+    /// render anchors its block before it tells it rendered, so the anchor is never older.
     pub fn read_with_rendered_until(&self) -> (Anchor, u64) {
-        let anchor = self.read();
-        (anchor, self.heard_rendered_until())
+        let until = self.heard_rendered_until();
+        (self.read(), until)
     }
 
     /// The latest generation a command began, from its first anchor.
