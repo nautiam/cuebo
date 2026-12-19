@@ -3954,10 +3954,8 @@ impl Control {
     fn run_on_silent(&mut self) {
         let lead = Duration::from_nanos(self.applied_delay_nanos) + HEARD_AFTER;
         let heard_at = Instant::now() + lead;
-        let came = self
-            .run_on_from(Instant::now())
-            .map(|(position, _)| position);
-        let run = self.run_on_from(heard_at);
+        let [came, run] = self.run_on_from([Instant::now(), heard_at]);
+        let came = came.map(|(position, _)| position);
         let kept = run.map(|(position, _)| position);
         let came = came.or(kept).unwrap_or_default();
         if let Some(seq) = self.waiting_play.take() {
@@ -3990,17 +3988,22 @@ impl Control {
         self.publish_status();
     }
 
-    /// Where the running line is at `heard_at`, for a new core whose first sound is heard then,
-    /// and whether what is heard until then runs into it.
-    fn run_on_from(&mut self, heard_at: Instant) -> Option<(i64, bool)> {
+    /// Where the running line is at each of `at`, for a new core whose first sound is heard
+    /// then, and whether what is heard until then runs into it.
+    fn run_on_from(&mut self, at: [Instant; 2]) -> [Option<(i64, bool)>; 2] {
+        // One read for both: a command applied between two could put them on different branches.
         let applied = self.link.shared.read();
+        at.map(|heard_at| self.run_on_at(&applied, heard_at))
+    }
+
+    fn run_on_at(&mut self, applied: &Applied, heard_at: Instant) -> Option<(i64, bool)> {
         // What the operator sent while nothing was heard happens now, from where it asked.
         match self.asked_seek {
             Some((sent, loads, position)) if applied.commands < sent && loads == self.current => {
                 Some((position, false))
             }
-            _ if applied.loads == self.current && !self.stood_on_line(&applied) => {
-                Some((self.heard_position(heard_at)?, true))
+            _ if applied.loads == self.current && !self.stood_on_line(applied) => {
+                Some((self.heard_position(applied, heard_at)?, true))
             }
             _ => {
                 let runs = self.unheard.is_some_and(|line| {
@@ -4109,7 +4112,7 @@ impl Control {
         };
         let latency = device.health.latency().map_or(0, |(nanos, _)| nanos);
         let lead = Duration::from_nanos(self.applied_delay_nanos + latency);
-        let Some(position) = self.heard_position(now) else {
+        let Some(position) = self.heard_position(&applied, now) else {
             return false;
         };
         let moving = applied.snapshot.status == Status::Playing;
@@ -4269,13 +4272,14 @@ impl Control {
         let ahead = heard_at - now;
         let runs = self.runs_on();
         let chased = self.chased_from(now, ahead).filter(|_| runs);
-        let came = match chased {
-            None if runs => self.run_on_from(now).map(|(position, _)| position),
-            _ => None,
+        let [came, ran] = match chased {
+            None if runs => self.run_on_from([now, heard_at]),
+            _ => [None, None],
         };
+        let came = came.map(|(position, _)| position);
         let run = match chased {
             Some(position) => Some((position, false)),
-            None if runs => self.run_on_from(heard_at),
+            None if runs => ran,
             None => self.hold().map(|position| (position, false)),
         };
         let kept = run.map(|(position, _)| position);
@@ -4345,8 +4349,7 @@ impl Control {
     }
 
     /// The track position the line of the current link reaches at `at`, round a loop the core takes.
-    fn heard_position(&mut self, at: Instant) -> Option<i64> {
-        let applied = self.link.shared.read();
+    fn heard_position(&mut self, applied: &Applied, at: Instant) -> Option<i64> {
         let view = self.view_of(applied.loads)?;
         let snapshot = applied.snapshot;
         let mut position = snapshot.position;
