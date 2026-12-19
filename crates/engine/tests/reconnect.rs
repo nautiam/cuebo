@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use cuebo_engine::chase::{
     ChaseConfig, ChaseState, InputProblem, SampleKind, TimecodeSample, TimecodeSource,
 };
-use cuebo_engine::outputs::{no_device_named, Devices, Health, Opened, Renderer};
+use cuebo_engine::outputs::{no_device_named, DeviceRef, Devices, Health, Opened, Renderer};
 use cuebo_engine::{
     ChannelSource, ChaseMode, DeviceInfo, EndAction, Engine, Levels, Loader, LoopRange,
     LtcRenderer, LtcSlot, LtcSlotState, Media, MediaError, MediaInfo, MusicSlotState, OpenDevice,
@@ -279,6 +279,7 @@ impl Fake {
         });
         Ok(Opened {
             info: OpenDevice {
+                id: None,
                 name: label.to_string(),
                 channels: CHANNELS as u16,
                 sample_rate: RATE,
@@ -300,6 +301,7 @@ impl Devices for Fake {
             .into_iter()
             .enumerate()
             .map(|(at, (name, _))| DeviceInfo {
+                id: None,
                 name,
                 channels: CHANNELS as u16,
                 is_default: at == 0,
@@ -322,10 +324,11 @@ impl Devices for Fake {
 
     fn open(
         &self,
-        name: Option<&str>,
+        name: Option<&DeviceRef>,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
+        let name = name.map(|device| device.label.as_str());
         let label = match name {
             // As cpal does, unless the plug opens unlisted.
             Some(name)
@@ -356,10 +359,11 @@ impl Devices for Fake {
 
     fn open_ltc(
         &self,
-        name: &str,
+        name: &DeviceRef,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> LtcRenderer,
     ) -> Result<Opened, Problem> {
+        let name = name.label.as_str();
         let mut renderer = make(RATE, CHANNELS);
         self.start(
             name,

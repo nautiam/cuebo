@@ -12,7 +12,7 @@ use cpal::{
 
 pub(crate) use crate::device_watch::unique_names;
 use crate::device_watch::{CpalNames, DeviceNames};
-use crate::engine::{no_device_named, DeviceInfo, OpenDevice, Problem};
+use crate::engine::{no_device_named, DeviceInfo, DeviceRef, OpenDevice, Problem};
 use crate::ltc_out::LtcRenderer;
 use crate::outputs::{Devices, Health, Opened, Renderer};
 use crate::route::MAX_CHANNELS;
@@ -236,6 +236,7 @@ impl Devices for Cpal {
                 DeviceInfo {
                     is_default: default.is_some() && device_id(&device) == default,
                     name,
+                    id: None,
                     channels,
                 }
             })
@@ -244,20 +245,20 @@ impl Devices for Cpal {
 
     fn open(
         &self,
-        name: Option<&str>,
+        device: Option<&DeviceRef>,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
-        open_with(name, epoch, make)
+        open_with(device, epoch, make)
     }
 
     fn open_ltc(
         &self,
-        name: &str,
+        device: &DeviceRef,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> LtcRenderer,
     ) -> Result<Opened, Problem> {
-        open_with(Some(name), epoch, make)
+        open_with(Some(device), epoch, make)
     }
 
     fn outputs(&self) -> Vec<(String, Option<String>)> {
@@ -274,13 +275,13 @@ impl Devices for Cpal {
 }
 
 fn open_with<R: Render>(
-    name: Option<&str>,
+    target: Option<&DeviceRef>,
     epoch: Instant,
     make: &mut dyn FnMut(u32, usize) -> R,
 ) -> Result<Opened, Problem> {
     let host = cpal::default_host();
     let list_error = |error: cpal::Error| Problem::DeviceOpen(error.to_string());
-    let (device, label) = match name {
+    let (device, label) = match target.map(|target| target.label.as_str()) {
         None => {
             let device = host.default_output_device().ok_or(Problem::NoDevice)?;
             let label = label_in(named_devices(&host).into_iter().flatten(), &device);
@@ -333,6 +334,7 @@ fn open_with<R: Render>(
     Ok(Opened {
         info: OpenDevice {
             name: label,
+            id: None,
             channels,
             sample_rate: rate,
         },

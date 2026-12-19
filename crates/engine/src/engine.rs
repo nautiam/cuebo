@@ -200,9 +200,27 @@ pub struct SlotLevels {
     pub peaks: Vec<f32>,
 }
 
+/// A device as the engine asks for it: by the backend's id where there is one, else by label.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceRef {
+    pub id: Option<String>,
+    pub label: String,
+}
+
+impl From<&str> for DeviceRef {
+    fn from(label: &str) -> Self {
+        DeviceRef {
+            id: None,
+            label: label.to_string(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceInfo {
     pub name: String,
+    /// The backend's id with its host, "alsa:hw:CARD=X,DEV=0"; None where it would not last.
+    pub id: Option<String>,
     pub channels: u16,
     pub is_default: bool,
 }
@@ -210,6 +228,7 @@ pub struct DeviceInfo {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenDevice {
     pub name: String,
+    pub id: Option<String>,
     pub channels: u16,
     pub sample_rate: u32,
 }
@@ -848,21 +867,22 @@ pub struct Opened {
 /// known, and the device runs it.
 pub trait Devices: Send + Sync {
     fn list(&self) -> Vec<DeviceInfo>;
+    /// `None` is the system default.
     fn open(
         &self,
-        name: Option<&str>,
+        device: Option<&DeviceRef>,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem>;
 
     fn open_ltc(
         &self,
-        name: &str,
+        device: &DeviceRef,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> LtcRenderer,
     ) -> Result<Opened, Problem> {
         let _ = (epoch, make);
-        Err(no_device_named(name))
+        Err(no_device_named(&device.label))
     }
 
     /// Names and ids only, for the device watch; it never opens or reads configs.
@@ -896,7 +916,7 @@ impl Devices for NoDevices {
 
     fn open(
         &self,
-        _: Option<&str>,
+        _: Option<&DeviceRef>,
         _: Instant,
         _: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
@@ -3365,7 +3385,11 @@ impl Control {
             renderer
         };
         let name = listed.unwrap_or(&wanted.device);
-        let problem = match (self.devices.open_ltc(name, self.epoch, make), made) {
+        let problem = match (
+            self.devices
+                .open_ltc(&DeviceRef::from(name), self.epoch, make),
+            made,
+        ) {
             (Ok(opened), Some((control, meter))) => {
                 slot.last_channels = Some(opened.info.channels);
                 slot.state = LtcSlotState::Running;
@@ -3897,7 +3921,14 @@ impl Control {
                 made = Some((link, rate));
                 renderer
             };
-            match (self.devices.open(name.as_deref(), self.epoch, make), made) {
+            match (
+                self.devices.open(
+                    name.as_deref().map(DeviceRef::from).as_ref(),
+                    self.epoch,
+                    make,
+                ),
+                made,
+            ) {
                 (Ok(device), Some((link, rate))) => opened = Some((device, link, rate)),
                 (Ok(_), None) => {
                     self.device_problem =
@@ -4180,7 +4211,14 @@ impl Control {
             made = Some((link, rate));
             renderer
         };
-        let problem = match (self.devices.open(target.as_deref(), self.epoch, make), made) {
+        let problem = match (
+            self.devices.open(
+                target.as_deref().map(DeviceRef::from).as_ref(),
+                self.epoch,
+                make,
+            ),
+            made,
+        ) {
             (Ok(device), Some((link, rate))) => {
                 // A device that failed stays failed through its tries, not told at each one.
                 if self.chosen.is_some() && self.music_slot.state != MusicSlotState::Failed {

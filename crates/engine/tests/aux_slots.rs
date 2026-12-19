@@ -10,7 +10,7 @@ use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
 use cuebo_engine::chase::{ChaseConfig, InputProblem, TimecodeSample, TimecodeSource};
-use cuebo_engine::outputs::{Devices, Health, Opened, Renderer};
+use cuebo_engine::outputs::{DeviceRef, Devices, Health, Opened, Renderer};
 use cuebo_engine::{
     AuxFailure, AuxSpec, AuxState, ChaseMode, DeviceInfo, EndAction, Engine, EngineEvent, Loader,
     Media, MediaError, MediaInfo, OpenDevice, Problem, SlotMix, Status, StreamConfig, TrackSpec,
@@ -50,6 +50,7 @@ impl Devices for Recorder {
         ["rec", OTHER_RATE_DEVICE]
             .into_iter()
             .map(|name| DeviceInfo {
+                id: None,
                 name: name.into(),
                 channels: 2,
                 is_default: name == "rec",
@@ -59,10 +60,11 @@ impl Devices for Recorder {
 
     fn open(
         &self,
-        name: Option<&str>,
+        name: Option<&DeviceRef>,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
+        let name = name.map(|device| device.label.as_str());
         let rate = if name == Some(OTHER_RATE_DEVICE) {
             TRACK_RATE
         } else {
@@ -93,6 +95,7 @@ impl Devices for Recorder {
         });
         Ok(Opened {
             info: OpenDevice {
+                id: None,
                 name: name.unwrap_or("rec").into(),
                 channels: 2,
                 sample_rate: rate,
@@ -727,6 +730,7 @@ impl Devices for Socket {
             return Vec::new();
         }
         vec![DeviceInfo {
+            id: None,
             name: "socket".into(),
             channels: 2,
             is_default: true,
@@ -735,7 +739,7 @@ impl Devices for Socket {
 
     fn open(
         &self,
-        _: Option<&str>,
+        _: Option<&DeviceRef>,
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
@@ -777,6 +781,7 @@ impl Devices for Socket {
         });
         Ok(Opened {
             info: OpenDevice {
+                id: None,
                 name: "socket".into(),
                 channels: 2,
                 sample_rate: rate,

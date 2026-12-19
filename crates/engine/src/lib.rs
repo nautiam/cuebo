@@ -30,10 +30,11 @@ pub use core::{
 };
 pub use engine::system_devices;
 pub use engine::{
-    AuxFailure, AuxSpec, AuxState, ChaseMode, ChaseSetup, DeviceInfo, Driver, Engine, EngineEvent,
-    EngineStatus, InProblem, Levels, Loader, LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus,
-    MediaProblem, MediaReason, MusicSlotState, MusicSlotStatus, OpenDevice, OutputState, Problem,
-    SlotLevels, TimecodeInStatus, TrackSpec, TransportState, MAX_LTC_SLOTS, RESYNC_FRAMES,
+    AuxFailure, AuxSpec, AuxState, ChaseMode, ChaseSetup, DeviceInfo, DeviceRef, Driver, Engine,
+    EngineEvent, EngineStatus, InProblem, Levels, Loader, LoopRange, LtcSlot, LtcSlotState,
+    LtcSlotStatus, MediaProblem, MediaReason, MusicSlotState, MusicSlotStatus, OpenDevice,
+    OutputState, Problem, SlotLevels, TimecodeInStatus, TrackSpec, TransportState, MAX_LTC_SLOTS,
+    RESYNC_FRAMES,
 };
 pub use inputs::{
     ltc_input_devices, mtc_input_ports, open_artnet, open_ltc, open_mtc, InputDeviceInfo,

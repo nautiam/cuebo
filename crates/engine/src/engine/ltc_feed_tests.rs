@@ -15,6 +15,7 @@ fn with_ltc_slot(control: &mut Control) -> LtcRenderer {
     slot.out = Some(LtcOut {
         opened: Opened {
             info: OpenDevice {
+                id: None,
                 name: "ltc a".into(),
                 channels: 2,
                 sample_rate: 44_100,

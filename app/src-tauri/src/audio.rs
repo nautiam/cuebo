@@ -1990,6 +1990,7 @@ mod tests {
         fn open(&self, name: &str, channels: u16) {
             let mut status = self.status();
             status.device = Some(OpenDevice {
+                id: None,
                 name: name.into(),
                 channels,
                 sample_rate: 48_000,
@@ -2856,6 +2857,7 @@ mod tests {
         );
         let open = EngineStatus {
             device: Some(OpenDevice {
+                id: None,
                 name: "Speakers".into(),
                 channels: 2,
                 sample_rate: 44_100,
@@ -3315,6 +3317,7 @@ mod tests {
 
     fn device(name: &str, channels: u16) -> OpenDevice {
         OpenDevice {
+            id: None,
             name: name.into(),
             channels,
             sample_rate: 48_000,
@@ -3548,6 +3551,7 @@ mod tests {
     #[test]
     fn the_status_lists_two_slots_in_the_windows_names() {
         let device = OpenDevice {
+            id: None,
             name: "Desk".into(),
             channels: 4,
             sample_rate: 48_000,
