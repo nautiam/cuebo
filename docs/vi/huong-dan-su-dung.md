@@ -1558,8 +1558,9 @@ trình duyệt.
 Làm một track thử có tiếng click ngắn trong nhạc và một chớp sáng trong video ở cùng thời điểm,
 và đặt một cue ở đó. Phát nó, rồi quay màn hình cùng lúc với âm thanh (phần mềm quay màn hình có
 thu tiếng hệ thống, hoặc điện thoại quay màn hình và loa). Mở bản quay trong phần mềm dựng
-video, đi từng khung và đếm số khung giữa chớp sáng và tiếng click. Cuebo nhắm tới không quá một
-khung; nếu video lúc nào cũng trễ hay sớm cùng một khoảng, đặt khoảng đó làm offset của khe.
+video, đi từng khung và đếm số khung giữa chớp sáng và tiếng click. Cuebo nhắm tới không quá
+40 ms, ở mọi frame rate (xem [Vùng video](#vùng-video)); nếu video lúc nào cũng trễ hay sớm cùng
+một khoảng, đặt khoảng đó làm offset của khe.
 
 ## Chạy show
 
