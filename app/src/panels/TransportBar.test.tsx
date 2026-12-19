@@ -9,6 +9,7 @@ import type {
   MediaReason,
   Settings,
 } from "../backend/port";
+import { DEFAULT_LTC_SLOT } from "../backend/port";
 import { useDocument } from "../document/store";
 import { updateSection, useSettings } from "../settings/store";
 import { installPageGuards } from "../shell/guards";
@@ -573,6 +574,35 @@ test("a lost slot 1 device: silent music while playing, press Play once back whi
     }),
   );
   expect(bar().queryByTestId("transport-notice")).toBeNull();
+});
+
+// The engine holds slot 2 as on slot 1's device while slot 1 waits for it (#23).
+test("slot 1 lost while slot 2 is on its device: the bar says that slot's LTC stopped too", async () => {
+  const { transport } = await withEngine(ENGINE_OK);
+  await act(() =>
+    updateSection("audioOutput", {
+      ltcSlots: [{ ...DEFAULT_LTC_SLOT, enabled: true, device: "Speakers" }, DEFAULT_LTC_SLOT],
+    }),
+  );
+  act(() => transport.play());
+  act(() =>
+    useEngineStatus.setState({
+      status: {
+        ...lostSlot1(),
+        ltcSlots: [
+          { state: "sameAsMusic", device: null, lastChannels: null },
+          { state: "off", device: null, lastChannels: null },
+        ],
+      },
+    }),
+  );
+  const told = bar()
+    .queryAllByTestId(/notice/)
+    .map((notice) => notice.textContent);
+  expect(
+    told.some((text) => text?.includes("LTC")),
+    `told ${JSON.stringify(told)}`,
+  ).toBe(true);
 });
 
 test("slot 1 lost while playing on a listed device or on System default: timecode runs on", async () => {
