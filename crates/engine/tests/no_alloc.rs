@@ -83,6 +83,7 @@ fn the_switch_does_not_allocate() {
         let replaced = core.apply(Command::Next {
             track: Some(b),
             end,
+            coming: false,
         });
         core.apply(Command::Play { seq: 2 });
         for _ in 0..40 {
@@ -524,6 +525,7 @@ fn three_sources_and_their_mix_do_not_allocate() {
         let replaced = core.apply(Command::Next {
             track: Some(b),
             end,
+            coming: false,
         });
         for _ in 0..40 {
             core.render(&mut out);

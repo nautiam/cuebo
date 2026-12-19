@@ -5692,6 +5692,7 @@ impl Control {
             self.send(Command::Next {
                 track: None,
                 end: EndAction::Stop,
+                coming: false,
             });
             self.feed_senders();
             return;
@@ -5916,6 +5917,7 @@ impl Control {
         self.send(Command::Next {
             track: Some(track),
             end,
+            coming: false,
         });
         let first = self.next.as_mut().is_some_and(|next| {
             let first = next.from.is_none();
@@ -5963,6 +5965,7 @@ impl Control {
             self.send(Command::Next {
                 track: None,
                 end: EndAction::Stop,
+                coming: false,
             });
         }
         self.cancel_loading();
@@ -8040,7 +8043,14 @@ mod tests {
         let next = |link: &mut Link| {
             let track = Some(counted("u", 200_000));
             let end = EndAction::PlayNext;
-            push(link, Command::Next { track, end });
+            push(
+                link,
+                Command::Next {
+                    track,
+                    end,
+                    coming: false,
+                },
+            );
         };
         let (_link, mut renderer) = landing(0, near, block_heard(10), 11, next);
         renderer.render(&mut [0.0; 2 * BLOCK], block_heard(11));
@@ -8059,7 +8069,14 @@ mod tests {
         let next = |link: &mut Link| {
             let track = Some(counted("u", 200_000));
             let end = EndAction::PlayNext;
-            push(link, Command::Next { track, end });
+            push(
+                link,
+                Command::Next {
+                    track,
+                    end,
+                    coming: false,
+                },
+            );
         };
         let (mut link, mut renderer) = landing(0, 200_000 - 100, block_heard(10), 11, next);
         while link.changes.try_pop().is_some() {}
@@ -8261,6 +8278,7 @@ mod tests {
             Command::Next {
                 track: Some(music("y", 48_000)),
                 end: EndAction::PlayNext,
+                coming: false,
             },
         );
         push(&mut link, Command::Play { seq: 2 });
@@ -8376,6 +8394,7 @@ mod tests {
             Command::Next {
                 track: Some(music("y", 48_000)),
                 end: EndAction::PlayNext,
+                coming: false,
             },
         );
         push(&mut link, Command::Play { seq: 2 });

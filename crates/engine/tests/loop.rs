@@ -179,6 +179,7 @@ fn the_next_track_does_not_loop() {
         core.apply(Command::Next {
             track: Some(track("b", 48_000)),
             end,
+            coming: false,
         });
         core.apply(Command::Loop {
             loads: 1,
@@ -210,6 +211,7 @@ fn b_after_the_end_is_held_before_the_end() {
     core.apply(Command::Next {
         track: Some(track("b", 48_000)),
         end: EndAction::PlayNext,
+        coming: false,
     });
     core.apply(Command::Loop {
         loads: 1,
