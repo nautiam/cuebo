@@ -988,32 +988,39 @@ fn a_locate_of_a_stopped_chase_while_the_device_stands_is_told_at_once() {
 /// told, not back where the core stood.
 #[test]
 fn a_chase_stop_after_its_play_while_the_device_stands_holds_where_told() {
-    let fake = chasing_fake();
-    let (engine, sent) = chasing(&fake);
-    sleep(Duration::from_millis(1_000));
-    sent.stopped.store(true, Ordering::SeqCst);
-    wait_until("paused", || engine.state().status == Status::Paused);
-    sleep(Duration::from_millis(300));
-    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
-    sleep(Duration::from_millis(300));
-    let started = Instant::now();
-    sent.stopped.store(false, Ordering::SeqCst);
-    told_playing_at_once(&engine, started);
-    sleep(Duration::from_millis(300));
-    let stopped = Instant::now();
-    let mut ran = engine.state().position_samples;
-    sent.stopped.store(true, Ordering::SeqCst);
-    while engine.state().status == Status::Playing && stopped.elapsed() < PATIENCE {
-        ran = engine.state().position_samples;
-        sleep(Duration::from_millis(5));
-    }
-    let (told, on) = (stopped.elapsed(), device(&engine));
-    assert!(
-        told < Duration::from_millis(500),
-        "told after {told:?}, on {on:?}"
-    );
-    let at = engine.state().position_samples;
-    assert!(at >= ran - FRAME, "paused at {at}, told playing at {ran}");
+    // A control tick late past the stopped frame tells the line run on before it sees the stop.
+    on_time(chasing_fake, |fake| {
+        let (engine, sent) = chasing(fake);
+        sleep(Duration::from_millis(1_000));
+        sent.stopped.store(true, Ordering::SeqCst);
+        wait_until("paused", || engine.state().status == Status::Paused);
+        sleep(Duration::from_millis(300));
+        fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+        sleep(Duration::from_millis(300));
+        let started = Instant::now();
+        sent.stopped.store(false, Ordering::SeqCst);
+        told_playing_at_once(&engine, started);
+        sleep(Duration::from_millis(300));
+        let stopped = Instant::now();
+        let mut ran = engine.state().position_samples;
+        sent.stopped.store(true, Ordering::SeqCst);
+        while engine.state().status == Status::Playing && stopped.elapsed() < PATIENCE {
+            ran = engine.state().position_samples;
+            sleep(Duration::from_millis(5));
+        }
+        let (told, on) = (stopped.elapsed(), device(&engine));
+        assert!(
+            told < Duration::from_millis(500),
+            "told after {told:?}, on {on:?}"
+        );
+        let at = engine.state().position_samples;
+        let back_ms = (ran - at) as f64 / f64::from(RATE) * 1e3;
+        let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
+        assert!(
+            at >= ran - FRAME,
+            "paused at {at}, told playing at {ran}: {back_ms:.1} ms back, the probe {late:?} late"
+        );
+    });
 }
 
 /// The timecode stops while "A" stands, and "A" calls back again: the transport stays where
