@@ -430,3 +430,88 @@ fn held_as_paused(played: bool) -> bool {
     control.hold();
     control.told_paused
 }
+
+fn short(id: &str) -> TrackSpec {
+    TrackSpec {
+        id: id.into(),
+        media: Some(format!("{id}.wav").into()),
+        sample_rate: 48_000,
+        frames: 960,
+        pre_roll_samples: 0,
+        rate: FrameRate::F25,
+        offset_frames: 0,
+        ltc_channels: vec![],
+        main_gain_db: 0.0,
+        aux: [None, None],
+    }
+}
+
+/// "a" with "b" next, run on without its music into "b" before the control thread follows;
+/// hands back the message with the music of "a", not taken in yet, and the load "b" runs on.
+fn ran_on_into_the_next_track(control: &mut Control, renderer: &mut Renderer) -> (Message, u64) {
+    control.loader = Arc::new(|_: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
+        let media = Media {
+            sample_rate: rate,
+            left: vec![0.0; 960].into_boxed_slice(),
+            right: vec![0.0; 960].into_boxed_slice(),
+        };
+        let info = MediaInfo {
+            sample_rate: 48_000,
+            channels: 2,
+            frames: 960,
+        };
+        Ok((media, info))
+    });
+    control.handle(Message::Load(
+        1,
+        Some(short("a")),
+        Some(Box::new((short("b"), EndAction::PlayNext))),
+    ));
+    let came = loop {
+        match control.inbox.recv_timeout(Duration::from_secs(2)) {
+            Ok(message @ Message::Loaded { .. }) => break message,
+            Ok(_) => {}
+            Err(error) => panic!("no music: {error:?}"),
+        }
+    };
+    let seq = control.sent_seq;
+    control.send(Command::RunOn { seq });
+    let mut out = vec![0.0; 2 * 480];
+    let a = control.link.shared.read().loads;
+    for block in 0..4u64 {
+        renderer.render(&mut out, 1_000_000_000 + block * 10_000_000);
+    }
+    let ran_on = control.link.shared.read().loads;
+    assert_ne!(ran_on, a, "never ran on into the next track");
+    (came, ran_on)
+}
+
+/// The music of "a" comes after the core ran on into "b", before the control thread followed:
+/// it does not bring "a" back.
+#[test]
+fn music_that_comes_after_the_core_ran_on_into_the_next_track_leaves_it_there() {
+    let (mut control, mut renderer, _told) = control_on_hand();
+    let mut out = vec![0.0; 2 * 480];
+    let (came, ran_on) = ran_on_into_the_next_track(&mut control, &mut renderer);
+    control.handle(came);
+    renderer.render(&mut out, 1_040_000_000);
+    let applied = control.link.shared.read();
+    assert_eq!(applied.loads, ran_on, "back in {:?}", applied.snapshot);
+}
+
+/// Loaded again by the user after the core ran on into "b": its music, decoding on, is taken in.
+#[test]
+fn a_reload_of_the_track_the_core_ran_on_from_takes_its_music() {
+    let (mut control, mut renderer, _told) = control_on_hand();
+    let mut out = vec![0.0; 2 * 480];
+    let (came, _) = ran_on_into_the_next_track(&mut control, &mut renderer);
+    control.handle(Message::Load(5, Some(short("a")), None));
+    control.handle(came);
+    renderer.render(&mut out, 1_040_000_000);
+    assert_eq!(
+        control.spec.as_ref().map(|spec| spec.id.as_str()),
+        Some("a")
+    );
+    assert!(control.music_sent, "its music was not taken in");
+    assert_eq!(control.link.shared.read().loads, control.current);
+}
