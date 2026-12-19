@@ -3606,3 +3606,162 @@ fn a_device_chosen_by_id_is_not_opened_under_its_label_on_another_device() {
         (None, LtcSlotState::Running, Some("fake:id2".to_string()), 1)
     );
 }
+
+/// While "A" stands, a Seek to the loop's start; "A" calls back soon after, before the line
+/// said it would be heard: the playhead stays at the start, not wrapped to near the end.
+#[test]
+fn a_seek_to_the_loop_start_while_the_device_stands_stays_at_the_start() {
+    let (a, b) = (i64::from(RATE) * 10, i64::from(RATE) * 20);
+    for (lag_ms, resume_ms) in [(0, 0), (0, 5), (5, 0), (10, 0), (10, 5), (20, 0), (20, 10)] {
+        let fake = Fake::new(&[("A", None, true)]);
+        let plug = fake.plug("A", None);
+        plug.render_lag_ms.store(lag_ms, Ordering::SeqCst);
+        plug.skips_mute.store(true, Ordering::SeqCst);
+        let engine = start_loading(&fake, ramp());
+        engine.set_device(Some("A"));
+        engine.load(1, Some(spec()));
+        engine.play(2);
+        wait_until("A plays", || {
+            engine.state().status == Status::Playing && device(&engine).as_deref() == Some("A")
+        });
+        engine.set_loop(Some(LoopRange {
+            track_id: "a".into(),
+            start_sample: a as u64,
+            end_sample: b as u64,
+        }));
+        engine.seek(3, a + i64::from(RATE) * 2);
+        wait_until("in the loop", || {
+            let state = engine.state();
+            state.seq == 3 && state.position_samples > a + i64::from(RATE) * 2
+        });
+        sleep(Duration::from_millis(300));
+        plug.mute.store(true, Ordering::SeqCst);
+        // Past a stall, well short of a loss.
+        sleep(Duration::from_millis(300));
+        engine.seek(4, a);
+        sleep(Duration::from_millis(resume_ms));
+        plug.mute.store(false, Ordering::SeqCst);
+        let resumed = Instant::now();
+        let until = Instant::now() + Duration::from_millis(400);
+        let mut worst = a;
+        while Instant::now() < until {
+            let state = engine.state();
+            if state.seq >= 4 {
+                let at = state.position_samples;
+                if (at - a).abs() > (worst - a).abs() {
+                    worst = at;
+                }
+            }
+            sleep(Duration::from_millis(2));
+        }
+        let heard: Vec<f64> = heard_on_a(&fake, resumed)
+            .into_iter()
+            .filter_map(|(_, position)| position)
+            .collect();
+        let near_b = heard.iter().find(|&&at| at > (a + i64::from(RATE)) as f64);
+        assert!(
+            near_b.is_none() && (a - FRAME..a + i64::from(RATE) / 2).contains(&worst),
+            "lag {lag_ms} ms, resumed {resume_ms} ms on: at {worst}, the loop is {a}..{b}"
+        );
+    }
+}
+
+/// While "A" stands at B, a Play sent again runs the line round the loop, and another just
+/// after it comes back past A; "A" calls back soon after: the core comes in on the tail of the
+/// loop, as the line played it, not on what is before A.
+#[test]
+fn a_play_again_just_past_the_loop_start_while_the_device_stands_stays_in_the_loop() {
+    let (a, b) = (i64::from(RATE) * 10, i64::from(RATE) * 20);
+    for (lag_ms, resume_ms) in [(5, 0), (10, 0), (10, 5), (20, 0), (20, 10)] {
+        let fake = Fake::new(&[("A", None, true)]);
+        let plug = fake.plug("A", None);
+        plug.render_lag_ms.store(lag_ms, Ordering::SeqCst);
+        plug.skips_mute.store(true, Ordering::SeqCst);
+        let engine = start(&fake);
+        engine.set_device(Some("A"));
+        engine.load(1, Some(spec()));
+        engine.set_loop(Some(LoopRange {
+            track_id: "a".into(),
+            start_sample: a as u64,
+            end_sample: b as u64,
+        }));
+        engine.seek(2, b - i64::from(RATE) / 2);
+        engine.play(3);
+        wait_until("A plays in the loop", || {
+            let state = engine.state();
+            state.status == Status::Playing
+                && state.seq == 3
+                && state.position_samples >= b - i64::from(RATE) / 2
+                && device(&engine).as_deref() == Some("A")
+        });
+        plug.mute.store(true, Ordering::SeqCst);
+        wait_until("standing at B", || engine.state().position_samples == b - 1);
+        engine.play(4);
+        sleep(Duration::from_millis(3));
+        engine.play(5);
+        sleep(Duration::from_millis(resume_ms));
+        plug.mute.store(false, Ordering::SeqCst);
+        let until = Instant::now() + Duration::from_millis(400);
+        let mut before_a = None;
+        while Instant::now() < until && before_a.is_none() {
+            let at = engine.state().position_samples;
+            before_a = (at < a).then_some(at);
+            sleep(Duration::from_millis(1));
+        }
+        assert_eq!(
+            before_a, None,
+            "lag {lag_ms} ms, resumed {resume_ms} ms on: before A, the loop is {a}..{b}"
+        );
+    }
+}
+
+/// Playing in the loop while "A" stands, a Seek to its start, then "A" opened again before
+/// the Seek was applied, its first blocks stamped early: the new core runs on from the start,
+/// not wrapped to near the end.
+#[test]
+fn a_seek_to_the_loop_start_then_the_device_opened_again_stays_at_the_start() {
+    let (a, b) = (i64::from(RATE) * 10, i64::from(RATE) * 20);
+    for lag_ms in [5, 10, 20] {
+        let fake = Fake::new(&[("A", None, true)]);
+        let plug = fake.plug("A", None);
+        plug.skips_mute.store(true, Ordering::SeqCst);
+        let engine = start(&fake);
+        engine.set_device(Some("A"));
+        engine.load(1, Some(spec()));
+        engine.set_loop(Some(LoopRange {
+            track_id: "a".into(),
+            start_sample: a as u64,
+            end_sample: b as u64,
+        }));
+        engine.seek(2, a + i64::from(RATE) * 2);
+        engine.play(3);
+        wait_until("A plays in the loop", || {
+            let state = engine.state();
+            state.status == Status::Playing
+                && state.seq == 3
+                && state.position_samples > a + i64::from(RATE) * 2
+                && device(&engine).as_deref() == Some("A")
+        });
+        plug.mute.store(true, Ordering::SeqCst);
+        // Past a stall, well short of a loss.
+        sleep(Duration::from_millis(300));
+        engine.seek(4, a);
+        plug.render_lag_ms.store(lag_ms, Ordering::SeqCst);
+        fake.health("A", None)
+            .invalidate("the sample rate changed".into());
+        plug.mute.store(false, Ordering::SeqCst);
+        let until = Instant::now() + Duration::from_millis(600);
+        let mut worst = a;
+        while Instant::now() < until {
+            let state = engine.state();
+            if state.seq >= 4 && (state.position_samples - a).abs() > (worst - a).abs() {
+                worst = state.position_samples;
+            }
+            sleep(Duration::from_millis(1));
+        }
+        assert!(
+            (a - FRAME..a + i64::from(RATE)).contains(&worst),
+            "lag {lag_ms} ms: at {worst}, the loop is {a}..{b}"
+        );
+    }
+}

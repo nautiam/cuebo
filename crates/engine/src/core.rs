@@ -240,8 +240,9 @@ pub enum Command {
         seq: u64,
         position: i64,
         heard_at: u64,
-        /// Where the line was as it began to run on: see `round_back`.
-        came: i64,
+        /// Where the line was as it began to run on, `None` for one with no past: see
+        /// `round_back`.
+        came: Option<i64>,
     },
     ReturnToStart {
         seq: u64,
@@ -395,7 +396,7 @@ pub struct Core {
     /// Frames rendered with nothing sounding since the last that sounded.
     silent: usize,
     /// Kept from a `SeekHeard` (its seq first) until the run on or play it waits for plays.
-    seek_heard: Option<(u64, u64, i64)>,
+    seek_heard: Option<(u64, u64, Option<i64>)>,
 }
 
 impl Core {
@@ -1211,7 +1212,14 @@ fn max_delay_frames(rate: u32) -> usize {
 
 /// Back from `at` to `to`, past A: a line goes round to near B only if it `came` from in the
 /// loop. One that came into it from before A is still before A, as the core plays it.
-pub(crate) fn round_back(span: Option<(i64, i64)>, came: i64, at: i64, to: i64) -> Option<i64> {
+pub(crate) fn round_back(
+    span: Option<(i64, i64)>,
+    came: Option<i64>,
+    at: i64,
+    to: i64,
+) -> Option<i64> {
+    // A line with no past has no tail of the loop to go back onto.
+    let came = came?;
     let (a, b) = span.filter(|&(a, b)| b > a && (a..b).contains(&at) && (a..b).contains(&came))?;
     (to < a).then(|| a + (to - a).rem_euclid(b - a))
 }
@@ -2661,7 +2669,7 @@ mod tests {
             seq: 3,
             position: 10_100,
             heard_at: meant,
-            came,
+            came: Some(came),
         });
         core.land_seek(meant - 200 * 1_000_000_000 / u64::from(SR));
         core.snapshot().position
@@ -2688,7 +2696,7 @@ mod tests {
             seq: 3,
             position: 900,
             heard_at: meant,
-            came: 900,
+            came: Some(900),
         });
         core.land_seek(meant + 300 * 1_000_000_000 / u64::from(SR));
         core
