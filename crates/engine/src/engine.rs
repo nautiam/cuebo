@@ -4721,6 +4721,7 @@ impl Control {
             !runs || self.output.is_none(),
             "running on, the output is closed first"
         );
+        let paused = !runs && lock(&self.public.state).status == Status::Paused;
         // A link that never took over is not followed: the outputs stay on the clock before it.
         let pending = self.clock_after.take();
         self.run_until = None;
@@ -4794,6 +4795,11 @@ impl Control {
                     }
                 }
                 self.jump(position, !runs, heard);
+            }
+            // Its Load stops it: what was told paused stays paused.
+            if paused {
+                let seq = self.sent_seq;
+                self.send(Command::Pause { seq });
             }
         }
         if runs {

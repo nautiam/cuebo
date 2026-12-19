@@ -572,6 +572,11 @@ impl Core {
             }
             Command::Pause { seq } => {
                 self.seq = seq;
+                if self.status == Status::Stopped && self.track.is_some() {
+                    // Held where it stands: a stopped core has no play to fade out or return from.
+                    self.status = Status::Paused;
+                    self.generation += 1;
+                }
                 self.pause();
             }
             Command::Halt => self.pause(),
