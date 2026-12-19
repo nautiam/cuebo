@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cuebo_engine::chase::{
     ChaseConfig, ChaseState, InputProblem, SampleKind, TimecodeSample, TimecodeSource,
@@ -2607,16 +2607,23 @@ struct Look {
     at: Instant,
     position: i64,
     heard_at_unix_ms: Option<f64>,
+    /// How far ahead of the look it was stamped heard, in ms: a page that ignores the stamp
+    /// shows the position that much early.
+    ahead_ms: Option<f64>,
 }
 
 impl Jumps {
     fn look(&mut self, state: &TransportState) {
         let now = Instant::now();
+        let wall = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
         self.first.get_or_insert(now);
         let look = Look {
             at: now,
             position: state.position_samples,
             heard_at_unix_ms: state.heard_at_unix_ms,
+            ahead_ms: state
+                .heard_at_unix_ms
+                .map(|heard| heard - wall.as_secs_f64() * 1e3),
         };
         if let Some(last) = self.last {
             let gap = now - last.at;
@@ -2641,13 +2648,15 @@ impl Jumps {
         let from = self.first.unwrap_or(before.at);
         format!(
             "largest jump on {:.1} ms at {:.1} ms in, positions {} then {}, heard_at {:?} then \
-             {:?}; looked {:?} apart at worst",
+             {:?}, stamped {:?} then {:?} ms ahead of the look; looked {:?} apart at worst",
             excess as f64 / f64::from(RATE) * 1e3,
             (after.at - from).as_secs_f64() * 1e3,
             before.position,
             after.position,
             before.heard_at_unix_ms,
             after.heard_at_unix_ms,
+            before.ahead_ms.map(|ms| ms.round()),
+            after.ahead_ms.map(|ms| ms.round()),
             self.worst_gap
         )
     }
