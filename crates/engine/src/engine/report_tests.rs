@@ -246,7 +246,8 @@ fn a_change_queued_before_the_track_was_loaded_again_is_told_with_its_track() {
     );
 }
 
-/// Not told again, a change told already on the line still outdates the snapshot read before it.
+/// Not told again, a change the line told already: the snapshot before it is not told either, as
+/// the core has not taken what the line told.
 #[test]
 fn a_change_told_already_still_outdates_the_snapshot_before_it() {
     let (mut control, mut renderer, told) = control_on_hand();
