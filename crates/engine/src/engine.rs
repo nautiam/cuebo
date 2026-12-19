@@ -5682,13 +5682,22 @@ impl Control {
             }
             return;
         }
-        let (last_seek, replaced) = (self.seek, self.current);
+        let (mut last_seek, replaced) = (self.seek, self.current);
+        let stands = applied.loads == replaced && applied.snapshot.status == Status::Paused;
+        // A Pause the core took since its install, as on a run-on: the Load alone stops it.
+        let paused = self.paused_load == Some(replaced) || stands;
+        // Paused past its last seek; a seek still on its way is the newer.
+        if stands && applied.commands >= self.transport_sent {
+            let at = applied.snapshot.position;
+            let track = self.to_track(self.view.as_deref(), replaced, at);
+            last_seek = Some((replaced, at, track));
+        }
         self.send_load(self.view.clone(), Some(media));
         if let Some((_, engine, track)) = last_seek {
             self.seek = Some((self.current, engine, track));
             self.pin_and_seek(engine, true, None);
         }
-        if self.paused_load == Some(replaced) {
+        if paused {
             self.paused_load = Some(self.current);
             let seq = self.sent_seq;
             self.send(Command::Hold { seq });
