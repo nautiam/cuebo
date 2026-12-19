@@ -161,6 +161,9 @@ struct Late {
     refused: AtomicBool,
     /// How late its thread woke at worst, in ns: a real device's callback is never late.
     worst_late_ns: Arc<AtomicU64>,
+    /// Milliseconds between its wakes, each rendering all that is due, as a device that fills a
+    /// long buffer at once or the silent clock woken late; 0 is 2 ms.
+    bursts: Arc<AtomicU64>,
 }
 
 struct Running {
@@ -207,6 +210,7 @@ impl Devices for Late {
         let (latency, says) = (self.latency.clone(), self.says.clone());
         let stalled = self.stalled.clone();
         let worst_late = self.worst_late_ns.clone();
+        let bursts = self.bursts.clone();
         let thread = std::thread::spawn(move || {
             let began = Instant::now();
             let mut clock = 0u64;
@@ -234,7 +238,8 @@ impl Devices for Late {
                     recorded.lock().unwrap().extend(out.iter().step_by(2));
                     clock += LATE_BLOCK as u64;
                 }
-                let (asleep, wait) = (Instant::now(), Duration::from_millis(2));
+                let wait = Duration::from_millis(bursts.load(Ordering::SeqCst).max(2));
+                let asleep = Instant::now();
                 sleep(wait);
                 let late = asleep.elapsed().saturating_sub(wait).as_nanos() as u64;
                 worst_late.fetch_max(late, Ordering::SeqCst);
@@ -318,6 +323,7 @@ fn start_late_with(
         stalled: Arc::default(),
         refused: AtomicBool::new(refused),
         worst_late_ns: Arc::default(),
+        bursts: Arc::default(),
     });
     LATE_DEVICES.with(|devices| devices.borrow_mut().push(late.worst_late_ns.clone()));
     let devices: Arc<dyn Devices> = late.clone();
@@ -660,6 +666,7 @@ fn a_chase_with_no_device_chosen_plays_once_on_the_silent_clock() {
             stalled: Arc::default(),
             refused: AtomicBool::new(false),
             worst_late_ns: Arc::default(),
+            bursts: Arc::default(),
         });
         let devices: Arc<dyn Devices> = late.clone();
         let engine = Engine::start_with_devices(
@@ -678,6 +685,7 @@ fn a_chase_with_no_device_chosen_plays_once_on_the_silent_clock() {
             took < Duration::from_millis(160 + 200),
             "played after {took:?}"
         );
+        // Learnt from the play within a few control ticks; the seek then comes at once.
         sleep(Duration::from_secs(2));
         assert!(engine.status().device.is_none());
         assert!(
@@ -1901,5 +1909,37 @@ fn a_chase_held_at_the_end_plays_again_on_the_timecode_once_it_comes_back_into_t
         assert_eq!(state.track_id.as_deref(), Some("a"));
         let lag = lag(&engine, &sender);
         assert!(lag.abs() < 0.5, "{lag} frames off");
+    });
+}
+
+/// Every locate on a device that renders in bursts: each command lands in the first block of
+/// the next burst, heard up to a burst earlier than the chase sent it for.
+#[test]
+fn a_chase_on_a_device_that_renders_in_bursts_lands_each_locate_on_the_timecode() {
+    on_time(|| {
+        let latency = Duration::from_millis(100);
+        let (engine, events, late) = start_late(latency, silence());
+        late.bursts.store(80, Ordering::SeqCst);
+        let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+        chase(&engine, &sender, ChaseMode::Chase);
+        wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+        let played = Instant::now();
+        sleep(Duration::from_secs(2));
+        // The first play lands as each locate does: no seek after it to learn the lead.
+        let learning = seek_jumps(&events, played, 0.02);
+        assert!(learning.is_empty(), "seeked after the play: {learning:?}");
+        let mut lags = Vec::new();
+        for k in 0..8 {
+            sender.jump(START + 300 + 75 * k);
+            sleep(Duration::from_millis(1_000));
+            lags.push(lag(&engine, &sender));
+        }
+        let from = Instant::now();
+        sleep(Duration::from_millis(200));
+        assert_eq!(seeks(&events, from), 0, "seeking on");
+        assert!(
+            lags.iter().all(|lag| lag.abs() < 0.5),
+            "frames off after each locate: {lags:.2?}"
+        );
     });
 }

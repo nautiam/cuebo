@@ -749,8 +749,14 @@ impl Renderer {
         }
         self.core.settle_delay();
         let wire = heard_at;
+        let advances = self.core.snapshot().advances;
         self.core.land_seek(wire);
         let before = self.core.snapshot();
+        // A landing past the end goes on into the next track before anything is published.
+        let landed_on = before.advances != advances;
+        if landed_on {
+            self.loads = self.pending.take().unwrap_or(self.loads);
+        }
         let rate = u64::from(self.core.engine_rate().max(1));
         // What is rendered now is heard the output delay later.
         let heard_at = wire + before.output_delay as u64 * 1_000_000_000 / rate;
@@ -795,7 +801,7 @@ impl Renderer {
                 loop_end,
             );
         }
-        if after.status != before.status || after.advances != before.advances {
+        if landed_on || after.status != before.status || after.advances != before.advances {
             self.record();
         }
         self.shared.publish(self.applied_now());
@@ -1089,6 +1095,11 @@ fn has_room(command: &Command, outstanding: usize, taps_outstanding: usize) -> b
 
 fn max_chase_lead(delay_nanos: u64) -> f64 {
     MAX_CHASE_LEAD + delay_nanos as f64 / 1e9
+}
+
+/// When a chase's seek taken `lead` ahead of `now` is heard.
+fn chase_heard(now: Instant, lead: f64) -> Instant {
+    now + Duration::from_secs_f64(lead.max(0.0))
 }
 
 /// The music is heard later or sooner by as much as the delay moved.
@@ -2971,6 +2982,7 @@ impl Control {
                     let follows = self.open_unheard();
                     self.turn_unheard(None, Some(true));
                     self.send(Command::Play { seq });
+                    self.land_on_line();
                     self.line_took_all(follows);
                 }
             }
@@ -2980,6 +2992,7 @@ impl Control {
                 let follows = self.open_unheard();
                 self.turn_unheard(None, Some(false));
                 self.send(Command::Pause { seq });
+                self.land_pause_on_line();
                 self.line_took_all(follows);
             }
             Message::Seek(seq, position, _) => {
@@ -2989,6 +3002,10 @@ impl Control {
                 let follows = self.open_unheard();
                 self.turn_unheard(Some(position), None);
                 self.seek_to(position);
+                // Not sent for a seek a newer one replaced: its landing would play unwaited blocks.
+                if !self.newer_seek_queued() {
+                    self.land_on_line();
+                }
                 self.line_took_all(follows);
                 let sent = self.commands_sent + self.backlog.len() as u64;
                 self.asked_seek = Some((sent, self.current, position));
@@ -4097,10 +4114,8 @@ impl Control {
     fn run_on_silent(&mut self) {
         let lead = Duration::from_nanos(self.applied_delay_nanos) + HEARD_AFTER;
         let heard_at = Instant::now() + lead;
-        let came = self
-            .run_on_from(Instant::now())
-            .map(|(position, _)| position);
-        let run = self.run_on_from(heard_at);
+        let [came, run] = self.run_on_from([Instant::now(), heard_at]);
+        let came = came.map(|(position, _)| position);
         let kept = run.map(|(position, _)| position);
         let came = came.or(kept).unwrap_or_default();
         if let Some(seq) = self.waiting_play.take() {
@@ -4134,17 +4149,22 @@ impl Control {
         self.publish_status();
     }
 
-    /// Where the running line is at `heard_at`, for a new core whose first sound is heard then,
-    /// and whether what is heard until then runs into it.
-    fn run_on_from(&mut self, heard_at: Instant) -> Option<(i64, bool)> {
+    /// Where the running line is at each of `at`, for a new core whose first sound is heard
+    /// then, and whether what is heard until then runs into it.
+    fn run_on_from(&mut self, at: [Instant; 2]) -> [Option<(i64, bool)>; 2] {
+        // One read for both: a command applied between two could put them on different branches.
         let applied = self.link.shared.read();
+        at.map(|heard_at| self.run_on_at(&applied, heard_at))
+    }
+
+    fn run_on_at(&mut self, applied: &Applied, heard_at: Instant) -> Option<(i64, bool)> {
         // What the operator sent while nothing was heard happens now, from where it asked.
         match self.asked_seek {
             Some((sent, loads, position)) if applied.commands < sent && loads == self.current => {
                 Some((position, false))
             }
-            _ if applied.loads == self.current && !self.stood_on_line(&applied) => {
-                Some((self.heard_position(heard_at)?, true))
+            _ if applied.loads == self.current && !self.stood_on_line(applied) => {
+                Some((self.heard_position(applied, heard_at, true)?, true))
             }
             _ => {
                 let runs = self.unheard.is_some_and(|line| {
@@ -4177,6 +4197,7 @@ impl Control {
         let span = self
             .loop_span(Some(view))
             .map(|(a, b)| (track(a), track(b)));
+        let told = told.min(view.frames.1 - 1);
         Some(round_back(span, line.came, position, told).unwrap_or(told.max(view.pre_roll.1)))
     }
 
@@ -4223,6 +4244,7 @@ impl Control {
         }
         let view = self.view.as_deref()?;
         let back = line.at.duration_since(at).as_secs_f64() * f64::from(view.rate);
+        // Past the end on purpose: install lands a new core on it in the next track.
         let position = line.position - back as i64;
         let track = |engine| to_track(engine, view.rate, self.engine_rate);
         let span = self
@@ -4253,7 +4275,7 @@ impl Control {
         };
         let latency = device.health.latency().map_or(0, |(nanos, _)| nanos);
         let lead = Duration::from_nanos(self.applied_delay_nanos + latency);
-        let Some(position) = self.heard_position(now) else {
+        let Some(position) = self.heard_position(&applied, now, false) else {
             return false;
         };
         let moving = applied.snapshot.status == Status::Playing;
@@ -4280,11 +4302,21 @@ impl Control {
     /// A Pause, Play or Seek that a new core which stands never applies turns the line it
     /// runs on.
     fn turn_unheard(&mut self, position: Option<i64>, moving: Option<bool>) {
+        self.turn_unheard_at(position, moving, None);
+    }
+
+    /// `heard`: when `position` is heard, for one sent landed by it.
+    fn turn_unheard_at(
+        &mut self,
+        position: Option<i64>,
+        moving: Option<bool>,
+        heard: Option<Instant>,
+    ) {
         let Some(line) = self.unheard.filter(|line| line.loads == self.current) else {
             return;
         };
         // Heard a lead after it is sent, as a core that ran would play it.
-        let at = Instant::now() + line.lead;
+        let at = heard.unwrap_or_else(|| Instant::now() + line.lead);
         let sought = position.is_some();
         if let Some(position) = position.or_else(|| self.unheard_at(at)) {
             let runs = line.moving && line.ran == Some((line.at, line.position));
@@ -4301,6 +4333,27 @@ impl Control {
                 ran,
                 ..line
             });
+        }
+    }
+
+    /// A core heard, then standing, comes in on the line once it calls back again, not late by
+    /// as long as it stood, or stays where it stops. Sent after the Play, Pause or Seek, which
+    /// drops a landing sent before it; a core paused never lands it, only seeks.
+    fn land_on_line(&mut self) {
+        let Some(line) = self.unheard.filter(|line| line.loads == self.current) else {
+            return;
+        };
+        if self.device_still() && self.device_callbacks() > 0 {
+            let at = line.at.saturating_duration_since(self.epoch).as_nanos() as u64;
+            self.jump(line.position, false, Some((at, line.came)));
+        }
+    }
+
+    /// A core that returns to start at a Pause goes back there itself: the line does not know
+    /// where the play started.
+    fn land_pause_on_line(&mut self) {
+        if !self.return_to_start {
+            self.land_on_line();
         }
     }
 
@@ -4420,13 +4473,14 @@ impl Control {
         let ahead = heard_at - now;
         let runs = self.runs_on();
         let chased = self.chased_from(now, ahead).filter(|_| runs);
-        let came = match chased {
-            None if runs => self.run_on_from(now).map(|(position, _)| position),
-            _ => None,
+        let [came, ran] = match chased {
+            None if runs => self.run_on_from([now, heard_at]),
+            _ => [None, None],
         };
+        let came = came.map(|(position, _)| position);
         let run = match chased {
             Some(position) => Some((position, false)),
-            None if runs => self.run_on_from(heard_at),
+            None if runs => ran,
             None => self.hold().map(|position| (position, false)),
         };
         let kept = run.map(|(position, _)| position);
@@ -4499,8 +4553,8 @@ impl Control {
     }
 
     /// The track position the line of the current link reaches at `at`, round a loop the core takes.
-    fn heard_position(&mut self, at: Instant) -> Option<i64> {
-        let applied = self.link.shared.read();
+    /// `past_end`: for a new core to land on, so not held short of the end.
+    fn heard_position(&mut self, applied: &Applied, at: Instant, past_end: bool) -> Option<i64> {
         let view = self.view_of(applied.loads)?;
         let snapshot = applied.snapshot;
         let mut position = snapshot.position;
@@ -4508,14 +4562,21 @@ impl Control {
         if self.smoother.generation() != Some(snapshot.generation) {
             self.smoother.update(self.link.shared.map.read());
         }
+        let nanos = at.saturating_duration_since(self.epoch).as_nanos() as u64;
+        let rate = self.smoother.nanos_per_sample();
         if snapshot.status == Status::Playing
             && self.smoother.generation() == Some(snapshot.generation)
         {
-            let nanos = at.saturating_duration_since(self.epoch).as_nanos() as u64;
-            let rate = self.smoother.nanos_per_sample();
             position = (self.link.shared.map)
                 .short_of_jump(nanos, snapshot.generation, rate)
                 .unwrap_or_else(|| self.smoother.position_at(nanos));
+        } else if snapshot.status == Status::Playing && past_end {
+            // Switched inside the last block: its anchor comes with the next, which a lost
+            // device never renders. The snapshot is where that block ends.
+            let until = self.link.shared.map.heard_rendered_until();
+            if until != u64::MAX && nanos >= until {
+                position += ((nanos - until) as f64 / rate) as i64;
+            }
         }
         // The core loops only while short of B: past it, as with a loop set behind, it plays on.
         match snapshot
@@ -4525,7 +4586,8 @@ impl Control {
             Some((a, b)) if position >= b => position = a + (position - a) % (b - a),
             Some(_) => {}
             // Short of the end, the core plays its end action; past it, it would start again.
-            None => position = position.min(view.frames.0 - 1),
+            None if !past_end => position = position.min(view.frames.0 - 1),
+            None => {}
         }
         Some(self.to_track(Some(&view), applied.loads, position))
     }
@@ -4588,6 +4650,11 @@ impl Control {
             && self.transport_sent <= self.line_sent
             && self.device_still()
             && self.unheard.is_some_and(|line| line.loads == self.current)
+    }
+
+    /// Standing on a line a Play turned: it plays, though the core has not taken the Play.
+    fn plays_on_line(&self) -> bool {
+        self.stood_on_line(&self.link.shared.read()) && self.unheard.is_some_and(|line| line.moving)
     }
 
     fn device_still(&self) -> bool {
@@ -4701,9 +4768,17 @@ impl Control {
         }
         if self.spec.is_some() {
             self.install_track(!runs);
-            if let Some(position) = kept {
-                let heard =
+            if let Some(mut position) = kept {
+                let mut heard =
                     heard.map(|(at, came)| (at.duration_since(self.epoch).as_nanos() as u64, came));
+                // Run on past the end: landed at it as much earlier, it plays on as the old would.
+                if let (Some(view), Some((at, _))) = (self.view.as_deref(), heard.as_mut()) {
+                    let over = position - (view.frames.1 - 1);
+                    if over > 0 {
+                        *at = at.saturating_sub(frames_nanos(over as usize, view.rate));
+                        position = view.frames.1 - 1;
+                    }
+                }
                 self.jump(position, !runs, heard);
             }
         }
@@ -6362,7 +6437,7 @@ impl Control {
                     return;
                 }
                 let seek = heard_by_seek.round() as i64;
-                if !self.playing() {
+                if !self.playing() && !self.plays_on_line() {
                     // Play does nothing there, but the outputs still follow: a console reads them.
                     if !self.music_sent && self.loading.is_none() {
                         let heard = heard_after_seek(self.music_sent, heard_in);
@@ -6415,8 +6490,10 @@ impl Control {
                 let off_frames = off / f64::from(spec.sample_rate) * fps(spec.rate);
                 // What `heard` was read with: a render since may have applied the seek unheard.
                 let applied = self.state_commands;
+                // The core never played the line: what is told of it says nothing of the lead.
+                let on_line = self.plays_on_line();
                 let chase = self.chase.as_mut().unwrap();
-                if !chase.learnt {
+                if !chase.learnt && !on_line {
                     // Only a seek of its own says how late what it sends is heard.
                     let Some(probe) = chase.probe else {
                         let lead = chase.lead;
@@ -6473,9 +6550,13 @@ impl Control {
             }
             ChaseState::NoSignal => {
                 self.drop_waiting_play();
-                if self.playing() {
+                if self.playing() || self.plays_on_line() {
                     let seq = self.sent_seq;
+                    let follows = self.open_unheard();
+                    self.turn_unheard(None, Some(false));
                     self.send(Command::Pause { seq });
+                    self.land_pause_on_line();
+                    self.line_took_all(follows);
                 }
             }
             ChaseState::Locking => self.drop_waiting_play(),
@@ -6519,13 +6600,25 @@ impl Control {
 
     fn chase_play(&mut self, position: i64, now: Instant, lead: f64) {
         self.drop_waiting_play();
+        let follows = self.open_unheard();
         self.chase_seek(position, now, lead);
+        // A play waiting for its music does not run the line yet.
+        let plays = self.loading.is_none();
+        self.turn_unheard_at(
+            Some(position),
+            plays.then_some(true),
+            Some(chase_heard(now, lead)),
+        );
         let seq = self.sent_seq;
-        if self.loading.is_some() {
-            self.waiting_play = Some(seq);
-        } else {
+        if plays {
             self.send(Command::Play { seq });
+            // Its landing drops the probe the seek set.
+            self.land_on_line();
+            self.probe(lead);
+        } else {
+            self.waiting_play = Some(seq);
         }
+        self.line_took_all(follows);
     }
 
     /// `lead`: the one `position` was taken with.
@@ -6535,8 +6628,21 @@ impl Control {
             chase.off_since = None;
             chase.held = None;
         }
-        // Timecode coming in does not wait: a short silence beats falling behind it.
-        self.jump(position, false, None);
+        // Timecode coming in does not wait: a short silence beats falling behind it. Landed by
+        // when it is heard: a render that wakes late would otherwise start it early.
+        let follows = self.open_unheard();
+        // The line too, as the lead may not be its device's latency.
+        let heard = chase_heard(now, lead);
+        let meant = heard.saturating_duration_since(self.epoch).as_nanos() as u64;
+        self.jump(position, false, Some((meant, position)));
+        self.turn_unheard_at(Some(position), None, Some(heard));
+        self.land_on_line();
+        self.line_took_all(follows);
+        self.probe(lead);
+    }
+
+    /// The lead is learnt from what was sent so far, once it is applied.
+    fn probe(&mut self, lead: f64) {
         let applied_at = self.commands_sent + self.backlog.len() as u64;
         if let Some(chase) = &mut self.chase {
             chase.probe = Some(Probe { applied_at, lead });
@@ -6802,16 +6908,16 @@ impl Control {
             self.reported_heard = Some(self.epoch + heard_at);
         }
         let mut state = self.state(view.as_deref(), applied, position);
-        // Standing on what was sent since, it is told as that would be heard. A play waits
-        // for the core: before its first callback a device stands as if it were gone.
-        let line = self.unheard.filter(|line| {
-            self.stood_on_line(&applied) && (!line.moving || state.status == Status::Playing)
-        });
+        // Standing on what was sent since, it is told as that would be heard. Before the core's
+        // first callback there is no line to tell: open_unheard waits for its Load to apply.
+        let line = self.unheard.filter(|_| self.stood_on_line(&applied));
         if let Some((line, position)) =
             line.and_then(|line| Some((line, self.unheard_at(Instant::now())?)))
         {
             state.position_samples = position;
             if line.moving {
+                state.status = Status::Playing;
+                state.seq = state.seq.max(self.sent_seq);
                 let since = self.epoch.elapsed();
                 state.heard_at_unix_ms =
                     unix_ms_at(since.as_nanos() as f64, since, SystemTime::now());
@@ -7669,6 +7775,35 @@ mod tests {
         drop(link);
     }
 
+    /// A chase's seek and play on a core that stands, sent together, landed three blocks late.
+    fn seek_heard_then_play(play_seq: u64) -> i64 {
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+        let track = Some(counted("t", 200_000));
+        push(&mut link, Command::Load { seq: 1, track });
+        wire_and_map(&mut renderer, &link.shared, 0..13);
+        push(
+            &mut link,
+            Command::SeekHeard {
+                seq: 2,
+                position: 50_000,
+                heard_at: block_heard(10),
+                came: 50_000,
+            },
+        );
+        push(&mut link, Command::Play { seq: play_seq });
+        landed_at(&link, &mut renderer, 13)
+    }
+
+    #[test]
+    fn a_seek_heard_is_landed_by_the_play_sent_with_it() {
+        assert_eq!(seek_heard_then_play(2), 50_000 + 3 * BLOCK as i64);
+    }
+
+    #[test]
+    fn a_later_play_drops_a_seek_heard() {
+        assert_eq!(seek_heard_then_play(3), 50_000);
+    }
+
     #[test]
     fn a_seek_heard_counts_the_output_delay_in_when_its_block_is_heard() {
         let delay = 20_000_000;
@@ -7799,10 +7934,35 @@ mod tests {
         renderer.render(&mut [0.0; 2 * BLOCK], block_heard(11));
         let snapshot = renderer.core.snapshot();
         assert_eq!((snapshot.status, snapshot.advances), (Status::Playing, 1));
+        // Heard a block late from 100 short of the end: as far into the next track, then a block.
         assert_eq!(
-            snapshot.position, BLOCK as i64,
-            "the last track was heard on"
+            snapshot.position,
+            near + 2 * BLOCK as i64 - 200_000,
+            "the next track was heard on by as much"
         );
+    }
+
+    #[test]
+    fn a_seek_heard_past_the_end_is_told_on_the_next_track() {
+        let next = |link: &mut Link| {
+            let track = Some(counted("u", 200_000));
+            let end = EndAction::PlayNext;
+            push(link, Command::Next { track, end });
+        };
+        let (mut link, mut renderer) = landing(0, 200_000 - 100, block_heard(10), 11, next);
+        while link.changes.try_pop().is_some() {}
+        renderer.render(&mut [0.0; 2 * BLOCK], block_heard(11));
+        let mut told = None;
+        while let Some(change) = link.changes.try_pop() {
+            told = Some(change.loads);
+        }
+        assert_eq!(told, Some(2), "the switch was not queued as a change");
+        assert_eq!(
+            link.shared.read().loads,
+            2,
+            "the control side reads the first track"
+        );
+        assert_eq!(link.shared.map.read().loads, 2, "heard on the first track");
     }
 
     #[test]
