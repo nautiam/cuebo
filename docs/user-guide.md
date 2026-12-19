@@ -620,11 +620,12 @@ takes the device back by itself as soon as it returns.
   with *Audio device disconnected: music is silent, timecode runs on*, also in Show Mode and
   on **System default**.
 - **A device that stops answering:** it is taken as lost after 2 seconds, and the playhead
-  does not stand still meanwhile. A move of the playhead (a seek, **Go to Cue**) or a track
-  played at once in those seconds starts from the place you chose, as if the sound had been
-  heard: the new track from its start, the jump at the time you picked, without the time the
-  device stood still. A track only loaded, not played, waits at its start, and a pause made
-  then stays where it was made.
+  does not stand still meanwhile, also when the system has just opened the device again and it
+  does not start. A move of the playhead (a seek, **Go to Cue**) or a track played at once in
+  those seconds starts from the place you chose, as if the sound had been heard: the new track
+  from its start, the jump at the time you picked, without the time the device stood still. A
+  track only loaded, not played, waits at its start, and a pause made then stays where it was
+  made.
 - **Slot 1 back while playing:** plug the same device in again and Cuebo opens it by itself,
   with no button to press. The music comes back at the place the playhead has reached, with
   a fade-in of 5 ms so that it does not click, and the line on the bar goes. The LTC on its
@@ -1672,6 +1673,12 @@ holds at once.
 The *next track* is the one right below in the track list. The last track has none, and
 neither has a track whose next track has no audio to play (no file, a file that is not
 found, or an empty one): the track simply stops at its end.
+
+While Cuebo chases timecode in, none of the three happens: when the timecode runs past the end
+of the track, Cuebo stands at the end and waits for the timecode (see
+[Follow and Chase](#follow-and-chase)). If you stop chasing while it stands there, the track
+stays at its end, even with **Return to start on stop** on, and what it does at its end is not
+run then; Play starts it over, as Play at the end of any track does.
 
 With **Play the next track**:
 

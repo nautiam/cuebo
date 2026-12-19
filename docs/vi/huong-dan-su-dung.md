@@ -595,10 +595,11 @@ bị ngay khi nó trở lại.
   thanh đã ngắt: nhạc đang im lặng, timecode vẫn chạy*, cả trong Show Mode và với **Mặc định
   của hệ điều hành**.
 - **Thiết bị ngừng chạy:** sau 2 giây nó được coi là mất, và trong lúc đó kim phát không đứng
-  yên. Dời kim phát (kể cả **Tới cue**) hay một track phát ngay trong mấy giây đó bắt đầu đúng
-  chỗ bạn đã chọn, như thể tiếng vẫn được nghe: track mới từ đầu, cú nhảy đúng thời điểm đã
-  chọn, không cộng thêm thời gian thiết bị đứng. Track chỉ được nạp mà chưa phát thì chờ ở
-  đầu track, còn lần tạm dừng trong lúc đó thì dừng đúng chỗ đã bấm.
+  yên, kể cả khi hệ điều hành vừa mở lại thiết bị mà nó không chạy. Dời kim phát (kể cả
+  **Tới cue**) hay một track phát ngay trong mấy giây đó bắt đầu đúng chỗ bạn đã chọn, như thể
+  tiếng vẫn được nghe: track mới từ đầu, cú nhảy đúng thời điểm đã chọn, không cộng thêm thời
+  gian thiết bị đứng. Track chỉ được nạp mà chưa phát thì chờ ở đầu track, còn lần tạm dừng
+  trong lúc đó thì dừng đúng chỗ đã bấm.
 - **Khe 1 trở lại khi đang phát:** cắm lại đúng thiết bị đó và Cuebo tự mở nó, không cần bấm
   gì. Nhạc vào lại đúng chỗ kim phát đã tới, với một fade-in 5 ms để không nghe tiếng bụp, và
   dòng trên thanh dưới cùng tự hết. LTC trên các kênh của nó đi tiếp đúng khung. Nhạc của khe
@@ -1582,6 +1583,12 @@ Nếu bạn đổi nó khi track đang phát thì lựa chọn mới có hiệu 
 *Track kế* là track nằm ngay dưới trong danh sách track. Track cuối không có track kế, và
 track mà track kế không có nhạc để phát (không có file, không tìm thấy file, hoặc file rỗng)
 cũng vậy: track chỉ dừng ở cuối.
+
+Trong lúc Cuebo chạy theo timecode vào, không việc nào trong ba việc đó xảy ra: khi timecode
+chạy quá cuối track, Cuebo đứng ở cuối track và chờ timecode (xem
+[Follow và Chase](#follow-và-chase)). Nếu bạn thôi chạy theo lúc nó đang đứng đó, track vẫn ở
+cuối, kể cả khi bật **Quay về điểm bắt đầu khi dừng**, và việc track làm khi hết không chạy
+lúc đó; bấm Phát thì track phát lại từ đầu, như Phát ở cuối mọi track.
 
 Với **Phát track kế**:
 
