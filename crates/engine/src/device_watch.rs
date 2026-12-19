@@ -299,7 +299,7 @@ pub(crate) fn parts(label: &str) -> (&str, Option<&str>) {
 /// Each name in `wanted` found among `listed`, with the name it is listed under now.
 ///
 /// The same stored id first, then the same name, then the same id under the same base name;
-/// a device under another stored id is never taken for the name. Failing all, the one
+/// a device under another stored id is never taken by name or raw id. Failing all, the one
 /// device of that base name whose id no other name holds: a second one leaves it unfound, and
 /// so does a device in use that cannot be told from it. A device goes to one name only.
 pub(crate) fn matches(
@@ -690,5 +690,50 @@ mod tests {
         assert!(found_by_id(&wanted, &[], &twins).is_empty());
         let one = found_by_id(&wanted, &[], &twins[..1]);
         assert_eq!(labels(one), [pair("USB", "USB")]);
+    }
+
+    #[test]
+    fn a_device_in_use_is_placed_by_its_stored_id_before_its_label() {
+        // "USB #1" is now the twin without an id: the one in use under that label is a:2.
+        let found = found_by_id(
+            &[DeviceRef::from("USB #1")],
+            &[device(Some("a:2"), "USB #1")],
+            &[("USB", None, None), ("USB", Some("2"), Some("a:2"))],
+        );
+        assert_eq!(labels(found), [pair("USB #1", "USB #1")]);
+    }
+
+    #[test]
+    fn the_stored_id_is_looked_for_before_any_label() {
+        let found = found_by_id(
+            &[DeviceRef::from("USB Pro"), device(Some("a:1"), "USB")],
+            &[],
+            &[("USB Pro", Some("1"), Some("a:1"))],
+        );
+        assert_eq!(labels(found), [pair("USB", "USB Pro")]);
+    }
+
+    #[test]
+    fn a_raw_id_under_another_stored_id_is_not_that_device() {
+        let found = found_by_id(
+            &[device(Some("a:1"), "USB (2)")],
+            &[],
+            &[
+                ("USB", Some("2"), Some("a:2")),
+                ("USB", Some("3"), Some("a:3")),
+            ],
+        );
+        assert!(found.is_empty());
+    }
+
+    #[test]
+    fn a_device_with_no_stored_id_is_found_by_label() {
+        // ALSA by card index has none. Slot 2's twin is unplaced, so no stand-in either.
+        let found = found_by_id(
+            &[device(Some("a:1"), "USB")],
+            &[device(Some("a:9"), "USB (9)")],
+            &[("USB", Some("hw:1"), None)],
+        );
+        assert_eq!(labels(found), [pair("USB", "USB")]);
     }
 }

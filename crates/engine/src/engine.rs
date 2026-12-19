@@ -208,7 +208,8 @@ pub struct SlotLevels {
 pub struct DeviceRef {
     pub id: Option<String>,
     pub label: String,
-    /// The trimmed device name the label was made from, for the stand-in pass.
+    /// The trimmed device name the label was made from, for the passes by name. Read back from
+    /// a label, a name that itself ends in "(…)" loses that part, as `parts` reads it.
     pub base: String,
 }
 
@@ -962,7 +963,6 @@ pub fn no_device_named(name: &str) -> Problem {
     Problem::DeviceOpen(format!("{NOT_NAMED} {name}"))
 }
 
-/// An open that failed because the device is not there, so listing it again tells nothing.
 fn refs(labels: Vec<String>) -> Vec<DeviceRef> {
     labels
         .iter()
@@ -970,6 +970,7 @@ fn refs(labels: Vec<String>) -> Vec<DeviceRef> {
         .collect()
 }
 
+/// An open that failed because the device is not there, so listing it again tells nothing.
 fn not_listed(problem: &Problem) -> bool {
     match problem {
         Problem::NoDevice => true,
