@@ -76,7 +76,11 @@ impl<R: Render> Silent<R> {
                     let over = due.saturating_sub(clock).saturating_sub(TICK_SAMPLES);
                     if over > worst {
                         worst = over;
-                        late.store(over * 1_000_000_000 / u64::from(SILENT_RATE), Ordering::Relaxed);
+                        // Shared with the silent clocks before this one, of the same engine.
+                        late.fetch_max(
+                            over * 1_000_000_000 / u64::from(SILENT_RATE),
+                            Ordering::Relaxed,
+                        );
                     }
                     while clock < due {
                         let n = (due - clock).min(CHUNK) as usize;

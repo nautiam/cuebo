@@ -265,15 +265,38 @@ thread_local! {
 const DEVICE_LATE: Duration = Duration::from_millis(5);
 
 /// The silent clock woke this late: a play it took then is heard as much early, and past 20 ms
-/// (`LEARNT_RESEEK_FRAMES`) the chase seeks again. Half of that.
+/// (`LEARNT_RESEEK_FRAMES`) the chase seeks again. Half of that, for the jitter of the rest.
 const SILENT_LATE: Duration = Duration::from_millis(10);
 
-/// Tells `on_time` how late the silent clock of `engine` woke, also when the test fails.
-struct SilentLate<'a>(&'a Engine);
+/// The same once the chase has learnt its lead: only past `RESYNC_FRAMES` (80 ms) does it seek.
+const SILENT_LATE_LEARNT: Duration = Duration::from_millis(40);
+
+/// Tells `on_time` how late the silent clock of an engine woke, also when the test fails.
+struct SilentLate<'a> {
+    engine: &'a Engine,
+    learnt: Cell<Option<Duration>>,
+}
+
+impl<'a> SilentLate<'a> {
+    fn new(engine: &'a Engine) -> SilentLate<'a> {
+        SilentLate {
+            engine,
+            learnt: Cell::new(None),
+        }
+    }
+
+    /// The chase has learnt its lead from its play by now: later wakes are held to less.
+    fn learnt(&self) {
+        self.learnt.set(Some(self.engine.silent_clock_worst_late()));
+    }
+}
 
 impl Drop for SilentLate<'_> {
     fn drop(&mut self) {
-        SILENT_LATE_SEEN.set(self.0.silent_clock_worst_late());
+        let worst = self.engine.silent_clock_worst_late();
+        let before = self.learnt.get().unwrap_or(worst);
+        let moved = before >= SILENT_LATE || worst >= SILENT_LATE_LEARNT;
+        SILENT_LATE_SEEN.set(if moved { worst } else { Duration::ZERO });
     }
 }
 
@@ -605,7 +628,7 @@ fn a_chase_whose_device_will_not_open_plays_on_the_silent_clock_without_waiting(
     on_time(|| {
         let latency = Duration::from_millis(40);
         let (engine, _events, _late) = start_late_with(latency, latency, silence(), true);
-        let _silent_late = SilentLate(&engine);
+        let _silent_late = SilentLate::new(&engine);
         wait_until("the silent clock", 2.0, || engine.status().device.is_none());
         let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
         chase(&engine, &sender, ChaseMode::Chase);
@@ -688,7 +711,7 @@ fn a_chase_with_no_device_chosen_plays_once_on_the_silent_clock() {
             StreamConfig::in_memory_only(),
             move |event| sink.lock().unwrap().push((Instant::now(), event)),
         );
-        let _late = SilentLate(&engine);
+        let silent_late = SilentLate::new(&engine);
         engine.load(1, Some(track("a", START)));
         let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
         let asked = Instant::now();
@@ -699,7 +722,10 @@ fn a_chase_with_no_device_chosen_plays_once_on_the_silent_clock() {
             took < Duration::from_millis(160 + 200),
             "played after {took:?}"
         );
-        sleep(Duration::from_secs(2));
+        // Learnt from the play within a few control ticks; the seek then comes at once.
+        sleep(Duration::from_millis(500));
+        silent_late.learnt();
+        sleep(Duration::from_millis(1_500));
         assert!(engine.status().device.is_none());
         assert!(
             late.streams.lock().unwrap().is_empty(),
