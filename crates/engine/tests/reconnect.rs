@@ -1938,6 +1938,57 @@ fn a_pause_while_the_device_stands_returns_to_start_when_the_device_calls_back()
     );
 }
 
+/// Playing on "A", which stands, then a Seek; "A" calls back again before it is taken as lost:
+/// the music comes in on the line from where it was sought, and the playhead never goes back.
+#[test]
+fn a_seek_while_the_device_stands_comes_in_on_its_line_when_the_device_calls_back() {
+    for resume in [300, 1_000].map(Duration::from_millis) {
+        let fake = Fake::new(&[("A", None, true)]);
+        let plug = fake.plug("A", None);
+        plug.skips_mute.store(true, Ordering::SeqCst);
+        let engine = start_loading(&fake, ramp());
+        engine.set_device(Some("A"));
+        engine.load(1, Some(spec()));
+        engine.play(2);
+        wait_until("A plays", || {
+            engine.state().status == Status::Playing && device(&engine).as_deref() == Some("A")
+        });
+        sleep(Duration::from_millis(500));
+        plug.mute.store(true, Ordering::SeqCst);
+        // Past a stall, well short of a loss.
+        sleep(Duration::from_millis(300));
+        let target = i64::from(RATE) * 10;
+        let sent = Instant::now();
+        engine.seek(3, target);
+        let (mut resumed, mut most, mut back) = (None, None::<i64>, 0);
+        while sent.elapsed() < resume + Duration::from_millis(700) {
+            if resumed.is_none() && sent.elapsed() >= resume {
+                plug.mute.store(false, Ordering::SeqCst);
+                resumed = Some(Instant::now());
+            }
+            let at = engine.state().position_samples;
+            if at >= target - FRAME {
+                back = back.max(most.map_or(0, |most| most - at));
+                most = Some(most.map_or(at, |most| most.max(at)));
+            }
+            sleep(Duration::from_millis(3));
+        }
+        assert_eq!(device(&engine).as_deref(), Some("A"), "taken as lost");
+        let heard = heard_on_a(&fake, resumed.unwrap() + Duration::from_millis(100));
+        let off = heard
+            .iter()
+            .find_map(|&(at, position)| Some((at, position?)))
+            .map(|(at, position)| {
+                let line = target as f64 + at.duration_since(sent).as_secs_f64() * f64::from(RATE);
+                (position - line) / f64::from(RATE) * 1e3
+            });
+        assert!(
+            back <= FRAME && off.is_some_and(|off| off.abs() < 5.0),
+            "back {resume:?} on: went back {back} samples, came in {off:?} ms off"
+        );
+    }
+}
+
 /// A frame at 30 fps.
 const FRAME: i64 = RATE as i64 / 30;
 
