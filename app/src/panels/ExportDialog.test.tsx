@@ -358,11 +358,14 @@ test("the replace question puts the keyboard on its Replace button", async () =>
   backend.queuePick("/out/show");
   await app.user.click(exportButton(dialog));
   const ask = within(await screen.findByRole("dialog", { name: "Replace 1 file?" }));
-  expect(document.activeElement).toBe(ask.getByRole("button", { name: "Replace" }));
+  // The dialog moves the keyboard in an effect, which can run after it is found.
+  await waitFor(() =>
+    expect(document.activeElement).toBe(ask.getByRole("button", { name: "Replace" })),
+  );
   await app.user.click(ask.getByRole("button", { name: "Keep it" }));
   // Back in the export dialog the keyboard is in it again, not on the page.
   const back = screen.getByRole("dialog", { name: "Export Cues" });
-  expect(back.contains(document.activeElement)).toBe(true);
+  await waitFor(() => expect(back.contains(document.activeElement)).toBe(true));
 });
 
 test("a no to replacing keeps those files and reports the rest", async () => {

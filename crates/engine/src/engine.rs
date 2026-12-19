@@ -2584,6 +2584,9 @@ struct Chase {
     /// The track position the chase last paused the transport at.
     held: Option<i64>,
     device_tried: Option<Instant>,
+    /// When the device last stood while playing, dropping what it missed or not: what it dropped
+    /// leaves the music late, short of a resync.
+    stood: Option<Instant>,
 }
 
 #[derive(Clone, Copy)]
@@ -2615,6 +2618,7 @@ impl Chase {
             resyncs: VecDeque::new(),
             held: None,
             device_tried: None,
+            stood: None,
         }
     }
 
@@ -3044,7 +3048,7 @@ impl Control {
                 self.seek_to(position);
                 // Not sent for a seek a newer one replaced: its landing would play unwaited blocks.
                 if !self.newer_seek_queued() {
-                    self.land_on_line();
+                    self.land_on_line_off(true);
                 }
                 self.line_took_all(follows);
                 let sent = self.commands_sent + self.backlog.len() as u64;
@@ -4419,13 +4423,14 @@ impl Control {
     }
 
     /// A core heard, then standing, comes in on the line once it calls back again, not late by
-    /// as long as it stood, or stays where it stops. Sent after the Play, Pause or Seek, which
-    /// drops a landing sent before it; a core paused never lands it, only seeks.
+    /// as long as it stood, or stays where it stops. Sent after a Pause or a chase's play or seek,
+    /// which drops a landing sent before it; a core paused never lands it, only seeks.
     fn land_on_line(&mut self) {
         self.land_on_line_off(false);
     }
 
-    /// `stood`: a Play off a line that stood, which a core landed early does not run up to.
+    /// `stood`: a Seek, or a Play off a line that stood: a core heard early keeps where it is
+    /// rather than stepping back.
     fn land_on_line_off(&mut self, stood: bool) {
         let Some(line) = self.unheard.filter(|line| line.loads == self.current) else {
             return;
@@ -4655,9 +4660,12 @@ impl Control {
         let view = self.view_of(applied.loads)?;
         let snapshot = applied.snapshot;
         let mut position = snapshot.position;
+        let mut until = u64::MAX;
         // Just installed, not followed yet: its own map says when what it rendered is heard.
         if self.smoother.generation() != Some(snapshot.generation) {
-            self.smoother.update(self.link.shared.map.read());
+            let anchor;
+            (anchor, until) = self.link.shared.map.read_with_rendered_until();
+            self.smoother.update(anchor);
         }
         let nanos = at.saturating_duration_since(self.epoch).as_nanos() as u64;
         let rate = self.smoother.nanos_per_sample();
@@ -4670,7 +4678,6 @@ impl Control {
         } else if snapshot.status == Status::Playing && past_end {
             // Switched inside the last block: its anchor comes with the next, which a lost
             // device never renders. The snapshot is where that block ends, heard at `until`.
-            let until = self.link.shared.map.heard_rendered_until();
             // Short of `until` only "b" waits for "a" to end: a seek there lands as it did.
             let switched = self.link.shared.map.read().loads != applied.loads;
             if until != u64::MAX && (nanos >= until || switched) {
@@ -4693,10 +4700,14 @@ impl Control {
 
     /// Pauses if playing, and gives the track position the transport stands at.
     fn hold(&mut self) -> Option<i64> {
-        // Before the Halt: a transport held while it plays stops, as does a chase held.
-        self.told_paused = self.driver != Driver::Chase && {
+        // Before the Halt: a transport held while it plays stops, as does a chase held. As sent,
+        // not as told: a Pause or a Play sent may not be told yet.
+        self.told_paused = self.driver != Driver::Chase && !self.plays_on && {
             let shown = lock(&self.public.state);
-            shown.status == Status::Paused
+            // A Pause the core took in before a report: the core says so, the state not yet.
+            let applied = self.link.shared.read();
+            let core = (applied.loads == self.current).then_some(applied.snapshot.status);
+            (shown.status == Status::Paused || core.is_some_and(|core| core != Status::Stopped))
                 && shown.track_id.as_deref() == self.spec.as_ref().map(|spec| spec.id.as_str())
         };
         let playing = self.playing();
@@ -6660,7 +6671,12 @@ impl Control {
                     self.chase_seek(seek, now, chase.lead);
                     return;
                 }
-                if !chase.settled(now, heard_in) {
+                let still = self.device_still();
+                let chase = self.chase.as_mut().unwrap();
+                if still {
+                    chase.stood = Some(now);
+                }
+                if still || !chase.settled(now, heard_in) {
                     return;
                 }
                 let heard = lock(&self.public.state).position_samples as f64;
@@ -6701,6 +6717,18 @@ impl Control {
                         return;
                     }
                     chase.learnt = true;
+                }
+                // Judged CHASE_SETTLE + heard_in after the last still tick, as a seek is.
+                let stood = chase
+                    .stood
+                    .filter(|at| now >= *at + CHASE_SETTLE + heard_in);
+                if stood.is_some() {
+                    chase.stood = None;
+                    if off_frames.abs() > LEARNT_RESEEK_FRAMES {
+                        let lead = chase.lead;
+                        self.chase_seek(seek, now, lead);
+                        return;
+                    }
                 }
                 if off_frames.abs() <= RESYNC_FRAMES {
                     chase.off_since = None;
@@ -6811,6 +6839,8 @@ impl Control {
             chase.moved = Some(now);
             chase.off_since = None;
             chase.held = None;
+            // What the seek lands on is judged as any seek; a play after a pause is one too.
+            chase.stood = None;
         }
         // Timecode coming in does not wait: a short silence beats falling behind it. Landed by
         // when it is heard: a render that wakes late would otherwise start it early.
