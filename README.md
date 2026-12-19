@@ -23,18 +23,18 @@ Early, and not ready for a show. The first release, 0.1.0, is a pre-release on t
 | Tracks: add, rename, reorder, colour, frame rate, offset, pre-roll, relink a moved file | Works |
 | Waveform, timecode ruler, zoom (down to the samples themselves), overview strip, playhead, timecode clock | Works |
 | Keyboard shortcuts (the playback and cue keys can be reassigned), undo and redo, settings, English and Vietnamese | Works |
-| Sound: the music on up to three audio devices (slot 1, and slots 2 and 3 with **Play music**), each channel assigned to the music or LTC, and level meters for every output channel | In the code; not yet tried on real Windows and Mac hardware |
+| Sound: the music on up to three audio devices (slot 1, and slots 2 and 3 with **Play music**), each channel assigned to the music or LTC, and level meters for every output channel | In the code; not yet tried on real Windows, Mac or Linux hardware |
 | Tracks up to 4 hours: one longer than 90 minutes is read once into a cache on disk and plays from it, with a cache limit and **Clear cache** | In the code; not yet tried on real hardware |
-| Timecode output (LTC, MIDI Timecode, Art-Net) | In the code; not yet tried on real Windows and Mac hardware |
+| Timecode output (LTC, MIDI Timecode, Art-Net) | In the code; not yet tried on real Windows, Mac or Linux hardware |
 | Cue types and cues: drop, drag, label, number, fade, solo, lock, hide, cut and paste, Go to Cue, Timeline Breakdown | Works |
 | Typing a cue's TIME in the cue list, selecting cues with a box, cue types shown or hidden per track, **Edit All Tracks…** | Works |
 | The A–B loop for rehearsing a part of a track | In the code; the jump of the timecode at each loop not yet tried on a real receiver |
 | Templates of cue types, CSV and TAB import and export, automatic backups | Works |
 | Follow-on cues: a cue goes a set time after another cue, or after its fade, wherever that cue is (TRIGGER and TRIGDELAY columns; project file version 3) | Works |
-| Export an audio file with LTC (LTC only, LTC on the left, LTC on the right; 24-bit WAV) | In the code; not yet measured on real Windows and Mac hardware |
+| Export an audio file with LTC (LTC only, LTC on the left, LTC on the right; 24-bit WAV) | In the code; not yet measured on real Windows, Mac or Linux hardware |
 | Export markers for Reaper (CSV) | In the code; not yet tried on REAPER itself |
 | Export cues for ChamSys MagicQ (CSV, imported with Import TC Timings) | In the code; the file layout was measured on MagicQ 1.9.8.3, but timecode from a live source has not been tried |
-| What a track does at its end (stop, play the next, go to the next and wait), the next track read ahead, Show Mode | In the code; not yet tried on real Windows and Mac hardware |
+| What a track does at its end (stop, play the next, go to the next and wait), the next track read ahead, Show Mode | In the code; not yet tried on real Windows, Mac or Linux hardware |
 | Read LTC already recorded in an audio file: the frame rate and offset from it, and the channel left out of the music | In the code; not yet tried on real files from a show |
 | Receive timecode (LTC from an audio input, MIDI Timecode, Art-Net) and follow it, or chase it with the music | In the code; not yet tried with real equipment |
 | Send an OSC message from each cue (OSC column, a default per cue type, up to five destinations), take transport, A–B loop, volume, Notes Overlay and save commands over OSC, answer ping and version, and send the state back | In the code; not yet tried with QLab or a console |
@@ -42,8 +42,8 @@ Early, and not ready for a show. The first release, 0.1.0, is a pre-release on t
 | The macOS menu bar: File, Track, Tools and Window menus, with the keys set in Settings | In the code; not yet tried on a Mac |
 | The look: a dark palette with an orange-red accent, bundled fonts, the app icon, **Tools > About Cuebo** | Works; the icons not yet checked in real installers |
 | The cue list, the menus and Settings from the keyboard alone, and track names read by a screen reader | In the code; not yet tried with a screen reader on each system |
-| A log file, `cuebo.log`, with **Tools > Open Log Folder**, to attach to a problem report | In the code; not yet tried on real Windows and Mac hardware |
-| A lost audio device opened again by itself when it is plugged back in, on slot 1, the LTC slots and the LTC input | In the code; not yet tried on real Windows and Mac hardware |
+| A log file, `cuebo.log`, with **Tools > Open Log Folder**, to attach to a problem report | In the code; not yet tried on real Windows, Mac or Linux hardware |
+| A lost audio device opened again by itself when it is plugged back in, on slot 1, the LTC slots and the LTC input | In the code; not yet tried on real Windows, Mac or Linux hardware |
 | The playhead, timecode and cues running on while the device of slot 1 is lost, and the music coming back at the right place | In the code; not yet tried on real hardware |
 
 What comes next is in the [roadmap](docs/roadmap.md).
