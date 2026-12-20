@@ -4227,6 +4227,11 @@ impl Control {
     /// Slot 1 lost while the transport runs: it goes on in silence from where it is heard,
     /// without waiting for a halt nobody hears.
     fn run_on_silent(&mut self) {
+        self.run_on(Self::silent_clock);
+    }
+
+    /// `clock`: the clock to run on, started once the lost output is closed.
+    fn run_on(&mut self, clock: impl FnOnce(&mut Self) -> (Option<Output>, Link)) {
         let lead = Duration::from_nanos(self.applied_delay_nanos) + HEARD_AFTER;
         let now = Instant::now();
         let mut heard_at = now + lead;
@@ -4254,27 +4259,43 @@ impl Control {
             self.sent_seq = self.sent_seq.max(seq);
         }
         self.close_output();
-        let (output, link) = self.silent_clock();
-        self.run_on_due = (heard_at > now + lead).then(|| heard_at - lead);
-        self.install(
-            output,
-            link,
-            SILENT_RATE,
-            kept,
-            true,
-            Some((heard_at, past_of(run, came))),
-        );
-        self.line_took_all(true);
-        self.unheard = run.map(|(position, ran)| Unheard {
-            loads: self.current,
-            at: heard_at,
-            position,
-            moving: true,
-            lead,
-            ran: ran.then_some((heard_at, position)),
-            first: heard_at,
-            came,
-        });
+        let (output, link) = clock(self);
+        if output.is_none() {
+            // No core renders the new link: a run on would wait for it to take its commands, and
+            // stay playing, until the operator stops.
+            self.install(None, link, SILENT_RATE, kept, false, None);
+            // Nor does a core tell it stood: it stops where it was heard, as a hold would.
+            let mut state = lock(&self.public.state).clone();
+            if state.status == Status::Playing {
+                state.status = Status::Paused;
+                state.position_samples = kept.unwrap_or(state.position_samples);
+                state.heard_at_unix_ms = None;
+                state.seq = state.seq.max(self.sent_seq);
+                self.send_state(state.clone(), true);
+                *lock(&self.public.state) = state;
+            }
+        } else {
+            self.run_on_due = (heard_at > now + lead).then(|| heard_at - lead);
+            self.install(
+                output,
+                link,
+                SILENT_RATE,
+                kept,
+                true,
+                Some((heard_at, past_of(run, came))),
+            );
+            self.line_took_all(true);
+            self.unheard = run.map(|(position, ran)| Unheard {
+                loads: self.current,
+                at: heard_at,
+                position,
+                moving: true,
+                lead,
+                ran: ran.then_some((heard_at, position)),
+                first: heard_at,
+                came,
+            });
+        }
         if let Some(chosen) = self.chosen.clone() {
             let chosen = chosen.as_ref();
             self.music_slot.state = self.slot_1_state(chosen, None);

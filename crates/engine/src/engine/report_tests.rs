@@ -431,6 +431,78 @@ fn held_as_paused(played: bool) -> bool {
     control.told_paused
 }
 
+/// Slot 1 lost mid-play and the silent clock would not start: no core renders, so the transport
+/// does not stay playing until the operator stops it.
+#[test]
+fn a_run_on_with_no_silent_clock_does_not_stay_playing() {
+    let (mut control, mut renderer, _) = control_on_hand();
+    let mut out = vec![0.0; 2 * 480];
+    let frames = 48_000;
+    let track = Arc::new(LoadedTrack {
+        id: "t".into(),
+        media: Some(
+            Media {
+                sample_rate: 48_000,
+                left: vec![0.0; frames].into_boxed_slice(),
+                right: vec![0.0; frames].into_boxed_slice(),
+            }
+            .into(),
+        ),
+        frames: frames as i64,
+        pre_roll: 0,
+        rate: FrameRate::F25,
+        offset_frames: 0,
+        aux: [None, None],
+        mix: [SlotMix::default(); 3],
+    });
+    control.spec = Some(TrackSpec {
+        id: "t".into(),
+        media: None,
+        sample_rate: 48_000,
+        frames: frames as u64,
+        pre_roll_samples: 0,
+        rate: FrameRate::F25,
+        offset_frames: 0,
+        ltc_channels: vec![],
+        main_gain_db: 0.0,
+        aux: [None, None],
+    });
+    let view = View {
+        id: "t".into(),
+        rate: 48_000,
+        pre_roll: (0, 0),
+        frames: (frames as i64, frames as i64),
+    };
+    control.views.push_back((1, Some(Arc::new(view))));
+    control.send(Command::Load {
+        seq: 1,
+        track: Some(track),
+    });
+    control.send(Command::Play { seq: 2 });
+    renderer.render(&mut out, 1_000_000_000);
+    control.report();
+    assert!(control.playing());
+    // As silent_clock hands back when Silent::start fails.
+    control.run_on(|control| {
+        control.device_problem = Some(Problem::DeviceOpen(
+            "the silent clock could not start: refused".into(),
+        ));
+        (None, Link::new(SILENT_RATE, SILENT_CHANNELS, 0).0)
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    for _ in 0..3 {
+        control.report();
+    }
+    assert!(!control.playing(), "still playing with no core");
+    assert_ne!(lock(&control.public.state).status, Status::Playing);
+    assert!(
+        matches!(&control.device_problem, Some(Problem::DeviceOpen(why))
+            if why.starts_with("the silent clock could not start")),
+        "{:?}",
+        control.device_problem
+    );
+}
+
 fn short(id: &str) -> TrackSpec {
     TrackSpec {
         id: id.into(),
