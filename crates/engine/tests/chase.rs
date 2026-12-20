@@ -1066,6 +1066,9 @@ fn engine_frame(state: &TransportState) -> f64 {
     START as f64 + state.position_samples as f64 / f64::from(SR) * FPS
 }
 
+/// Windows leaves the low-priority decode thread waiting until its starvation boost, some 4 s.
+const DECODED: f64 = 5.0;
+
 fn wait_until(what: &str, seconds: f64, done: impl Fn() -> bool) {
     let until = Instant::now() + Duration::from_secs_f64(seconds);
     while !done() {
@@ -1463,7 +1466,7 @@ fn a_play_waiting_for_its_track_is_answered_when_a_chase_takes_over() {
     // The chase locks while the track still loads.
     sleep(Duration::from_millis(500));
     open.store(true, Ordering::SeqCst);
-    wait_until("seq 2 answered", 3.0, || engine.state().seq >= 2);
+    wait_until("seq 2 answered", DECODED, || engine.state().seq >= 2);
     wait_status(&engine, Status::Playing);
     assert_eq!(engine.state().driver, Driver::Chase);
 }
@@ -1652,7 +1655,7 @@ fn a_play_waiting_for_its_track_is_answered_while_the_chase_has_no_signal() {
     chase(&engine, &sender, ChaseMode::Chase);
     sleep(Duration::from_millis(500));
     open.store(true, Ordering::SeqCst);
-    wait_until("seq 2 answered", 1.0, || engine.state().seq >= 2);
+    wait_until("seq 2 answered", DECODED, || engine.state().seq >= 2);
     sleep(Duration::from_millis(300));
     assert_ne!(engine.state().status, Status::Playing);
 }
@@ -1677,7 +1680,7 @@ fn a_play_waiting_for_music_that_fails_is_answered_while_the_chase_has_no_signal
     wait_until("the play taken over", 2.0, || !engine.state().play_pending);
     assert!(engine.state().seq < 2);
     open.store(true, Ordering::SeqCst);
-    wait_until("seq 2 answered", 2.0, || engine.state().seq >= 2);
+    wait_until("seq 2 answered", DECODED, || engine.state().seq >= 2);
     assert_ne!(engine.state().status, Status::Playing);
 }
 
@@ -1775,7 +1778,7 @@ fn a_play_waiting_when_chasing_stops_before_it_drives_is_answered() {
     chase(&engine, &sender, ChaseMode::Chase);
     engine.stop_chasing();
     open.store(true, Ordering::SeqCst);
-    wait_until("seq 2 answered", 2.0, || engine.state().seq >= 2);
+    wait_until("seq 2 answered", DECODED, || engine.state().seq >= 2);
     let state = engine.state();
     assert!(!state.play_pending);
     assert_ne!(state.status, Status::Playing, "the chase's play came late");
@@ -1795,7 +1798,7 @@ fn a_play_the_chase_took_over_before_it_stops_is_answered_by_the_track() {
     });
     engine.stop_chasing();
     open.store(true, Ordering::SeqCst);
-    wait_until("seq 2 answered", 2.0, || engine.state().seq >= 2);
+    wait_until("seq 2 answered", DECODED, || engine.state().seq >= 2);
     assert_ne!(engine.state().status, Status::Playing);
 }
 
