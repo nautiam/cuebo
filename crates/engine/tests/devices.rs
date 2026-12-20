@@ -66,6 +66,17 @@ thread_local! {
     static LOOKED_LATE: Cell<u64> = const { Cell::new(0) };
     /// How late the silent clock woke at worst, in a test that plays on it.
     static SILENT_LATE_SEEN: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    /// How far past its tolerance a timing check missed, in this run.
+    static MISSED_BY: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+}
+
+/// Asserts `|error| <= tolerance`, both in seconds, telling `on_time` by how much it missed.
+fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
+    if error.abs() <= tolerance {
+        return;
+    }
+    MISSED_BY.set(Duration::from_secs_f64(error.abs() - tolerance));
+    panic!("{message}");
 }
 
 /// The silent clock woke this late: what it rendered then is heard as much early, and a pause
@@ -93,6 +104,7 @@ fn on_time(test: impl Fn(&Arc<Fake>)) {
     for run in 1..=3 {
         LOOKED_LATE.with(|worst| worst.set(0));
         SILENT_LATE_SEEN.set(Duration::ZERO);
+        MISSED_BY.set(Duration::ZERO);
         let fake = Arc::new(Fake::default());
         let stop = Arc::new(AtomicBool::new(false));
         let watch = watch_late(fake.worst_late_ns.clone(), stop.clone());
@@ -107,6 +119,8 @@ fn on_time(test: impl Fn(&Arc<Fake>)) {
             Err(panic) if late < FAKE_LATE && silent < SILENT_LATE => {
                 std::panic::resume_unwind(panic)
             }
+            // A clock that woke this late puts the playhead off by that much, not more.
+            Err(panic) if MISSED_BY.get() >= late.max(silent) => std::panic::resume_unwind(panic),
             Err(_) => {
                 eprintln!("run {run}: the fake was {late:?} late, the silent clock {silent:?}")
             }
@@ -437,9 +451,10 @@ fn a_loss_with_a_delay(fake: &Arc<Fake>) {
     let moved = seconds_in(&engine) - before;
     let elapsed = at.elapsed().as_secs_f64();
     // Two reads of `state()` may each lag a 15.6 ms timer tick; a wrong D is 100 ms off.
-    assert!(
-        (moved - elapsed).abs() < 0.06,
-        "moved {moved:.3} s in {elapsed:.3} s"
+    within(
+        moved - elapsed,
+        0.06,
+        format_args!("moved {moved:.3} s in {elapsed:.3} s"),
     );
     assert_eq!(engine.status().output_delay_ms, 200);
 }
@@ -571,9 +586,10 @@ fn a_go_during_a_stall(fake: &Arc<Fake>) {
     assert_eq!(state.seq, 4);
     let at = state.position_samples as f64 / 48_000.0;
     let since = lost.elapsed().as_secs_f64();
-    assert!(
-        (at - since).abs() < 0.1,
-        "at {at:.3} s, {since:.3} s after the loss"
+    within(
+        at - since,
+        0.1,
+        format_args!("at {at:.3} s, {since:.3} s after the loss"),
     );
 }
 
@@ -627,9 +643,10 @@ fn a_go_waiting_for_its_music_during_a_stall(fake: &Arc<Fake>) {
     assert_eq!(state.seq, 4);
     let at = state.position_samples as f64 / 48_000.0;
     let since = lost.elapsed().as_secs_f64();
-    assert!(
-        (at - since).abs() < 0.1,
-        "at {at:.3} s, {since:.3} s after the loss"
+    within(
+        at - since,
+        0.1,
+        format_args!("at {at:.3} s, {since:.3} s after the loss"),
     );
 }
 
@@ -661,9 +678,10 @@ fn a_seek_in_a_cue_loaded_during_a_stall(fake: &Arc<Fake>) {
     assert_eq!(state.status, Status::Playing);
     let moved = (state.position_samples - 200_000) as f64 / 48_000.0;
     let since = lost.elapsed().as_secs_f64();
-    assert!(
-        (moved - since).abs() < 0.1,
-        "{moved:.3} s past the cue, {since:.3} s after the loss"
+    within(
+        moved - since,
+        0.1,
+        format_args!("{moved:.3} s past the cue, {since:.3} s after the loss"),
     );
 }
 
@@ -699,9 +717,10 @@ fn a_seek_during_a_stall(fake: &Arc<Fake>) {
     assert_eq!(state.seq, 3);
     let moved = (state.position_samples - 300_000) as f64 / 48_000.0;
     let since = lost.elapsed().as_secs_f64();
-    assert!(
-        (moved - since).abs() < 0.1,
-        "{moved:.3} s past the cue, {since:.3} s after the loss"
+    within(
+        moved - since,
+        0.1,
+        format_args!("{moved:.3} s past the cue, {since:.3} s after the loss"),
     );
 }
 
@@ -1300,7 +1319,11 @@ fn a_track_loaded_while_paused_comes_in_stopped() {
 /// The playhead plays on and follows the clock for `long`, never standing 50 ms.
 fn plays_on_for(engine: &Engine, long: Duration) {
     let longest = plays_on_standing(engine, long);
-    assert!(longest < Duration::from_millis(50), "stood {longest:?}");
+    within(
+        longest.as_secs_f64(),
+        Duration::from_millis(50).as_secs_f64(),
+        format_args!("stood {longest:?}"),
+    );
 }
 
 /// As `plays_on_for`, but gives the longest stand instead of checking it.
@@ -1327,9 +1350,10 @@ fn plays_on_standing(engine: &Engine, long: Duration) -> Duration {
     }
     let moved = seconds_in(engine) - before;
     let elapsed = at.elapsed().as_secs_f64();
-    assert!(
-        (moved - elapsed).abs() < 0.1,
-        "moved {moved:.3} s in {elapsed:.3} s"
+    within(
+        moved - elapsed,
+        0.1,
+        format_args!("moved {moved:.3} s in {elapsed:.3} s"),
     );
     longest
 }
@@ -1368,7 +1392,11 @@ fn stream_invalidated_while_playing_never_stands() {
             sleep(Duration::from_millis(500));
             invalidate(fake);
             let longest = plays_on_standing(&engine, Duration::from_millis(2_000));
-            assert!(longest < STANDS, "D {delay} ms: stood {longest:?}");
+            within(
+                longest.as_secs_f64(),
+                STANDS.as_secs_f64(),
+                format_args!("D {delay} ms: stood {longest:?}"),
+            );
         });
     }
 }
@@ -1382,7 +1410,11 @@ fn lost_while_playing_never_stands() {
             sleep(Duration::from_millis(500));
             lose(&engine, fake);
             let longest = plays_on_standing(&engine, Duration::from_millis(1_500));
-            assert!(longest < STANDS, "D {delay} ms: stood {longest:?}");
+            within(
+                longest.as_secs_f64(),
+                STANDS.as_secs_f64(),
+                format_args!("D {delay} ms: stood {longest:?}"),
+            );
         });
     }
 }
@@ -1432,13 +1464,17 @@ fn an_invalidated_stream_comes_back_on_the_line_it_ran_on() {
                 moved.push(((after - before) * 10.0).round() / 10.0);
                 ahead.push(((before - early) * 10.0).round() / 10.0);
             }
-            assert!(
-                moved.iter().all(|moved| moved.abs() < 5.0),
-                "D {delay} ms: the music came back {moved:?} ms off its line"
+            let worst = |all: &[f64]| all.iter().fold(0.0_f64, |worst, &ms| worst.max(ms.abs()));
+            within(
+                worst(&moved) / 1e3,
+                5.0 / 1e3,
+                format_args!("D {delay} ms: the music came back {moved:?} ms off its line"),
             );
-            assert!(
-                ahead.iter().all(|&ahead| ahead < 1.5),
-                "D {delay} ms: told {ahead:?} ms ahead of the line as it came back"
+            let ahead_only: Vec<f64> = ahead.iter().map(|&ms| ms.max(0.0)).collect();
+            within(
+                worst(&ahead_only) / 1e3,
+                1.5 / 1e3,
+                format_args!("D {delay} ms: told {ahead:?} ms ahead of the line as it came back"),
             );
         });
     }
@@ -1522,7 +1558,11 @@ fn a_loop_round_just_after_a_loss(fake: &Arc<Fake>) {
     assert_eq!(outside, None, "left the loop");
     let (longest, round) = stood(&seen);
     assert!(round, "never went round");
-    assert!(longest < STANDS, "stood {longest:?}");
+    within(
+        longest.as_secs_f64(),
+        STANDS.as_secs_f64(),
+        format_args!("stood {longest:?}"),
+    );
 }
 
 /// What a core that runs plays: on up to where the Pause is heard, then still there.
@@ -1543,17 +1583,20 @@ fn a_pause_just_after_a_loss_runs_up_to_where_it_is_heard() {
             let stands = seen.iter().position(|&(_, at)| at == last).unwrap();
             let (longest, back) = stood(&seen[..=stands]);
             assert!(!back, "D {delay} ms: went back");
-            assert!(
-                longest < STANDS,
-                "D {delay} ms: stood {longest:?} before the pause"
+            within(
+                longest.as_secs_f64(),
+                STANDS.as_secs_f64(),
+                format_args!("D {delay} ms: stood {longest:?} before the pause"),
             );
             // A Pause sent now is heard D and the silent clock's 50 ms lead on; `heard` may be a
             // report old, and the Pause is taken a little after it is sent.
             let ran = (last - heard) as f64 / 48.0;
             let lead = delay as f64 + 50.0;
-            assert!(
-                ran > lead - 10.0 && ran < lead + 60.0,
-                "D {delay} ms: ran {ran:.0} ms on"
+            // From 10 ms short of the lead to 60 ms past it.
+            within(
+                (ran - lead - 25.0) / 1e3,
+                35.0 / 1e3,
+                format_args!("D {delay} ms: ran {ran:.0} ms on"),
             );
         });
     }
@@ -1576,7 +1619,11 @@ fn a_return_to_start_just_after_a_loss(fake: &Arc<Fake>) {
     let told = wait_for(&engine, |state| state.seq == 3);
     let took = sent.elapsed();
     assert_eq!(told.seq, 3);
-    assert!(took < Duration::from_millis(60), "told {took:?} on");
+    within(
+        took.as_secs_f64(),
+        Duration::from_millis(60).as_secs_f64(),
+        format_args!("told {took:?} on"),
+    );
 }
 
 /// A Pause and a Play inside the lead never go back.
@@ -1631,7 +1678,11 @@ fn a_pause_and_a_play_on_a_core_that_stands_never_go_back() {
         let rate = i64::from(spec().sample_rate);
         let most = rate / 10 + rate / 30;
         let step = seen.windows(2).map(|pair| pair[1].1 - pair[0].1).max();
-        assert!(step.unwrap() <= most, "stepped on {step:?} samples");
+        within(
+            step.unwrap() as f64 / rate as f64,
+            most as f64 / rate as f64,
+            format_args!("stepped on {step:?} samples"),
+        );
         let (end, last) = (seen.last().unwrap().0, seen.last().unwrap().1);
         let tail = seen
             .iter()
@@ -1726,7 +1777,11 @@ fn a_device_lost_just_before_the_next_track_plays_it_on_from_where_it_should() {
         let run = across_the_end(fake, Some(named("b")), EndAction::PlayNext, None, true);
         assert_eq!(run.after.track_id.as_deref(), Some("b"), "{:?}", run.after);
         let off = line_of(&run.after) - run.before;
-        assert!(off.abs() < 600.0, "{off:.0} samples off");
+        within(
+            off / 48_000.0,
+            600.0 / 48_000.0,
+            format_args!("{off:.0} samples off"),
+        );
         // Until the new core is heard, the line it lands on is told short of the end of "a".
         assert!(run.most_in_a < 96_000, "told {} in a", run.most_in_a);
     });
@@ -1779,7 +1834,11 @@ fn a_device_lost_just_before_b_goes_round_the_loop() {
         let due = a as f64 + (unrolled - a as f64).rem_euclid((b - a) as f64);
         let off = (run.after.position_samples as f64 - due).rem_euclid((b - a) as f64);
         let off = off.min((b - a) as f64 - off);
-        assert!(off < 600.0, "{off:.0} samples off");
+        within(
+            off / 48_000.0,
+            600.0 / 48_000.0,
+            format_args!("{off:.0} samples off"),
+        );
     });
 }
 
@@ -1869,7 +1928,11 @@ fn a_device_lost_on_the_block_the_next_track_began_in_plays_it_on() {
         });
         assert_eq!(run.after.track_id.as_deref(), Some("b"), "{:?}", run.after);
         let off = line_of_after(&run.after, a) - run.before;
-        assert!(off.abs() < 600.0, "{off:.0} samples off");
+        within(
+            off / 48_000.0,
+            600.0 / 48_000.0,
+            format_args!("{off:.0} samples off"),
+        );
     });
 }
 
@@ -1887,7 +1950,11 @@ fn lost_on_the_block_b_began_in_heard_late(fake: &Arc<Fake>, delay: Duration) {
     let run = lost_once_heard(fake, a, delay, b_sounds);
     assert_eq!(run.after.track_id.as_deref(), Some("b"), "{:?}", run.after);
     let off = line_of_after(&run.after, a) - run.before;
-    assert!(off.abs() < 600.0, "{off:.0} samples off");
+    within(
+        off / 48_000.0,
+        600.0 / 48_000.0,
+        format_args!("{off:.0} samples off"),
+    );
 }
 
 #[test]
@@ -1914,7 +1981,11 @@ fn a_pause_while_a_run_on_waits_for_the_next_track_keeps_it_paused() {
             nap(Duration::from_millis(400));
         });
         assert_eq!(run.after.status, Status::Paused, "{:?}", run.after);
-        assert!(run.after.position_samples < 480, "ran on: {:?}", run.after);
+        within(
+            run.after.position_samples as f64 / 48_000.0,
+            0.01,
+            format_args!("ran on: {:?}", run.after),
+        );
     });
 }
 
@@ -1967,7 +2038,11 @@ fn a_play_while_a_run_on_waits_for_the_next_track_keeps_it_on_the_line() {
         });
         assert_eq!(run.after.status, Status::Playing, "{:?}", run.after);
         let off = line_of_after(&run.after, a) - run.before;
-        assert!(off.abs() < 600.0, "{off:.0} samples off");
+        within(
+            off / 48_000.0,
+            600.0 / 48_000.0,
+            format_args!("{off:.0} samples off"),
+        );
     });
 }
 
@@ -1993,7 +2068,11 @@ fn a_seek_while_a_run_on_waits_for_the_next_track_plays_on_from_there_at_once() 
         let heard_ms = run.after.heard_at_unix_ms.expect("heard");
         let due = to as f64 + 48.0 * (heard_ms - sought_ms - 55.0);
         let off = run.after.position_samples as f64 - due;
-        assert!(off.abs() < 2_000.0, "{off:.0} samples off");
+        within(
+            off / 48_000.0,
+            2_000.0 / 48_000.0,
+            format_args!("{off:.0} samples off"),
+        );
     });
 }
 
@@ -2015,7 +2094,11 @@ fn back_while_a_run_on_waits(fake: &Arc<Fake>, back_ns: u64) {
     assert_eq!(run.after.status, Status::Playing, "{:?}", run.after);
     assert_eq!(run.after.track_id.as_deref(), Some("b"), "{:?}", run.after);
     let off = line_of_after(&run.after, a) - run.before;
-    assert!(off.abs() < 600.0, "{off:.0} samples off");
+    within(
+        off / 48_000.0,
+        600.0 / 48_000.0,
+        format_args!("{off:.0} samples off"),
+    );
 }
 
 #[test]
@@ -2082,11 +2165,19 @@ fn a_device_heard_late_lost_as_b_began_with_b_slow_again_plays_it_on() {
         let silent = silent.unwrap();
         assert_eq!(silent.status, Status::Playing, "{silent:?}");
         let off = line_of_after(&silent, a) - run.before;
-        assert!(off.abs() < 600.0, "{off:.0} samples off in silence");
+        within(
+            off / 48_000.0,
+            600.0 / 48_000.0,
+            format_args!("{off:.0} samples off in silence"),
+        );
         assert_eq!(run.after.status, Status::Playing, "{:?}", run.after);
         assert_eq!(run.after.track_id.as_deref(), Some("b"), "{:?}", run.after);
         let off = line_of_after(&run.after, a) - run.before;
-        assert!(off.abs() < 600.0, "{off:.0} samples off");
+        within(
+            off / 48_000.0,
+            600.0 / 48_000.0,
+            format_args!("{off:.0} samples off"),
+        );
     });
 }
 
@@ -2102,7 +2193,11 @@ fn a_device_lost_once_the_end_is_heard_plays_the_next_track_on() {
         });
         assert_eq!(run.after.track_id.as_deref(), Some("b"), "{:?}", run.after);
         let off = line_of(&run.after) - run.before;
-        assert!(off.abs() < 600.0, "{off:.0} samples off");
+        within(
+            off / 48_000.0,
+            600.0 / 48_000.0,
+            format_args!("{off:.0} samples off"),
+        );
         assert!(run.most_in_a < 96_000, "told {} in a", run.most_in_a);
     });
 }
@@ -2323,7 +2418,11 @@ fn on_the_line(after: &TransportState, before: f64) {
     assert_eq!(after.track_id.as_deref(), Some("b"), "{after:?}");
     assert_eq!(after.status, Status::Playing, "{after:?}");
     let off = line_of(after) - before;
-    assert!(off.abs() < 600.0, "{off:.0} samples off");
+    within(
+        off / 48_000.0,
+        600.0 / 48_000.0,
+        format_args!("{off:.0} samples off"),
+    );
 }
 
 #[test]
