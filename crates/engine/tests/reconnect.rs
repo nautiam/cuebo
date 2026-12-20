@@ -1100,6 +1100,42 @@ fn a_chase_stop_then_the_timecode_at_once_again_plays_on_the_timecode() {
     assert_eq!(breaks, 0, "the music broke after the chase played again");
 }
 
+/// Lost before the start it plays from is heard, its run on waits for that; the timecode
+/// stops meanwhile, still before the start: held at the start, the run on never plays.
+#[test]
+fn a_chase_stop_while_a_run_on_waits_for_the_start_holds_and_never_runs_on() {
+    let fake = chasing_fake();
+    fake.plug("A", None)
+        .latency_ns
+        .store(1_000_000_000, Ordering::SeqCst);
+    // 2 s into the timecode: the chase plays shortly before it.
+    let track = TrackSpec {
+        offset_frames: 75,
+        ..spec()
+    };
+    let (engine, sent) = chasing_on(&fake, Duration::ZERO, track);
+    fake.unplug("A", None);
+    wait_until("lost", || device(&engine).is_none());
+    sent.stopped.store(true, Ordering::SeqCst);
+    let stopped = || match engine.status().timecode_in.map(|s| s.state) {
+        Some(ChaseState::Stopped { frame, .. }) => Some(frame),
+        _ => None,
+    };
+    wait_until("held", || {
+        stopped().is_some() && engine.state().status == Status::Paused
+    });
+    let frame = stopped().unwrap();
+    let held = engine.state();
+    let at = (frame as i64 - 75) * i64::from(RATE) / 25;
+    assert!(at < 0, "stopped {at} samples into the track, not before it");
+    assert_eq!(held.position_samples, 0, "stopped at {at}");
+    let from = fake.told.lock().unwrap().len();
+    // Past when the run on was due.
+    sleep(Duration::from_millis(2_000));
+    let told = fake.told.lock().unwrap()[from..].to_vec();
+    assert_eq!(engine.state(), held, "told since: {told:?}");
+}
+
 /// A stopped timecode only followed: the app's play is not held where it stopped.
 #[test]
 fn a_stopped_timecode_only_followed_leaves_the_play_alone() {
@@ -1604,12 +1640,16 @@ fn chasing(fake: &Arc<Fake>) -> (Engine, Sent) {
 }
 
 fn chasing_with(fake: &Arc<Fake>, delay: Duration) -> (Engine, Sent) {
+    chasing_on(fake, delay, spec())
+}
+
+fn chasing_on(fake: &Arc<Fake>, delay: Duration, track: TrackSpec) -> (Engine, Sent) {
     let engine = start_loading(fake, ramp());
     if !delay.is_zero() {
         engine.set_output_delay(delay);
     }
     engine.set_device(Some("A"));
-    engine.load(1, Some(spec()));
+    engine.load(1, Some(track));
     let sent = Sent {
         origin: Instant::now(),
         stopped: Arc::default(),
