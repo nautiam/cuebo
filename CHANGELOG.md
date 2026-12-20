@@ -857,6 +857,24 @@ that were never released. It is kept for reference; a new user does not need it.
 
 ### Fixed
 
+- When a device heard well after it plays, such as Bluetooth, is lost in the last moment of
+  a track with *play the next* on, the next track now comes in when it would have been heard
+  on the lost device. In that wait, **Pause** stays Paused at the start of the next track,
+  **Play** keeps the right time, a seek runs on from where it was sent, and a device that
+  comes back carries on from the same place. Before, the next track came in early, by about
+  the device's latency (some 100 ms at 200 ms), the end of the track not yet heard was
+  skipped, and the transport could end up off or Stopped.
+- A next track that starts in the middle of the device's sound buffer now sends its cues and
+  its Art-Net and MIDI Timecode frames from its first sample, on time, whatever the buffer
+  size. Before, its first OSC cue and its first Art-Net and MIDI Timecode frames went out
+  late, by 2 to 3 ms with no device and about 17 ms with a 1024-sample buffer, more with
+  bigger buffers, and Art-Net could send one frame the track before does not have.
+- On a device that prepares its sound far ahead (big buffers, or a large output latency such
+  as Bluetooth), the last cues of a track now go out, and Art-Net and MIDI Timecode run to
+  its end before *play the next* moves on. Before, cues due in that last moment, about the
+  device's lead (some 340 ms with 8192-sample buffers), never went out, and Art-Net and MIDI
+  Timecode went quiet for that time. Loading another track in that moment still drops what
+  the old track had left, as before.
 - With two identical USB interfaces, when slot 1 lost its interface and the music went on on
   the other one, a slot 2 or 3 set to slot 1's interface sent no LTC on it, even once it was
   plugged back in. The slot now waits for its interface and sends its LTC there when it is
