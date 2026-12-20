@@ -133,11 +133,28 @@ fn the_switch_does_not_allocate() {
             coming: false,
         });
         core.apply(Command::Play { seq: 2 });
-        for _ in 0..40 {
+        let map = TimeMap::default();
+        let mut switches = 0;
+        for round in 0..40u64 {
             core.render(&mut out);
+            // A ends inside a buffer: the switch has its own anchor.
+            for wrap in core.wraps().filter(|wrap| wrap.next_track) {
+                switches += 1;
+                map.publish_in_loop(
+                    Anchor {
+                        position: wrap.position,
+                        at_nanos: round * 1_000_000_000 + wrap.frames as u64 * 20_833,
+                        playing: true,
+                        generation: wrap.generation,
+                        loads: 2,
+                    },
+                    None,
+                );
+            }
         }
         let released = core.take_released();
         assert_eq!(heap_calls() - before, 0, "{end:?}");
+        assert_eq!(switches, usize::from(end == EndAction::PlayNext), "{end:?}");
         assert!(released.is_some(), "{end:?}");
         assert_eq!(core.snapshot().advances, 1, "{end:?}");
         assert!(meter.take()[0] > 0.0, "{end:?}");

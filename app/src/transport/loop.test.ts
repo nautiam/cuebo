@@ -4,6 +4,7 @@ import { MemoryAudio, MemoryBackend } from "../backend/memory";
 import type { FrameRate, TransportDriver } from "../backend/port";
 import { useDocument } from "../document/store";
 import { runOscCommand } from "../osc/commands";
+import { LOOP_STATE_EVERY_MS } from "../osc/loopState";
 import { forgetMedia, trackLength, useTrackMedia } from "../project/mediaCache";
 import type { Services } from "../services";
 import { runAction } from "../shortcuts/actions";
@@ -449,6 +450,9 @@ test("a loop cleared while it waits to be sent again sends nothing and leaves no
   vi.useFakeTimers();
   try {
     const { range } = await droppedTwice();
+    // The toggle also sends the OSC loop state, held back a while, unless a hold from open() on
+    // the real clock still runs: past it, the loop's own timer is all that is left either way.
+    vi.advanceTimersByTime(LOOP_STATE_EVERY_MS);
     expect(vi.getTimerCount()).toBe(1);
     run("toggleLoop");
     await act(() => vi.advanceTimersByTimeAsync(1000));
