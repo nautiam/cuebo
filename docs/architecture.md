@@ -278,7 +278,9 @@ the engine keeps every track in memory.
   or the shutdown cancels it. A build that ends with nobody wanting it is kept as the spare.
 - **Priority**: the `cuebo-load` thread, which decodes and builds caches, lowers itself to the
   lowest priority (`ThreadPriority::Min`; a refusal is ignored), so that it leaves the CPU to
-  the music.
+  the music. On Windows it stays at normal priority instead (`decode_priority`): below normal,
+  a busy Windows leaves the thread waiting 2 to 4 s for its starvation boost, and a load
+  waits that long (#73).
 - **Temp files**: a build writes to a temp file it alone made; an error or a cancel removes
   it. A temp file of another run is removed by a trim after `STALE_TEMP` (10 minutes), and at
   any age by a trim to 0: **Clear cache**, and the retry after a full disk.
@@ -543,7 +545,10 @@ message (`crates/engine/src/outputs/osc.rs`). Its sender follows the same time m
 timecode outputs and sends each message as one datagram when the audio side reaches its
 sample, moved by its destination's offset. A jump over a cue does not send it, and a jump back
 under half a second sends nothing again. The time map keeps where each break began, so a cue
-just after a Play or a seek is not taken for one that was jumped over.
+just after a Play or a seek is not taken for one that was jumped over. After a break of the same
+track, or a switch to a new track on the same clock, a cue heard at most 150 ms
+(`LATE_MAX_MS`, `outputs/sender.rs`) before the sender sees the new anchor is still sent,
+late; an earlier one counts as jumped over (#77).
 
 The state of the A–B loop is not timed (`app/src/osc/loopState.ts`): the interface sends it
 with `osc_send_loop_state` on each change, at most once in 100 ms. The shell encodes
@@ -771,5 +776,8 @@ untrusted input.
 | Part | Where it will go |
 |---|---|
 | Export to grandMA3, grandMA2, Eos, Hog 4 and Avolites; XML import from grandMA2, grandMA3 and Hog 4 | Phase 2. The exports that exist, ChamSys MagicQ and Reaper markers, are in `app/src/exchange`. |
+| Opening a `.cuebo` file with a double click, in the window already open | After 0.1.0: the installers declare the file type, and `tauri-plugin-single-instance` hands a second start's file to the first. |
+| AppImage or Flatpak | After 0.1.0, next to the `.deb` and `.rpm` the *Release* workflow builds. |
+| Real-time priority for the timecode threads on macOS | After 0.1.0, through the system call itself; it waits for a real Mac. |
 
 The order is in the [roadmap](roadmap.md).
