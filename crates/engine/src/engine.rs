@@ -6145,6 +6145,9 @@ impl Control {
         });
         if first {
             self.feed_senders();
+        } else {
+            // Sent again, the next track is moved on to by this number: slot 2 goes on by it.
+            self.feed_ltc();
         }
     }
 

@@ -3812,6 +3812,11 @@ fn slot_2_heard_after_the_music_stops_at_the_end_of_a_track_whose_next_does_not_
     });
 }
 
+#[test]
+fn a_next_track_sent_again_is_played_on_into_by_slot_2_when_the_switch_is_followed_late() {
+    ltc_as_the_switch_is_rendered(|_| {}, true);
+}
+
 fn clear_next(engine: &Engine) {
     engine.set_next(None, EndAction::Stop);
 }
