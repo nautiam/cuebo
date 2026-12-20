@@ -4705,7 +4705,8 @@ impl Control {
         let snapshot = applied.snapshot;
         let mut position = snapshot.position;
         let (mut until, mut switched) = (u64::MAX, false);
-        // Just installed, not followed yet: its own map says when what it rendered is heard.
+        // Just installed, not followed yet. When what it rendered is heard comes with the snapshot:
+        // read from the map, it could belong to a later render.
         if self.smoother.generation() != Some(snapshot.generation) {
             let anchor = self.link.shared.map.read();
             until = applied.until;
