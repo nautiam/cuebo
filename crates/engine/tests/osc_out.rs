@@ -760,6 +760,45 @@ fn a_new_load_before_the_switch_is_heard_drops_the_rest_of_a() {
 }
 
 #[test]
+fn a_track_loaded_while_playing_and_played_150_ms_later_sends_its_first_cue() {
+    timed(|| load_while_playing_then_play(Duration::from_millis(150)));
+}
+
+/// A plays past its cue, B is loaded over it and played `after` later.
+fn load_while_playing_then_play(after: Duration) -> Vec<Timing> {
+    let mut show = Show::on(on_big_buffers(BUFFER, 8_192).0, &[0], vec![], false);
+    show.engine.set_osc_events("a", vec![cue(0.3, 0, 1)]);
+    show.engine.set_osc_events("b", vec![cue(0.0, 0, 2)]);
+    show.seq += 1;
+    show.engine.load(show.seq, Some(track("a", "a.wav", 1.0)));
+    show.wait(|state| state.track_id.as_deref() == Some("a"));
+    show.play();
+    show.wait_sent(1);
+    show.seq += 1;
+    show.engine.load(show.seq, Some(track("b", "b.wav", 30.0)));
+    show.wait(|state| state.track_id.as_deref() == Some("b"));
+    sleep(after);
+    show.play();
+    // B's cue is heard some two big buffers after the play.
+    let until = Instant::now() + Duration::from_secs(2);
+    while show.marks().len() < 2 && Instant::now() < until {
+        sleep(Duration::from_millis(1));
+    }
+    if let Some(unseen) = overslept(&mut show, STALL) {
+        return vec![unseen];
+    }
+    let (marks, state) = (show.marks(), show.engine.state());
+    if marks != [1, 2] {
+        return vec![Timing::Off(format!(
+            "sent {marks:?}, B at {:.3} s, {:?}",
+            state.position_samples as f64 / f64::from(SR),
+            state.status
+        ))];
+    }
+    vec![Timing::Held]
+}
+
+#[test]
 fn muted_sends_nothing_and_unmuting_sends_nothing_missed() {
     let mut show = Show::new(&[0], vec![], true);
     show.load(vec![cue(0.2, 0, 1), cue(0.8, 0, 2)]);
@@ -910,6 +949,8 @@ impl Devices for BigBuffers {
         let mut renderer = make(SR, 2);
         let (buffer, ahead, starts) = (self.frames, self.ahead, self.starts.clone());
         let health = Arc::new(Health::default());
+        // As a real device reports it: without one, 170 ms between callbacks looks like a stall.
+        health.note_latency(buffer as u64 * 1_000_000_000 / u64::from(SR), buffer);
         let stop = Arc::new(AtomicBool::new(false));
         let (stopping, beat) = (stop.clone(), health.clone());
         let thread = std::thread::spawn(move || {
