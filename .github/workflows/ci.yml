@@ -2,7 +2,34 @@ name: CI
 
 on:
   push:
+    # Other branches run through their pull request; ci/** tries this file before one.
+    branches: [main, "ci/**"]
+    # Docs no test reads. README, CHANGELOG, CONTRIBUTING and docs/*.md and docs/vi stay:
+    # the doc link, guide label and glossary tests, bundle.rs and check-version.sh read them.
+    paths:
+      - "**"
+      - "!**.md"
+      - "!docs/**"
+      - README.md
+      - README.vi.md
+      - CHANGELOG.md
+      - CONTRIBUTING.md
+      - docs/*.md
+      - docs/vi/**
   pull_request:
+    # Docs no test reads. README, CHANGELOG, CONTRIBUTING and docs/*.md and docs/vi stay:
+    # the doc link, guide label and glossary tests, bundle.rs and check-version.sh read them.
+    paths:
+      - "**"
+      - "!**.md"
+      - "!docs/**"
+      - README.md
+      - README.vi.md
+      - CHANGELOG.md
+      - CONTRIBUTING.md
+      - docs/*.md
+      - docs/vi/**
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,13 +43,15 @@ env:
 
 jobs:
   test:
-    name: test (${{ matrix.os }})
+    name: test (${{ matrix.os }}, ${{ matrix.shard }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         # Ubuntu as the Linux builds below.
         os: [ubuntu-22.04, windows-latest, macos-latest]
+        # Each shard on its own machine: see scripts/ci-shards.mjs.
+        shard: [a, b, c]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -37,6 +66,11 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt --component clippy
           rustup default stable
+      # Saved from main only, and from c only: c builds every crate, so its cache serves a and b.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: test-${{ matrix.os }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 'c' }}
       - name: Install audio and webview development files (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -46,33 +80,43 @@ jobs:
         run: pnpm --dir app install --frozen-lockfile
       # One platform is enough: the file covers every target. Fails when the file is stale.
       - name: Third-party notices (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.shard == 'a'
         run: |
           node --test scripts/third-party-notices.test.mjs
           node scripts/third-party-notices.mjs --check
       - name: App lint and types
+        if: matrix.shard == 'a'
         run: pnpm --dir app check
       - name: App tests
+        if: matrix.shard == 'a'
         run: pnpm --dir app test
       # The shell crate embeds app/dist at compile time, so this comes before cargo.
       - name: App build
+        if: matrix.shard != 'a'
         run: pnpm --dir app build
       - name: Format
+        if: matrix.shard == 'a'
         run: cargo fmt --check
       - name: Clippy
+        if: matrix.shard == 'b'
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Clippy without audio devices (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.shard == 'b'
         run: cargo clippy --workspace --exclude cuebo --all-targets --no-default-features -- -D warnings
+      - name: Every test target in exactly one shard
+        if: matrix.shard == 'c'
+        shell: bash
+        run: node scripts/ci-shards.mjs check
       # Every test binary runs: one failing would otherwise hide the rest on that system.
       - name: Test
-        run: cargo test --workspace --release --no-fail-fast
+        shell: bash
+        run: node scripts/ci-shards.mjs ${{ matrix.shard }}
       - name: Selftest
+        if: matrix.shard == 'c'
         run: cargo run -p tc-probe --release -- selftest
 
   build:
     name: build (${{ matrix.artifact }})
-    needs: test
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -124,7 +168,6 @@ jobs:
 
   app:
     name: app (${{ matrix.artifact }})
-    needs: test
     if: github.ref == 'refs/heads/main'
     runs-on: ${{ matrix.os }}
     strategy:
