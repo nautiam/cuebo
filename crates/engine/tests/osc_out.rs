@@ -472,6 +472,11 @@ fn the_next_track_sends_from_its_first_sample_inside_a_buffer() {
 }
 
 #[test]
+fn the_next_track_sends_from_its_first_sample_inside_a_4096_sample_buffer() {
+    timed(|| next_track_on_big_buffers(4_096, 1_024));
+}
+
+#[test]
 fn a_cue_before_the_switch_goes_out_on_a_device_that_renders_far_ahead() {
     // The switch to B is rendered some 340 ms before it is heard: before A's cue at 0.1 s (#69).
     timed(|| next_track_on_big_buffers(BUFFER, 8_192));
@@ -481,7 +486,8 @@ fn next_track_on_big_buffers(frames: usize, ahead: u64) -> Vec<Timing> {
     let (engine, starts) = on_big_buffers(frames, ahead);
     let mut show = Show::on(engine, &[0], vec![], false);
     let timing = next_track_from_its_first_sample(&mut show);
-    if !show.marks().contains(&1) {
+    // Near a buffer's end only the timing goes unchecked, never which marks went out.
+    if show.marks() != [1, 2, 3] {
         return timing;
     }
     let switch = show.when(1).at + Duration::from_millis(200);
@@ -559,6 +565,11 @@ impl PacketSink for ArtnetRecorder {
 #[test]
 fn artnet_sends_the_next_track_from_its_first_sample_inside_a_buffer() {
     timed(|| artnet_into_b(4_096, 1_024));
+}
+
+#[test]
+fn artnet_sends_the_next_track_from_its_first_sample_inside_a_1024_sample_buffer() {
+    timed(|| artnet_into_b(1_024, 1_024));
 }
 
 #[test]
@@ -675,7 +686,8 @@ fn far_ahead_into_b(sending: impl FnOnce(&Engine)) -> Show {
     show
 }
 
-/// Under `STALL`, a stall never drops a cue: only timing checks need the 1 ms.
+/// A stall under `STALL` drops no cue far from a switch, but may drop one near it: A's last
+/// Art-Net frame, 33 ms before, or C's cue at 0.0. Timing checks need the 1 ms.
 const STALL: Duration = Duration::from_millis(50);
 
 fn overslept(show: &mut Show, most: Duration) -> Option<Timing> {
