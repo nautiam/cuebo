@@ -544,24 +544,9 @@ fn plays_once_on_the_timecode(engine: &Engine, events: &Events, sender: &Sender,
     }
     sleep(Duration::from_secs(2));
     let jumps = jumps_told(events, asked, 0.02);
-    let seeks: Vec<(f64, f64)> = jumps
-        .iter()
-        .map(|jump| ((jump.at - asked).as_secs_f64(), jump.by * FPS))
-        .collect();
     // Heard apart far from told apart, positions apart as told: the wall clock stepped.
-    let measured: Vec<String> = jumps
-        .iter()
-        .map(|jump| {
-            format!(
-                "positions {:?}, heard {:?} ms apart, told {:.1} ms apart",
-                jump.positions, jump.heard_ms, jump.told_ms
-            )
-        })
-        .collect();
-    assert!(
-        seeks.is_empty(),
-        "seeked after the play, (s in, frames): {seeks:?}; {measured:?}"
-    );
+    let measured: String = jumps.iter().map(|jump| jump.describe(asked)).collect();
+    assert!(jumps.is_empty(), "seeked after the play:{measured}");
     assert!(worst.abs() < 0.5, "{worst} frames off after the play");
 }
 
@@ -1066,6 +1051,9 @@ fn engine_frame(state: &TransportState) -> f64 {
     START as f64 + state.position_samples as f64 / f64::from(SR) * FPS
 }
 
+/// Windows leaves the low-priority decode thread waiting until its starvation boost, some 4 s.
+const DECODED: f64 = 5.0;
+
 fn wait_until(what: &str, seconds: f64, done: impl Fn() -> bool) {
     let until = Instant::now() + Duration::from_secs_f64(seconds);
     while !done() {
@@ -1121,24 +1109,54 @@ fn seek_jumps(events: &Events, after: Instant, seconds: f64) -> Vec<(Instant, f6
         .collect()
 }
 
-/// A seek_jumps jump, with what it was measured from.
+/// A seek_jumps jump, with the two reports it was measured from.
 struct JumpTold {
     at: Instant,
     /// In seconds.
     by: f64,
-    positions: (i64, i64),
-    heard_ms: Option<f64>,
-    told_ms: f64,
+    told: [(Instant, TransportState); 2],
+}
+
+impl JumpTold {
+    /// A seq moved on between the two is a command, so a seek; the same seq is two reports
+    /// told apart.
+    fn describe(&self, asked: Instant) -> String {
+        let [(at0, s0), (at1, s1)] = &self.told;
+        let heard = s0
+            .heard_at_unix_ms
+            .zip(s1.heard_at_unix_ms)
+            .map_or("?".into(), |(before, after)| {
+                format!("{:.1}", after - before)
+            });
+        let line = |at: &Instant, s: &TransportState| {
+            format!(
+                "\n  told {:.1} ms in: seq {}, {:?}, play_pending {}, {:?}, position {}",
+                (*at - asked).as_secs_f64() * 1000.0,
+                s.seq,
+                s.status,
+                s.play_pending,
+                s.driver,
+                s.position_samples
+            )
+        };
+        format!(
+            "\n{:+.2} frames: heard {heard} ms apart, told {:.1} ms apart{}{}",
+            self.by * FPS,
+            (*at1 - *at0).as_secs_f64() * 1000.0,
+            line(at0, s0),
+            line(at1, s1)
+        )
+    }
 }
 
 fn jumps_told(events: &Events, after: Instant, seconds: f64) -> Vec<JumpTold> {
-    let playing: Vec<(Instant, i64, Option<f64>)> = events
+    let playing: Vec<(Instant, TransportState)> = events
         .lock()
         .unwrap()
         .iter()
         .filter_map(|(at, event)| match event {
             EngineEvent::Transport(state) if *at > after && state.status == Status::Playing => {
-                Some((*at, state.position_samples, state.heard_at_unix_ms))
+                Some((*at, state.clone()))
             }
             _ => None,
         })
@@ -1146,21 +1164,19 @@ fn jumps_told(events: &Events, after: Instant, seconds: f64) -> Vec<JumpTold> {
     playing
         .windows(2)
         .filter_map(|pair| {
+            let [(at0, s0), (at1, s1)] = pair else {
+                return None;
+            };
             // By when each was heard: a report held back is told late, not seeked.
-            let elapsed = match (pair[0].2, pair[1].2) {
+            let elapsed = match (s0.heard_at_unix_ms, s1.heard_at_unix_ms) {
                 (Some(before), Some(after)) => (after - before) / 1000.0,
-                _ => (pair[1].0 - pair[0].0).as_secs_f64(),
+                _ => (*at1 - *at0).as_secs_f64(),
             } * f64::from(SR);
-            let jump = (pair[1].1 - pair[0].1) as f64 - elapsed;
+            let jump = (s1.position_samples - s0.position_samples) as f64 - elapsed;
             (jump.abs() > f64::from(SR) * seconds).then(|| JumpTold {
-                at: pair[1].0,
+                at: *at1,
                 by: jump / f64::from(SR),
-                positions: (pair[0].1, pair[1].1),
-                heard_ms: pair[0]
-                    .2
-                    .zip(pair[1].2)
-                    .map(|(before, after)| after - before),
-                told_ms: (pair[1].0 - pair[0].0).as_secs_f64() * 1000.0,
+                told: [(*at0, s0.clone()), (*at1, s1.clone())],
             })
         })
         .collect()
@@ -1463,7 +1479,7 @@ fn a_play_waiting_for_its_track_is_answered_when_a_chase_takes_over() {
     // The chase locks while the track still loads.
     sleep(Duration::from_millis(500));
     open.store(true, Ordering::SeqCst);
-    wait_until("seq 2 answered", 3.0, || engine.state().seq >= 2);
+    wait_until("seq 2 answered", DECODED, || engine.state().seq >= 2);
     wait_status(&engine, Status::Playing);
     assert_eq!(engine.state().driver, Driver::Chase);
 }
@@ -1652,7 +1668,7 @@ fn a_play_waiting_for_its_track_is_answered_while_the_chase_has_no_signal() {
     chase(&engine, &sender, ChaseMode::Chase);
     sleep(Duration::from_millis(500));
     open.store(true, Ordering::SeqCst);
-    wait_until("seq 2 answered", 1.0, || engine.state().seq >= 2);
+    wait_until("seq 2 answered", DECODED, || engine.state().seq >= 2);
     sleep(Duration::from_millis(300));
     assert_ne!(engine.state().status, Status::Playing);
 }
@@ -1677,7 +1693,7 @@ fn a_play_waiting_for_music_that_fails_is_answered_while_the_chase_has_no_signal
     wait_until("the play taken over", 2.0, || !engine.state().play_pending);
     assert!(engine.state().seq < 2);
     open.store(true, Ordering::SeqCst);
-    wait_until("seq 2 answered", 2.0, || engine.state().seq >= 2);
+    wait_until("seq 2 answered", DECODED, || engine.state().seq >= 2);
     assert_ne!(engine.state().status, Status::Playing);
 }
 
@@ -1775,7 +1791,7 @@ fn a_play_waiting_when_chasing_stops_before_it_drives_is_answered() {
     chase(&engine, &sender, ChaseMode::Chase);
     engine.stop_chasing();
     open.store(true, Ordering::SeqCst);
-    wait_until("seq 2 answered", 2.0, || engine.state().seq >= 2);
+    wait_until("seq 2 answered", DECODED, || engine.state().seq >= 2);
     let state = engine.state();
     assert!(!state.play_pending);
     assert_ne!(state.status, Status::Playing, "the chase's play came late");
@@ -1795,7 +1811,7 @@ fn a_play_the_chase_took_over_before_it_stops_is_answered_by_the_track() {
     });
     engine.stop_chasing();
     open.store(true, Ordering::SeqCst);
-    wait_until("seq 2 answered", 2.0, || engine.state().seq >= 2);
+    wait_until("seq 2 answered", DECODED, || engine.state().seq >= 2);
     assert_ne!(engine.state().status, Status::Playing);
 }
 

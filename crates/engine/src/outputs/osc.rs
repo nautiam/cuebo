@@ -584,6 +584,58 @@ mod tests {
     }
 
     #[test]
+    fn a_track_loaded_while_playing_and_seen_late_still_sends_its_first_cue() {
+        let epoch = Instant::now();
+        let nanos = || epoch.elapsed().as_nanos() as u64;
+        let times: Times = Arc::default();
+        let counts: Arc<[Counts]> = vec![Counts::default()].into();
+        let sink: SharedSink = Arc::new(Mutex::new(Box::new(Clocked(epoch, times.clone()))));
+        let sender = start_sender(sink, Arc::default(), counts, epoch).unwrap();
+        let map = Arc::new(TimeMap::default());
+        let feed = |loads, events| Feed {
+            map: map.clone(),
+            engine_rate: SR,
+            track: Some(OscTrack {
+                id: format!("{loads}"),
+                ..track(events, &[0])
+            }),
+            offset_frames: 0,
+            loads,
+            next: None,
+            runs_on: false,
+        };
+        let on_line = |since: u64, generation, loads| Anchor {
+            position: ((nanos() - since) * 48 / 1_000_000) as i64,
+            at_nanos: nanos(),
+            playing: true,
+            generation,
+            loads,
+        };
+        sender.feed(feed(0, vec![]));
+        let began = nanos();
+        while nanos() - began < 50_000_000 {
+            map.publish(on_line(began, 1, 0));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        sender.feed(feed(1, vec![event(0, 0, 1)]));
+        std::thread::sleep(Duration::from_millis(20));
+        // As a sender held up 10 ms reads it: heard already when first seen.
+        let loaded = nanos() - 10_000_000;
+        map.publish(Anchor {
+            at_nanos: loaded,
+            ..on_line(nanos(), 2, 1)
+        });
+        while nanos() - loaded < 100_000_000 {
+            map.publish(on_line(loaded, 2, 1));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(sender);
+        let times = times.lock().unwrap();
+        let sent: Vec<u8> = times.iter().map(|(_, mark, _)| *mark).collect();
+        assert_eq!(sent, [1]);
+    }
+
+    #[test]
     fn a_clock_run_on_into_ahead_sends_what_waited_once() {
         let Some(marks) = marks_across_a_run_on(5, 0, false) else {
             return;

@@ -221,6 +221,7 @@ pub(crate) fn start_sender(
 mod tests {
     use super::*;
     use crate::outputs::sender::Feed;
+    use crate::outputs::stalls::waited_to_run;
     use crate::timemap::{Anchor, TimeMap};
     use std::io::Write;
     use std::sync::{Arc, Mutex};
@@ -623,6 +624,9 @@ mod tests {
         /// When the jump back is heard, and when the sleep made late began and woke.
         jump: Instant,
         late: Option<(Instant, Instant)>,
+        /// The most any sleep near the jump woke past its end, the one made late included, or the
+        /// sender waited to run there.
+        stalled: Duration,
     }
 
     impl BeforeAJump {
@@ -655,9 +659,9 @@ mod tests {
     }
 
     /// Plays a loop to B at 1.5 s, frame 37 the last before it; the first sleep to end from
-    /// frame 37 on wakes at `wake` ms after the jump instead. `stalled`: the device renders up
-    /// to 1.47 s, then nothing until the jump has been heard.
-    fn wake_late_before_a_jump(wake: i64, stalled: bool) -> BeforeAJump {
+    /// frame 37 on wakes at `wake` ms after the jump instead. `device_stalls`: the device renders
+    /// up to 1.47 s, then nothing until the jump has been heard.
+    fn wake_late_before_a_jump(wake: i64, device_stalls: bool) -> BeforeAJump {
         let epoch = Instant::now();
         let map = Arc::new(TimeMap::default());
         let sent: Sent = Arc::default();
@@ -668,16 +672,30 @@ mod tests {
         let from_37 = Duration::from_nanos(began + 1_479_000_000);
         let wake_at = Duration::from_nanos(jump.saturating_add_signed(wake * 1_000_000));
         let late = Arc::new(Mutex::new(None));
-        let made_late = late.clone();
+        let stalls = Arc::new(Mutex::new(Duration::ZERO));
+        let (made_late, woke_late) = (late.clone(), stalls.clone());
+        let mut queued_before = None;
+        let near = Duration::from_nanos(began + 1_000_000_000)..Duration::from_nanos(jump);
         let mut armed = true;
         let wait = Box::new(move |wait: Duration| {
-            if armed && epoch.elapsed() + wait >= from_37 {
+            let start = epoch.elapsed();
+            let end = if armed && start + wait >= from_37 {
                 armed = false;
                 let asleep = Instant::now();
-                spin_sleep::sleep(wake_at.saturating_sub(epoch.elapsed()));
+                spin_sleep::sleep(wake_at.saturating_sub(start));
                 *made_late.lock().unwrap() = Some((asleep, Instant::now()));
+                wake_at.max(start)
             } else {
                 spin_sleep::sleep(wait);
+                start + wait
+            };
+            if near.contains(&start) {
+                // Per sleep and what ran since the last: small waits must not add up to a stall.
+                let queued = waited_to_run().map_or(Duration::ZERO, |now| {
+                    now.saturating_sub(queued_before.replace(now).unwrap_or(now))
+                });
+                let mut most = woke_late.lock().unwrap();
+                *most = (*most).max(epoch.elapsed().saturating_sub(end)).max(queued);
             }
         });
         let sender =
@@ -698,7 +716,7 @@ mod tests {
             };
             map.publish_in_loop(anchor, Some(b));
         }
-        if stalled {
+        if device_stalls {
             let stall = began + 1_470_000_000;
             while nanos(epoch) + 100_000_000 < stall {
                 map.rendered_until(nanos(epoch) + 100_000_000);
@@ -711,27 +729,44 @@ mod tests {
         }
         let after = (jump + 200_000_000).saturating_sub(nanos(epoch));
         std::thread::sleep(Duration::from_nanos(after));
+        // A starved sender sends past the jump late, not never.
+        let heard = epoch + Duration::from_nanos(jump);
+        let until = Instant::now() + Duration::from_secs(2);
+        while !sent.lock().unwrap().iter().any(|(at, _)| *at >= heard) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         drop(sender);
         let sent = sent.lock().unwrap().clone();
         let late = *late.lock().unwrap();
+        let stalled = *stalls.lock().unwrap();
         let jump = epoch + Duration::from_nanos(jump);
-        BeforeAJump { sent, jump, late }
+        BeforeAJump {
+            sent,
+            jump,
+            late,
+            stalled,
+        }
     }
 
     /// `check` on a run made late as asked, `wake` ms from the jump; not checked when no run of
     /// three was.
-    fn wake_late_then(wake: i64, stalled: bool, check: impl Fn(&BeforeAJump)) {
+    fn wake_late_then(wake: i64, device_stalls: bool, check: impl Fn(&BeforeAJump)) {
         for run in 1..=3 {
-            let before = wake_late_before_a_jump(wake, stalled);
+            let before = wake_late_before_a_jump(wake, device_stalls);
             if before.as_asked(wake < 0) {
                 check(&before);
                 return;
             }
-            eprintln!("run {run}: not slept as asked: {:?}", before.frames());
-        }
-        // Linux sleeps as asked: there, no run in three is a fault, such as 37 sent early.
-        if cfg!(target_os = "linux") {
-            panic!("no run slept as asked");
+            eprintln!(
+                "run {run}: not slept as asked, stalled {:?}: {:?}",
+                before.stalled,
+                before.frames()
+            );
+            // Linux sleeps as asked unless the machine is starved: else a fault, such as 37 sent
+            // early.
+            if cfg!(target_os = "linux") && before.stalled < Duration::from_millis(1) {
+                panic!("not slept as asked, yet nothing ran late");
+            }
         }
         // Past libtest's capture, which shows only what failing tests print.
         let test = std::thread::current().name().unwrap_or("?").to_string();

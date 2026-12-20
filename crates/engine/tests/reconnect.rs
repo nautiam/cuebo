@@ -911,7 +911,7 @@ fn found_late_rendering_reattaches_without_going_back() {
 #[test]
 fn a_short_seek_back_right_after_a_late_reattach_is_shown() {
     // A fake that woke late renders its backlog at once: the playhead is past `told` again
-    // before the 25 ms back is ever shown.
+    // before the 40 ms back is ever shown.
     on_time(
         || Fake::new(&[("A", None, false)]),
         |fake| {
@@ -923,8 +923,8 @@ fn a_short_seek_back_right_after_a_late_reattach_is_shown() {
             wait_until("A", || device(&engine).as_deref() == Some("A"));
             let state = engine.state();
             let told = state.position_samples;
-            // 25 ms: well inside the 50 ms the attach floor holds a playhead within.
-            engine.seek(state.seq + 1, told - i64::from(RATE) / 40);
+            // 40 ms: inside the 50 ms the attach floor holds, with room for a coarse first report.
+            engine.seek(state.seq + 1, told - i64::from(RATE) / 25);
             let until = Instant::now() + Duration::from_millis(300);
             let mut least = i64::MAX;
             while Instant::now() < until {

@@ -12,17 +12,33 @@ How to build Cuebo, run it, and check a change. How the parts fit together is in
 | Node.js | 22 | |
 | pnpm | 10 | CI uses 10.30.3. |
 
-On Linux, also the development files for audio and for the webview. On Debian and
-Ubuntu:
+### Linux
+
+The development files for audio and for the webview. On Debian and Ubuntu (CI uses
+Ubuntu 22.04):
 
 ```
 sudo apt-get install -y libasound2-dev pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libssl-dev
 ```
 
-Windows needs the Microsoft C++ build tools and WebView2 (part of Windows 10 and 11);
-macOS needs the Xcode command line tools. Tauri's own
-[prerequisites page](https://tauri.app/start/prerequisites/) has the details for each
-system.
+Without them, part of the checks still runs: see
+[On a Linux machine without the system packages](#on-a-linux-machine-without-the-system-packages).
+
+### Windows
+
+The Microsoft C++ build tools (Visual Studio Build Tools, with *Desktop development with
+C++*), and Rust's MSVC toolchain, which rustup picks on Windows. WebView2 is part of
+Windows 10 and 11. The release build adds `-C target-feature=+crt-static`
+(`.github/workflows/release.yml`), so its installers need no Visual C++ runtime.
+
+### macOS
+
+The Xcode command line tools (`xcode-select --install`). CI builds both
+`aarch64-apple-darwin` and `x86_64-apple-darwin`; add the other one with
+`rustup target add` to build it on one Mac.
+
+Tauri's own [prerequisites page](https://tauri.app/start/prerequisites/) has the details for
+each system.
 
 ## Run it
 
@@ -198,20 +214,26 @@ done within a set time.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request.
+`.github/workflows/ci.yml` runs on pushes to `main` and to `ci/**` branches (for trying the
+workflow itself), on pull requests, and by hand (*Run workflow*). A change that touches only
+Markdown no test reads (the plans under `docs/superpowers/`, `docs/parity/`, `CLAUDE.md`)
+starts no run.
 
 | Job | Runs on | What it does |
 |---|---|---|
-| `test` | Ubuntu 22.04, Windows, macOS | The six checks (`cargo test` with `--no-fail-fast`, so one failing test binary does not hide the others), the third-party notices check and its tests (Linux), a second clippy pass without audio devices and without the shell crate (Linux), and the probe's self-test. |
-| `build` | after `test` | Builds `tc-probe` for Windows x64, macOS arm64, macOS x64 and Linux x64 and uploads each as an artifact. |
-| `app` | after `test`, on `main` only | Builds the installers for the same four targets and uploads them as `cuebo-app-…` artifacts. |
+| `test` | Ubuntu 22.04, Windows, macOS, three shards each | The six checks, split by `scripts/ci-shards.mjs` so the slow engine test binaries run on separate machines: shard `a` runs `chase` and `reconnect`, the app checks, the app tests, `cargo fmt` and the third-party notices check and its tests (Linux); `b` runs `ltc_slots` and `devices`, and clippy, with a second pass without audio devices and without the shell crate (Linux); `c` runs every other test target and the probe's self-test, after `node scripts/ci-shards.mjs check` has shown that every test target is in exactly one shard. Each shard runs with `--no-fail-fast`, so one failing test binary does not hide the others. |
+| `build` | alongside `test` | Builds `tc-probe` for Windows x64, macOS arm64, macOS x64 and Linux x64 and uploads each as an artifact. |
+| `app` | alongside `test`, on `main` only | Builds the installers for the same four targets and uploads them as `cuebo-app-…` artifacts. |
+
+The `test` job keeps the cargo build in a cache (`Swatinem/rust-cache`), one per system,
+written only by shard `c` on `main`.
 
 The installers are not signed: there is no certificate yet.
 
 **Adding or updating a dependency.** `THIRD-PARTY-NOTICES.txt`, at the root, lists every Rust
 crate and npm package that goes into the installers, with its licence; the installers carry
 it. After adding or updating one, run `node scripts/third-party-notices.mjs` and commit the
-file. The `test` job on Linux runs `node scripts/third-party-notices.mjs --check`, which fails
+file. Shard `a` of the `test` job on Linux runs `node scripts/third-party-notices.mjs --check`, which fails
 when the file is out of date or when a licence does not fit GPL-3.0-or-later.
 
 ## Conventions

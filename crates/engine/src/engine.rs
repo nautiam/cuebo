@@ -776,10 +776,6 @@ impl Renderer {
             loop_end,
         );
         self.core.render_heard(out, wire);
-        let frames = (out.len() / self.core.channels().max(1)) as u64;
-        self.shared
-            .map
-            .rendered_until(heard_at + frames * 1_000_000_000 / rate);
         if let Some(old) = self.core.take_released() {
             let _ = self.returns.try_push(old);
         }
@@ -805,6 +801,11 @@ impl Renderer {
                 self.shared.map.publish_wrap(anchor, loop_end);
             }
         }
+        // After the jumps: a reader told this buffer rendered must find their anchors (#67).
+        let frames = (out.len() / self.core.channels().max(1)) as u64;
+        self.shared
+            .map
+            .rendered_until(heard_at + frames * 1_000_000_000 / rate);
         if landed_on || after.status != before.status || after.advances != before.advances {
             self.record();
         }
@@ -2135,7 +2136,7 @@ fn load_music(
     let unsized_refusal = || MediaError::NoLength {
         limit_seconds: config.in_memory_max_seconds.round() as u64,
     };
-    let (media, info) = at_low_priority(|| loader(&source.path, &source.ltc, rate, cancel))
+    let (media, info) = at_decode_priority(|| loader(&source.path, &source.ltc, rate, cancel))
         .map_err(|error| match error {
             MediaError::TooLong { .. } if unsized_file => unsized_refusal(),
             error => error,
@@ -2219,9 +2220,10 @@ fn wait_for_all_blocks(targets: &[(&BlockStream, i64)], newer: impl Fn() -> bool
     all
 }
 
-/// Runs `work` at low priority, on a thread of its own: a thread starts at the priority of the
-/// one that starts it, so the readers of the music must start from a thread at normal priority.
-fn at_low_priority<T: Send>(
+/// Runs `work` at the decode priority, on a thread of its own: a thread starts at the priority
+/// of the one that starts it, so the readers of the music must start from a thread at normal
+/// priority.
+fn at_decode_priority<T: Send>(
     work: impl FnOnce() -> Result<T, MediaError> + Send,
 ) -> Result<T, MediaError> {
     thread::scope(|scope| {
@@ -2229,7 +2231,7 @@ fn at_low_priority<T: Send>(
             .name("cuebo-decode".into())
             .spawn_scoped(scope, || {
                 // A refusal leaves it at normal priority, which is no harm.
-                let _ = set_current_thread_priority(ThreadPriority::Min);
+                let _ = set_current_thread_priority(decode_priority());
                 work()
             })
             .map_err(|error| MediaError::Io(error.to_string()))?;
@@ -2237,6 +2239,18 @@ fn at_low_priority<T: Send>(
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     })
+}
+
+// Below normal, Windows leaves the thread waiting for its starvation boost, 2-4 s on a busy
+// machine (#73).
+#[cfg(windows)]
+fn decode_priority() -> ThreadPriority {
+    ThreadPriority::Os(thread_priority::windows::WinAPIThreadPriority::Normal.into())
+}
+
+#[cfg(not(windows))]
+fn decode_priority() -> ThreadPriority {
+    ThreadPriority::Min
 }
 
 /// `frames` at the engine's rate, for the room the cache needs.
@@ -2261,7 +2275,7 @@ fn stream_music(
                 let _ = public.trim(dir, cap.saturating_sub(pcm_cache::bytes_for(frames)));
                 let building = public.streams.building();
                 let build = |progress: &mut (dyn FnMut(f32) + Send)| {
-                    at_low_priority(|| {
+                    at_decode_priority(|| {
                         let run = Build {
                             cancel,
                             throttled: &caching.playing,
@@ -2758,6 +2772,9 @@ struct Control {
     /// The number of the track taken as current: its last load, or the next switched to.
     current: u64,
     next: Option<NextTrack>,
+    /// A next track cleared or replaced, its number, and the commands sent by then: until the
+    /// audio side takes those, it may still move on to it, so the senders are told it stands.
+    cleared_next: Option<(TrackSpec, u64, u64)>,
     nexts: VecDeque<SentNext>,
     /// The last seek of the current track, as (load number, engine, track) samples.
     seek: Option<(u64, i64, i64)>,
@@ -2901,6 +2918,7 @@ impl Control {
             tracks_sent: 0,
             current: 0,
             next: None,
+            cleared_next: None,
             nexts: VecDeque::new(),
             seek: None,
             loading: None,
@@ -4036,17 +4054,25 @@ impl Control {
             track: self.spec.as_ref().map(&track),
             offset_frames,
             loads: self.current,
-            next: self.next.as_ref().and_then(|next| {
-                let from = next.from?;
-                let spec = &next.spec;
+            next: self.next_fed().map(|(spec, from)| {
                 let pre_roll = to_engine(
                     spec.pre_roll_samples as i64,
                     spec.sample_rate,
                     self.engine_rate,
                 );
-                Some((track(spec), from, -pre_roll))
+                (track(spec), from, -pre_roll)
             }),
             runs_on: self.feeding_run_on,
+        }
+    }
+
+    fn next_fed(&self) -> Option<(&TrackSpec, u64)> {
+        match &self.cleared_next {
+            Some((spec, from, _)) => Some((spec, *from)),
+            None => self
+                .next
+                .as_ref()
+                .and_then(|next| Some((&next.spec, next.from?))),
         }
     }
 
@@ -4870,6 +4896,7 @@ impl Control {
         self.tracks_sent = 0;
         self.current = 0;
         self.nexts.clear();
+        self.cleared_next = None;
         self.refresh_next();
         self.outstanding = 0;
         self.taps_outstanding = 0;
@@ -5802,6 +5829,14 @@ impl Control {
                 return;
             }
         }
+        let promised = self
+            .next
+            .as_ref()
+            .and_then(|next| Some((next.spec.clone(), next.from?)));
+        let held = promised.is_some();
+        if let Some((spec, from)) = promised {
+            self.cleared_next = Some((spec, from, u64::MAX));
+        }
         self.drop_next();
         let wanted = spec.as_ref().and_then(TrackSpec::source);
         self.keep_for_next(source, wanted);
@@ -5812,6 +5847,7 @@ impl Control {
                 end: EndAction::Stop,
                 coming: false,
             });
+            self.hold_cleared(held);
             self.feed_senders();
             return;
         };
@@ -5820,6 +5856,15 @@ impl Control {
         self.prepare_next();
         self.prepare_aux();
         self.send_next();
+        self.hold_cleared(held);
+    }
+
+    /// The next track cleared or replaced stands until the audio side takes what was sent.
+    fn hold_cleared(&mut self, held: bool) {
+        let sent = self.commands_sent + self.backlog.len() as u64;
+        if let Some(cleared) = self.cleared_next.as_mut().filter(|_| held) {
+            cleared.2 = sent;
+        }
     }
 
     fn new_next(&self, mut spec: TrackSpec, end: EndAction, pool: &mut Vec<Aux>) -> NextTrack {
@@ -6072,6 +6117,7 @@ impl Control {
         let stale = self.nexts.iter().any(|later| later.number > number);
         self.nexts.clear();
         self.current = number;
+        self.cleared_next = None;
         // The next track does not loop, even one with the same id.
         self.loop_range = None;
         let next = self.next.take();
@@ -7149,6 +7195,15 @@ impl Control {
             return;
         }
         self.follow(applied.loads);
+        // Taken by the audio side, the clearing stands: any switch before it was followed above.
+        if self
+            .cleared_next
+            .as_ref()
+            .is_some_and(|(_, _, sent)| applied.commands >= *sent)
+        {
+            self.cleared_next = None;
+            self.feed_senders();
+        }
         let map = &self.link.shared.map;
         let newest = map.read();
         self.smoother.update(newest);
@@ -7498,6 +7553,18 @@ mod tests {
     use super::*;
     use crate::slot_follow::{follow, FollowConfig, FollowMode};
     use std::io::Write;
+
+    #[cfg(windows)]
+    #[test]
+    fn music_is_decoded_at_normal_priority_on_windows() {
+        use thread_priority::windows::WinAPIThreadPriority;
+        let decoding = at_decode_priority(|| {
+            thread_priority::get_current_thread_priority()
+                .map_err(|error| MediaError::Io(format!("{error:?}")))
+        });
+        let normal = ThreadPriority::Os(WinAPIThreadPriority::Normal.into());
+        assert_eq!(decoding.unwrap(), normal);
+    }
 
     #[test]
     fn a_found_device_is_another_by_its_id_or_the_raw_id_of_the_label() {
@@ -8008,6 +8075,68 @@ mod tests {
 
     fn push(link: &mut Link, command: Command) {
         assert!(link.commands.try_push(command).is_ok());
+    }
+
+    /// Each block jumps back once in its middle: told rendered to its end, the map must already
+    /// hold that jump, never only the anchor the block began with (#67).
+    #[test]
+    fn a_block_told_rendered_has_its_loop_jump_on_the_map() {
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+        let track = Some(counted("t", 200_000));
+        push(&mut link, Command::Load { seq: 1, track });
+        // The shortest loop, one frame at 25 fps, rendered a loop's length at a time.
+        let frames = 1_920;
+        push(
+            &mut link,
+            Command::Seek {
+                seq: 2,
+                position: frames / 2,
+            },
+        );
+        let span = Some((0, frames));
+        push(&mut link, Command::Loop { loads: 1, span });
+        push(&mut link, Command::Play { seq: 3 });
+        let block_nanos = frames as u64 * 1_000_000_000 / 48_000;
+        let heard = |block: u64| 1_000_000_000 + block * block_nanos;
+        let done = AtomicBool::new(false);
+        let stale = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut out = vec![0.0; 2 * frames as usize];
+                for block in 0..20_000 {
+                    if done.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    renderer.render(&mut out, heard(block));
+                }
+                done.store(true, Ordering::Relaxed);
+            });
+            let (mut stale, mut reads, mut last) = (None, 0, 0);
+            while !done.load(Ordering::Relaxed) {
+                let (anchor, until) = link.shared.map.read_with_rendered_until();
+                if until == u64::MAX || until <= heard(8) {
+                    continue;
+                }
+                // Blocks read while the render runs: spun only between them, it reads none mid-way.
+                reads += u64::from(until != last);
+                last = until;
+                // Past the first blocks, an anchor a whole block behind its until is a block's
+                // start whose jump is not on the map yet.
+                if until.saturating_sub(anchor.at_nanos) >= block_nanos {
+                    stale = Some((anchor, until));
+                    done.store(true, Ordering::Relaxed);
+                }
+            }
+            (stale, reads)
+        });
+        let (stale, reads) = stale;
+        assert_eq!(stale, None, "told rendered before its jump was on the map");
+        if reads < 1_000 {
+            let test = thread::current().name().unwrap_or("?").to_string();
+            let _ = writeln!(
+                std::io::stderr(),
+                "{test} not checked: the reader barely ran ({reads} blocks read)"
+            );
+        }
     }
 
     #[test]

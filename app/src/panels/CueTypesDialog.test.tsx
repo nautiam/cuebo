@@ -50,6 +50,7 @@ const row = (dialog: HTMLElement, name: string) =>
       within(item).queryByRole("textbox", { name: `Name of ${name}` }),
     ) as HTMLElement;
 
+// First in the file, it pays for the first render of the whole app.
 test("adds a type; an empty, long or repeated name is refused with the reason", async () => {
   const { user, dialog } = await openDialog();
   const field = within(dialog).getByRole("textbox", { name: "New type name" });
@@ -78,7 +79,7 @@ test("adds a type; an empty, long or repeated name is refused with the reason", 
   expect(row(dialog, "Rigging")).toBeTruthy();
   // Enter adds the type; it does not press Done.
   expect(screen.getByRole("dialog", { name: "Cue Types" })).toBeTruthy();
-});
+}, 30_000);
 
 test("renames, recolours, hides, locks and reorders, each as one undo step", async () => {
   const { user, dialog } = await openDialog();

@@ -32,8 +32,15 @@ tried on real Windows or Mac hardware. What comes next is in the [roadmap](roadm
 
 ## Install
 
-Getting a build, and getting past the unsigned-software warning on Windows and macOS,
-is in the [README](../README.md#try-it).
+The installers are on the [Releases](https://github.com/nautiam/cuebo/releases) page: a
+`.exe` or `.msi` for Windows, a `.dmg` for each kind of Mac, a `.deb` or `.rpm` for Linux.
+They are not signed yet. How to check a download, install it, get past the warning, and
+uninstall Cuebo is in the README, for each system:
+
+- [Download and check](../README.md#download-and-check)
+- [Windows](../README.md#windows)
+- [macOS](../README.md#macos)
+- [Linux](../README.md#linux)
 
 ### What the system asks the first time
 
@@ -48,6 +55,10 @@ what you use; each can be changed later.
 | Cuebo receives **Art-Net timecode**, or OSC commands with **Listen on** set to a network interface ([Settings > OSC](#settings--osc)) | The **firewall**: Windows always, macOS when its firewall is on. **This computer only** needs no question. | Nothing comes in from other computers. On Windows, allow Cuebo in *Windows Security > Firewall & network protection > Allow an app through firewall*, at least for private networks. On macOS, allow it in *System Settings > Network > Firewall > Options*. |
 
 While Cuebo is not signed, macOS may ask about the firewall again after each update.
+
+On Linux nothing asks. If a firewall such as `ufw` is on, allow what Cuebo listens on:
+UDP port 6454 for Art-Net timecode, and the UDP **Listening port** of
+[Settings > OSC](#settings--osc) (8000 at first) for OSC commands.
 
 ## The start screen
 
