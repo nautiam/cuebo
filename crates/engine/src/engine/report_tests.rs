@@ -318,7 +318,7 @@ fn a_play_on_a_line_run_on_before_its_core_is_heard_is_told_with_when_it_is_hear
         right: vec![0.0; frames].into_boxed_slice(),
     };
     control.view = Some(view.clone());
-    control.send_load(Some(view), Some(media.into()));
+    control.send_load(Some(view), Some(media.into()), true);
     control.send(Command::Play { seq: 2 });
     let epoch = control.epoch;
     for _ in 0..20 {

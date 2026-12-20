@@ -686,7 +686,10 @@ mod tests {
     #[test]
     fn a_load_of_the_next_track_is_not_its_switch() {
         let map = Arc::new(TimeMap::default());
-        let a = feed(&map, 1, Some((2, -1_200)));
+        let a = Feed {
+            loaded: 1,
+            ..feed(&map, 1, Some((2, -1_200)))
+        };
         let mut watch = SwitchWatch::default();
         assert_eq!(watch.see(&a, heard(1, 96_000, 1_000_000_000)), None);
         let loaded = Feed {
