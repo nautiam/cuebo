@@ -586,6 +586,22 @@ mod tests {
 
     #[test]
     fn a_track_loaded_while_playing_and_seen_late_still_sends_its_first_cue() {
+        assert_eq!(first_cue_seen_late_after(&[true]), [1]);
+    }
+
+    #[test]
+    fn a_track_loaded_after_no_track_and_seen_late_still_sends_its_first_cue() {
+        assert_eq!(first_cue_seen_late_after(&[false]), [1]);
+    }
+
+    #[test]
+    fn a_track_loaded_after_a_track_then_none_and_seen_late_still_sends_its_first_cue() {
+        assert_eq!(first_cue_seen_late_after(&[true, false]), [1]);
+    }
+
+    /// What is sent of a track with its cue at 0.0, loaded while playing after the tracks
+    /// before (each with or without one) and first seen 10 ms after it is heard.
+    fn first_cue_seen_late_after(before: &[bool]) -> Vec<u8> {
         let epoch = Instant::now();
         let nanos = || epoch.elapsed().as_nanos() as u64;
         let times: Times = Arc::default();
@@ -593,12 +609,12 @@ mod tests {
         let sink: SharedSink = Arc::new(Mutex::new(Box::new(Clocked(epoch, times.clone()))));
         let sender = start_sender(sink, Arc::default(), counts, epoch).unwrap();
         let map = Arc::new(TimeMap::default());
-        let feed = |loads, events| Feed {
+        let feed = |loads, track: Option<Vec<OscEvent>>| Feed {
             map: map.clone(),
             engine_rate: SR,
-            track: Some(OscTrack {
+            track: track.map(|events| OscTrack {
                 id: format!("{loads}"),
-                ..track(events, &[0])
+                ..self::track(events, &[0])
             }),
             offset_frames: 0,
             loads,
@@ -613,28 +629,30 @@ mod tests {
             generation,
             loads,
         };
-        sender.feed(feed(0, vec![]));
-        let began = nanos();
-        while nanos() - began < 50_000_000 {
-            map.publish(on_line(began, 1, 0));
-            std::thread::sleep(Duration::from_millis(10));
+        for (loads, &with_track) in (0..).zip(before) {
+            sender.feed(feed(loads, with_track.then(Vec::new)));
+            let began = nanos();
+            while nanos() - began < 50_000_000 {
+                map.publish(on_line(began, loads + 1, loads));
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
-        sender.feed(feed(1, vec![event(0, 0, 1)]));
+        let loads = before.len() as u64;
+        sender.feed(feed(loads, Some(vec![event(0, 0, 1)])));
         std::thread::sleep(Duration::from_millis(20));
         // As a sender held up 10 ms reads it: heard already when first seen.
         let loaded = nanos() - 10_000_000;
         map.publish(Anchor {
             at_nanos: loaded,
-            ..on_line(nanos(), 2, 1)
+            ..on_line(nanos(), loads + 1, loads)
         });
         while nanos() - loaded < 100_000_000 {
-            map.publish(on_line(loaded, 2, 1));
+            map.publish(on_line(loaded, loads + 1, loads));
             std::thread::sleep(Duration::from_millis(10));
         }
         drop(sender);
         let times = times.lock().unwrap();
-        let sent: Vec<u8> = times.iter().map(|(_, mark, _)| *mark).collect();
-        assert_eq!(sent, [1]);
+        times.iter().map(|(_, mark, _)| *mark).collect()
     }
 
     #[test]
