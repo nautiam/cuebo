@@ -50,54 +50,104 @@ Việc sắp làm nằm ở [lộ trình](docs/roadmap.md) (tiếng Anh).
 
 ## Dùng thử
 
-1. **Tải Cuebo.** Mở trang [Releases](https://github.com/nautiam/cuebo/releases), rồi ở bản
-   phát hành mới nhất, tải file hợp với máy (`<version>` là số phiên bản, ví dụ `0.1.0`):
+### Tải và kiểm file
 
-   | Dành cho | File |
-   |---|---|
-   | Windows, 64-bit | `Cuebo_<version>_x64-setup.exe` hoặc `Cuebo_<version>_x64_en-US.msi` |
-   | macOS, chip Apple | `Cuebo_<version>_aarch64.dmg` |
-   | macOS, chip Intel | `Cuebo_<version>_x64.dmg` |
-   | Linux, 64-bit | `Cuebo_<version>_amd64.deb` hoặc `Cuebo-<version>-1.x86_64.rpm` |
+Mở trang [Releases](https://github.com/nautiam/cuebo/releases), rồi ở bản phát hành mới
+nhất, tải file hợp với máy (`<version>` là số phiên bản, ví dụ `0.1.0`):
 
-   Kiểm file với `SHA256SUMS.txt` của cùng bản phát hành (`sha256sum`, trên macOS là
-   `shasum -a 256`, trong PowerShell là `Get-FileHash`).
+| Dành cho | File |
+|---|---|
+| Windows, 64-bit | `Cuebo_<version>_x64-setup.exe` hoặc `Cuebo_<version>_x64_en-US.msi` |
+| macOS, chip Apple | `Cuebo_<version>_aarch64.dmg` |
+| macOS, chip Intel | `Cuebo_<version>_x64.dmg` |
+| Linux, 64-bit | `Cuebo_<version>_amd64.deb` hoặc `Cuebo-<version>-1.x86_64.rpm` |
 
-   - **Windows: `.exe` hay `.msi`.** File `.exe` cài Cuebo cho riêng bạn, không cần quyền
-     quản trị. File `.msi` cài cho mọi tài khoản trên máy và hỏi quyền quản trị; hợp với
-     máy do bộ phận IT quản lý.
-   - **Windows: WebView2.** Cuebo vẽ cửa sổ bằng Microsoft Edge WebView2, có sẵn trên
-     Windows 11 và Windows 10 đã cập nhật. Máy nào chưa có thì bộ cài tải về, nên máy đó cần
-     mạng một lần. Với máy không bao giờ nối mạng, tải *Evergreen Standalone Installer* của
-     WebView2 từ trang của Microsoft trên một máy khác, rồi chạy nó trên máy không mạng
-     trước bộ cài của Cuebo.
-   - Cuebo cần Windows 10, macOS 11, hoặc Linux mới bằng Ubuntu 22.04 hay Debian 12 trở lên.
-     Cuebo chưa được chạy thử trên máy Windows, Mac hay Linux thật.
+Bản 0.1.0 không có AppImage.
 
-   Bản dựng thử của `main` nằm ở thẻ *Actions* của kho mã: chọn lượt *CI* xanh mới nhất rồi
-   tải artifact `cuebo-app-…` hợp với máy. GitHub yêu cầu đăng nhập trước, và artifact là
-   file zip.
+Kiểm file vừa tải với `SHA256SUMS.txt` của cùng bản phát hành. Số in ra phải trùng với dòng
+của file đó:
 
-2. **Vượt qua cảnh báo phần mềm chưa ký.** Các bản dựng này chưa được ký.
+- Windows, trong PowerShell: `Get-FileHash -Algorithm SHA256 <file>`
+- macOS: `shasum -a 256 <file>`
+- Linux, trong thư mục có cả file tải về và `SHA256SUMS.txt`:
+  `sha256sum -c --ignore-missing SHA256SUMS.txt`
 
-   - Windows: SmartScreen báo đã bảo vệ máy. Chọn *More info*, rồi *Run anyway*.
-   - macOS: mở file `.dmg` và kéo Cuebo vào Applications. Gatekeeper không cho mở app chưa
-     ký bằng cách bấm đúp.
-     - Trước macOS 15: nhấn Control và bấm vào Cuebo (hoặc bấm chuột phải), chọn *Open*, rồi
-       chọn *Open* lần nữa trong câu hỏi.
-     - macOS 15 trở lên: cách đó không còn đủ. Mở Cuebo một lần (sẽ bị từ chối), rồi vào
-       *System Settings > Privacy & Security*, tìm thông báo về Cuebo và bấm **Open Anyway**.
-     - Với mọi phiên bản, có thể thay bằng gỡ cờ cách ly một lần trong Terminal:
+Cuebo cần Windows 10, macOS 11, hoặc Linux mới bằng Ubuntu 22.04 hay Debian 12 trở lên.
+Cuebo chưa được chạy thử trên máy Windows, Mac hay Linux thật.
 
-     ```
-     xattr -d com.apple.quarantine /Applications/Cuebo.app
-     ```
+Các bản dựng này chưa được ký, nên Windows và macOS cảnh báo ở lần mở đầu; mục của từng hệ
+điều hành dưới đây nói cách vượt qua.
 
-   - Linux: cài file `.deb` (`sudo apt install ./<file>.deb`) hoặc `.rpm`.
+### Windows
 
-3. **Tạo một dự án.** Chọn *Dự án mới*, thả vài file nhạc vào cửa sổ (wav, mp3, flac,
-   m4a, aac, ogg), rồi lưu. Phần còn lại có trong
-   [hướng dẫn sử dụng](docs/vi/huong-dan-su-dung.md).
+- **`.exe` hay `.msi`.** File `.exe` cài Cuebo cho riêng bạn, không cần quyền quản trị. File
+  `.msi` cài cho mọi tài khoản trên máy và hỏi quyền quản trị; hợp với máy do bộ phận IT
+  quản lý.
+- **WebView2.** Cuebo vẽ cửa sổ bằng Microsoft Edge WebView2, có sẵn trên Windows 11 và
+  Windows 10 đã cập nhật. Máy nào chưa có thì bộ cài tải về, nên máy đó cần mạng một lần.
+  Với máy không bao giờ nối mạng, tải *Evergreen Standalone Installer* của WebView2 từ trang
+  của Microsoft trên một máy khác, rồi chạy nó trên máy không mạng trước bộ cài của Cuebo.
+- **Cảnh báo SmartScreen.** SmartScreen báo đã bảo vệ máy. Chọn *More info*, rồi *Run anyway*.
+- **Lần mở đầu.** Khi Cuebo nhận Art-Net hay lệnh OSC từ mạng, tường lửa của Windows hỏi có
+  cho phép không; xem [Hệ điều hành hỏi gì ở lần đầu](docs/vi/huong-dan-su-dung.md#hệ-điều-hành-hỏi-gì-ở-lần-đầu).
+- **Gỡ cài đặt.** Trên Windows 11: *Settings > Apps > Installed apps*, chọn Cuebo, rồi
+  *Uninstall*; trên Windows 10: *Settings > Apps > Apps & features*. Cách này dùng được cho cả
+  bản `.exe` lẫn `.msi`.
+
+### macOS
+
+- **Chọn file theo chip.** Xem chip của máy trong *Apple menu > About This Mac*: *Apple M…*
+  là chip Apple (`aarch64`), *Intel* là chip Intel (`x64`).
+- **Cài.** Mở file `.dmg` và kéo Cuebo vào Applications.
+- **Vượt qua Gatekeeper.** Gatekeeper không cho mở app chưa ký bằng cách bấm đúp.
+  - macOS 15 trở lên: mở Cuebo một lần (sẽ bị từ chối), rồi vào *System Settings > Privacy &
+    Security*, tìm thông báo về Cuebo và bấm **Open Anyway**.
+  - macOS 11 tới 14: nhấn Control và bấm vào Cuebo (hoặc bấm chuột phải), chọn *Open*, rồi
+    chọn *Open* lần nữa trong câu hỏi.
+  - Với mọi phiên bản, có thể thay bằng gỡ cờ cách ly một lần trong Terminal:
+
+    ```
+    xattr -d com.apple.quarantine /Applications/Cuebo.app
+    ```
+
+- **Lần mở đầu.** macOS hỏi quyền micro, thư mục Documents hay mạng cục bộ khi Cuebo cần
+  tới; xem [Hệ điều hành hỏi gì ở lần đầu](docs/vi/huong-dan-su-dung.md#hệ-điều-hành-hỏi-gì-ở-lần-đầu).
+- **Gỡ cài đặt.** Kéo Cuebo từ Applications vào Thùng rác.
+
+### Linux
+
+- **Cài.** Gói `.deb` cho Ubuntu và Debian, gói `.rpm` cho Fedora và các bản cùng họ:
+
+  ```
+  sudo apt install ./Cuebo_<version>_amd64.deb
+  sudo dnf install ./Cuebo-<version>-1.x86_64.rpm
+  ```
+
+  `apt` và `dnf` tự cài các gói Cuebo cần: `libwebkit2gtk-4.1-0`, `libgtk-3-0` và
+  `libasound2` với gói `.deb`; WebKitGTK 4.1, GTK 3 và `alsa-lib` với gói `.rpm`.
+- **Âm thanh.** Cuebo phát qua ALSA. Trên máy dùng PipeWire hay PulseAudio, âm thanh tới đó
+  qua plugin ALSA của chúng.
+- **Video.** Cần thêm GStreamer; trên Ubuntu 24.04 là `gstreamer1.0-plugins-bad` và
+  `gstreamer1.0-libav`. Xem [File Cuebo phát được](docs/vi/huong-dan-su-dung.md#file-cuebo-phát-được).
+- **Gỡ cài đặt.** Tên gói là `cuebo`: `sudo apt remove cuebo` hoặc `sudo dnf remove cuebo`.
+
+### Nơi Cuebo giữ file
+
+Dự án nằm ở nơi bạn lưu, dưới dạng file `.cuebo`; template nằm trong
+`Documents/Cuebo/Templates/`. Cài đặt (`settings.json`), bản sao lưu, cache của track dài và
+log nằm trong các thư mục riêng của Cuebo, khác nhau theo hệ điều hành: bảng ở
+[Cuebo lưu gì ở đâu](docs/vi/huong-dan-su-dung.md#cuebo-lưu-gì-ở-đâu). Gỡ Cuebo không xóa dự
+án của bạn.
+
+### Tạo một dự án
+
+Chọn *Dự án mới*, thả vài file nhạc vào cửa sổ (wav, mp3, flac, m4a, aac, ogg), rồi lưu.
+Phần còn lại có trong [hướng dẫn sử dụng](docs/vi/huong-dan-su-dung.md).
+
+### Bản dựng thử của main
+
+Bản dựng thử của `main` nằm ở thẻ *Actions* của kho mã: chọn lượt *CI* xanh mới nhất rồi tải
+artifact `cuebo-app-…` hợp với máy. GitHub yêu cầu đăng nhập trước, và artifact là file zip.
 
 ## Tài liệu
 
