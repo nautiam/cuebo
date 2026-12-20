@@ -68,6 +68,13 @@ fn heard_by<T>(feed: &Feed<T>, soon: Duration) -> bool {
     anchor.at_nanos != 0 && anchor.at_nanos <= soon.as_nanos() as u64 && anchor.loads >= feed.loads
 }
 
+/// Not while it stands with its run on rendered but unheard: that run on may land past where the
+/// line before is, and the line before still sends what is due until then.
+fn runs_on_heard<T>(feed: &Feed<T>, soon: Duration, playing: bool) -> bool {
+    let stands = || !feed.map.read_at(soon.as_nanos() as u64).playing && feed.map.read().playing;
+    heard_by(feed, soon) && !(playing && stands())
+}
+
 const IDLE: Duration = Duration::from_millis(2);
 /// The longest sleep while a packet waits, so that a break is seen soon.
 const LOOK: Duration = Duration::from_millis(4);
@@ -278,7 +285,7 @@ impl<S: Schedule> Run<S> {
         let mut after_track = false;
         while !self.stop.load(Ordering::Acquire) {
             let soon = self.epoch.elapsed() + LOOK;
-            let heard = incoming.take_if(|waiting| heard_by(waiting, soon));
+            let heard = incoming.take_if(|waiting| runs_on_heard(waiting, soon, playing));
             let inbox = std::iter::from_fn(|| self.inbox.try_recv().ok());
             for next in heard.into_iter().chain(inbox) {
                 if let Some(waiting) = &incoming {
@@ -294,7 +301,7 @@ impl<S: Schedule> Run<S> {
                 }
                 // Only a new next track: what is being sent goes on undisturbed.
                 let same_clock = feed.as_ref().is_some_and(|old| one_clock(old, &next));
-                if !same_clock && next.runs_on && playing && !heard_by(&next, soon) {
+                if !same_clock && next.runs_on && playing && !runs_on_heard(&next, soon, playing) {
                     incoming = Some(next);
                     continue;
                 }
@@ -548,6 +555,66 @@ mod tests {
         let mut smoother = Smoother::new(SR);
         smoother.update(anchor);
         (anchor, smoother)
+    }
+
+    #[test]
+    fn a_clock_standing_before_its_run_on_waits_only_while_the_line_before_plays() {
+        let map = Arc::new(TimeMap::default());
+        let stands = Anchor {
+            position: 0,
+            at_nanos: 10_000_000,
+            playing: false,
+            generation: 2,
+            loads: 1,
+        };
+        map.publish(stands);
+        map.publish(Anchor {
+            at_nanos: 50_000_000,
+            playing: true,
+            generation: 3,
+            ..stands
+        });
+        let running_into = feed(&map, 1, None);
+        let soon = Duration::from_millis(20);
+        assert!(!runs_on_heard(&running_into, soon, true));
+        assert!(runs_on_heard(&running_into, soon, false));
+    }
+
+    #[test]
+    fn a_clock_standing_on_or_heard_playing_lets_the_line_before_go() {
+        let map = Arc::new(TimeMap::default());
+        let stands = Anchor {
+            position: 0,
+            at_nanos: 10_000_000,
+            playing: false,
+            generation: 2,
+            loads: 1,
+        };
+        map.publish(stands);
+        map.publish(Anchor {
+            at_nanos: 50_000_000,
+            playing: true,
+            generation: 3,
+            ..stands
+        });
+        let running_into = feed(&map, 1, None);
+        assert!(runs_on_heard(
+            &running_into,
+            Duration::from_millis(60),
+            true
+        ));
+        // Paused before its run on was heard: the line before, gone, must not run on meanwhile.
+        map.publish(Anchor {
+            at_nanos: 70_000_000,
+            playing: false,
+            generation: 4,
+            ..stands
+        });
+        assert!(runs_on_heard(
+            &running_into,
+            Duration::from_millis(20),
+            true
+        ));
     }
 
     fn feed(map: &Arc<TimeMap>, loads: u64, next: Option<(u64, i64)>) -> Feed {
