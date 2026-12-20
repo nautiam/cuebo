@@ -5655,6 +5655,11 @@ impl Control {
         self.aux_loop();
     }
 
+    fn runs_current(&self, applied: &Applied) -> bool {
+        self.attaching(applied)
+            || (applied.loads == self.current && applied.snapshot.status == Status::Playing)
+    }
+
     /// Music decoded while the transport runs: the core goes on, and it comes in where it is.
     fn attach_main(&mut self, media: Music, applied: Applied) {
         let (Some(spec), Some(view)) = (self.spec.clone(), self.view.clone()) else {
@@ -5789,9 +5794,7 @@ impl Control {
         }
         let waiting = self.waiting_play.take();
         let applied = self.link.shared.read();
-        let running = self.attaching(&applied)
-            || (applied.loads == self.current && applied.snapshot.status == Status::Playing);
-        if running {
+        if self.runs_current(&applied) {
             self.attach_main(media, applied);
             if let Some(seq) = waiting {
                 self.sent_seq = self.sent_seq.max(seq);
@@ -6230,10 +6233,16 @@ impl Control {
             if let Some(problem) = problem {
                 self.media_problem = Some(problem);
             } else if let Some(media) = media {
-                self.send_load(self.view.clone(), Some(media));
-                if play {
-                    let seq = self.sent_seq;
-                    self.send(Command::Play { seq });
+                let applied = self.link.shared.read();
+                // Run on into it while its music came: the core is past its start already.
+                if sent.coming && self.runs_current(&applied) {
+                    self.attach_main(media, applied);
+                } else {
+                    self.send_load(self.view.clone(), Some(media));
+                    if play {
+                        let seq = self.sent_seq;
+                        self.send(Command::Play { seq });
+                    }
                 }
             } else {
                 if self.loading.is_none() {
@@ -7604,6 +7613,9 @@ mod report_tests;
 
 #[cfg(test)]
 mod ltc_feed_tests;
+
+#[cfg(test)]
+mod coming_next_tests;
 
 #[cfg(test)]
 mod chase_stop_tests;
