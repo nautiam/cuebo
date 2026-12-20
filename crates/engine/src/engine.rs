@@ -593,7 +593,7 @@ impl Watchdog {
 /// What the audio side publishes after every render, read without locks.
 pub(crate) struct Shared {
     pub(crate) map: Arc<TimeMap>,
-    snapshot: SeqCell<13>,
+    snapshot: SeqCell<14>,
     /// Taps freed on the audio thread for want of room to send them back: a bug if not 0.
     tap_overflows: AtomicU64,
     /// Taps the core writes, after the last render.
@@ -617,13 +617,16 @@ struct Applied {
     commands: u64,
     /// Changes queued so far: the end of a track queues one without a command.
     records: u64,
+    /// When the end of the last render before this snapshot is heard. Read with it: the map's
+    /// can be a render later (#74).
+    until: u64,
 }
 
 impl Shared {
     fn new() -> Shared {
         Shared {
             map: Arc::default(),
-            snapshot: SeqCell::new([0; 13]),
+            snapshot: SeqCell::new([0; 14]),
             tap_overflows: AtomicU64::new(0),
             live_taps: AtomicU64::new(0),
         }
@@ -635,6 +638,7 @@ impl Shared {
             loads,
             commands,
             records,
+            until,
         } = applied;
         let status = match snapshot.status {
             Status::Stopped => 0,
@@ -658,11 +662,12 @@ impl Shared {
             snapshot.output_delay as u64,
             u64::from(snapshot.drained),
             records,
+            until,
         ]);
     }
 
     fn read(&self) -> Applied {
-        let [seq, status, position, generation, advances, loads, commands, looping, a, b, delay, drained, records] =
+        let [seq, status, position, generation, advances, loads, commands, looping, a, b, delay, drained, records, until] =
             self.snapshot.read();
         let status = match status {
             1 => Status::Playing,
@@ -683,6 +688,7 @@ impl Shared {
             loads,
             commands,
             records,
+            until,
         }
     }
 }
@@ -703,6 +709,7 @@ pub struct Renderer {
     pending: Option<u64>,
     applied: u64,
     records: u64,
+    until: u64,
 }
 
 impl Renderer {
@@ -812,9 +819,8 @@ impl Renderer {
         }
         // After the jumps: a reader told this buffer rendered must find their anchors (#67).
         let frames = (out.len() / self.core.channels().max(1)) as u64;
-        self.shared
-            .map
-            .rendered_until(heard_at + frames * 1_000_000_000 / rate);
+        self.until = heard_at + frames * 1_000_000_000 / rate;
+        self.shared.map.rendered_until(self.until);
         if landed_on || after.status != before.status || after.advances != before.advances {
             self.record();
         }
@@ -830,6 +836,7 @@ impl Renderer {
             loads: self.loads,
             commands: self.applied,
             records: self.records,
+            until: self.until,
         }
     }
 
@@ -1062,6 +1069,7 @@ impl Link {
             loads: 0,
             commands: 0,
             records: 0,
+            until: u64::MAX,
         });
         let renderer = Renderer {
             core,
@@ -1075,6 +1083,7 @@ impl Link {
             pending: None,
             applied: 0,
             records: 0,
+            until: u64::MAX,
         };
         let link = Link {
             shared,
@@ -4713,10 +4722,11 @@ impl Control {
         let snapshot = applied.snapshot;
         let mut position = snapshot.position;
         let (mut until, mut switched) = (u64::MAX, false);
-        // Just installed, not followed yet: its own map says when what it rendered is heard.
+        // Just installed, not followed yet. When what it rendered is heard comes with the snapshot:
+        // read from the map, it could belong to a later render.
         if self.smoother.generation() != Some(snapshot.generation) {
-            let anchor;
-            (anchor, until) = self.link.shared.map.read_with_rendered_until();
+            let anchor = self.link.shared.map.read();
+            until = applied.until;
             // Short of `until` only "b" waits for "a" to end: a seek there lands as it did.
             switched = anchor.loads != applied.loads;
             self.smoother.update(anchor);
@@ -8085,6 +8095,31 @@ mod tests {
 
     fn push(link: &mut Link, command: Command) {
         assert!(link.commands.try_push(command).is_ok());
+    }
+
+    /// The snapshot a render publishes goes with when that render's end is heard (#74).
+    #[test]
+    fn a_published_snapshot_carries_its_own_renders_until() {
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+        assert_eq!(link.shared.read().until, u64::MAX);
+        push(
+            &mut link,
+            Command::Load {
+                seq: 1,
+                track: Some(counted("t", 200_000)),
+            },
+        );
+        push(&mut link, Command::Play { seq: 2 });
+        let mut out = vec![0.0; 2 * 1_000];
+        for block in 0..5 {
+            let heard_at = 1_000_000_000 + block * 20_833_333;
+            renderer.render(&mut out, heard_at);
+            let applied = link.shared.read();
+            let until = heard_at + 1_000 * 1_000_000_000 / 48_000;
+            assert_eq!(applied.until, until);
+            assert_eq!(applied.until, link.shared.map.heard_rendered_until());
+            assert_eq!(applied.snapshot.position, (block as i64 + 1) * 1_000);
+        }
     }
 
     /// Each block jumps back once in its middle: told rendered to its end, the map must already
