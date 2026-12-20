@@ -787,19 +787,23 @@ impl Renderer {
         if after.advances != before.advances {
             self.loads = self.pending.take().unwrap_or(self.loads);
         }
-        // Each jump inside the buffer has its anchor, read by its time (`TimeMap::read_at`).
+        // Each jump inside the buffer has its anchor, read by its time (`TimeMap::read_at`); a
+        // switch's is published as the next buffer's would be, only at its own frame.
+        // One end and one `loads` for all: a buffer has loop jumps or a switch, never both.
         let loop_end = after.loop_span.map(|(_, b)| b);
         for wrap in self.core.wraps() {
-            self.shared.map.publish_wrap(
-                Anchor {
-                    position: wrap.position,
-                    at_nanos: heard_at + wrap.frames as u64 * 1_000_000_000 / rate,
-                    playing: true,
-                    generation: wrap.generation,
-                    loads: self.loads,
-                },
-                loop_end,
-            );
+            let anchor = Anchor {
+                position: wrap.position,
+                at_nanos: heard_at + wrap.frames as u64 * 1_000_000_000 / rate,
+                playing: true,
+                generation: wrap.generation,
+                loads: self.loads,
+            };
+            if wrap.next_track {
+                self.shared.map.publish_in_loop(anchor, loop_end);
+            } else {
+                self.shared.map.publish_wrap(anchor, loop_end);
+            }
         }
         if landed_on || after.status != before.status || after.advances != before.advances {
             self.record();
@@ -4683,8 +4687,8 @@ impl Control {
                 .short_of_jump(nanos, snapshot.generation, rate)
                 .unwrap_or_else(|| self.smoother.position_at(nanos));
         } else if snapshot.status == Status::Playing && past_end {
-            // Switched inside the last block: its anchor comes with the next, which a lost
-            // device never renders. The snapshot is where that block ends, heard at `until`.
+            // Past the switch, its anchor not read yet: the snapshot is where the block ends,
+            // heard at `until`.
             if until != u64::MAX && (nanos >= until || switched) {
                 position += ((nanos as f64 - until as f64) / rate) as i64;
             }
@@ -7975,6 +7979,65 @@ mod tests {
 
     fn push(link: &mut Link, command: Command) {
         assert!(link.commands.try_push(command).is_ok());
+    }
+
+    #[test]
+    fn a_switch_inside_a_block_is_on_the_map_from_its_first_frame() {
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+        let track = Some(counted("a", 20 * BLOCK + 100));
+        push(&mut link, Command::Load { seq: 1, track });
+        let track = Some(counted("b", 200_000));
+        let end = EndAction::PlayNext;
+        let coming = false;
+        push(&mut link, Command::Next { track, end, coming });
+        push(&mut link, Command::Play { seq: 2 });
+        let seen = wire_and_map(&mut renderer, &link.shared, 0..21);
+        // As a switch on a block's edge: the next track's generation is the one begun last.
+        let switch = link.shared.map.read();
+        let asked = link.shared.map.asked().map(|asked| asked.generation);
+        assert_eq!((switch.loads, asked), (2, Some(switch.generation)));
+        let mut seen = seen;
+        seen.extend(wire_and_map(&mut renderer, &link.shared, 21..60));
+        assert_on_the_wire(&seen);
+    }
+
+    #[test]
+    fn a_coming_next_run_on_into_inside_a_block_is_on_the_map_from_its_first_frame() {
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+        let track = Some(counted("a", 20 * BLOCK + 100));
+        push(&mut link, Command::Load { seq: 1, track });
+        let counted = counted("b", 200_000);
+        let silent = LoadedTrack {
+            id: counted.id.clone(),
+            media: None,
+            frames: counted.frames,
+            pre_roll: counted.pre_roll,
+            rate: counted.rate,
+            offset_frames: counted.offset_frames,
+            aux: [None, None],
+            mix: counted.mix,
+        };
+        let track = Some(Arc::new(silent));
+        let end = EndAction::PlayNext;
+        push(
+            &mut link,
+            Command::Next {
+                track,
+                end,
+                coming: true,
+            },
+        );
+        push(&mut link, Command::Play { seq: 2 });
+        let mut out = [0.0; 2 * BLOCK];
+        for block in 0..=20 {
+            renderer.render(&mut out, block_heard(block));
+        }
+        let at = block_heard(20) + 150 * 1_000_000_000 / 48_000;
+        let anchor = link.shared.map.read_at(at);
+        let position =
+            anchor.position + ((at - anchor.at_nanos) as f64 * 48_000.0 / 1e9).round() as i64;
+        assert_eq!((anchor.loads, anchor.playing), (2, true), "{anchor:?}");
+        assert!((position - 50).abs() <= 1, "{position}: {anchor:?}");
     }
 
     /// A new core that renders silence up to block `lands`, then runs on, told in a

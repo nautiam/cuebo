@@ -901,20 +901,6 @@ impl World {
             end,
         );
         music.core.render(&mut music.out);
-        let end = music.core.snapshot().loop_span.map(|(_, b)| b);
-        for wrap in music.core.wraps() {
-            music.map.publish_in_loop(
-                Anchor {
-                    position: wrap.position,
-                    at_nanos: heard as u64
-                        + wrap.frames as u64 * 1_000_000_000 / u64::from(music.clock.sample_rate),
-                    playing: true,
-                    generation: wrap.generation,
-                    loads: music.loads,
-                },
-                end,
-            );
-        }
         let after = music.core.snapshot();
         if after.advances != before.advances {
             music.loads = music.pending.take().unwrap_or(music.loads);
@@ -922,6 +908,23 @@ impl World {
             if let Some((track, number, _)) = self.app.next.take() {
                 self.app.track = Some((track, number));
                 self.app.refeed_at = Some(music.clock.callback_ns(music.n) + 50e6);
+            }
+        }
+        // As the renderer publishes them: the switch with the next track's number.
+        let end = after.loop_span.map(|(_, b)| b);
+        for wrap in music.core.wraps() {
+            let anchor = Anchor {
+                position: wrap.position,
+                at_nanos: heard as u64
+                    + wrap.frames as u64 * 1_000_000_000 / u64::from(music.clock.sample_rate),
+                playing: true,
+                generation: wrap.generation,
+                loads: music.loads,
+            };
+            if wrap.next_track {
+                music.map.publish_in_loop(anchor, end);
+            } else {
+                music.map.publish_wrap(anchor, end);
             }
         }
         music

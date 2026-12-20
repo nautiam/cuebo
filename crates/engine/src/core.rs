@@ -327,12 +327,14 @@ pub struct Snapshot {
 /// The jumps one `render` remembers; the time map keeps one more anchor, the callback's own.
 pub const MAX_WRAPS: usize = 15;
 
-/// A jump from B to A: how many frames into the out of `render`, and the transport after it.
+/// A jump from B to A, or into the next track: how many frames into the out of `render`, and
+/// the transport after it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wrap {
     pub frames: usize,
     pub position: i64,
     pub generation: u64,
+    pub next_track: bool,
 }
 
 /// The music still sounding after a pause, read on from where it stopped.
@@ -527,8 +529,9 @@ impl Core {
         self.rate
     }
 
-    /// The jumps from B to A in the last `render`, in order; with a loop so short that there
-    /// were more than `MAX_WRAPS`, the last ones.
+    /// The jumps from B to A in the last `render`, and the switch into the next track it played
+    /// on into, in order; with a loop so short that there were more than `MAX_WRAPS`, the last
+    /// ones. A switch is always the last: the track after it has no loop or next track yet.
     pub fn wraps(&self) -> impl Iterator<Item = Wrap> + '_ {
         let count = self.wrap_count;
         (count.saturating_sub(MAX_WRAPS)..count).map(|index| self.wraps[index % MAX_WRAPS])
@@ -931,12 +934,15 @@ impl Core {
             if self.status == Status::Playing {
                 let mut done = 0;
                 while done < n && self.status == Status::Playing {
+                    let advances = self.advances;
                     done += self.render_playing(done, n - done);
-                    if std::mem::take(&mut self.wrapped) {
+                    let next_track = self.advances != advances && self.status == Status::Playing;
+                    if std::mem::take(&mut self.wrapped) || next_track {
                         self.wraps[self.wrap_count % MAX_WRAPS] = Wrap {
                             frames: base + done,
                             position: self.position,
                             generation: self.generation,
+                            next_track,
                         };
                         self.wrap_count += 1;
                     }
@@ -1403,6 +1409,26 @@ mod tests {
 
     fn counted(range: std::ops::RangeInclusive<i32>) -> Vec<f32> {
         range.map(|v| v as f32).collect()
+    }
+
+    #[test]
+    fn a_switch_inside_a_buffer_is_its_last_jump_even_into_a_track_shorter_than_it() {
+        let mut core = core();
+        load(&mut core, &played(Kind::Memory, "a", 1.0, 1000, 0));
+        let b = played(Kind::Memory, "b", 2001.0, 100, 0);
+        next(&mut core, &b, EndAction::PlayNext);
+        core.apply(Command::Play { seq: 2 });
+        let generation = core.snapshot().generation;
+        core.render(&mut [0.0; 2 * 1536]);
+        let wraps: Vec<Wrap> = core.wraps().collect();
+        let switch = Wrap {
+            frames: 1000,
+            position: 0,
+            generation: generation + 1,
+            next_track: true,
+        };
+        assert_eq!(wraps, [switch]);
+        assert_eq!(core.snapshot().status, Status::Stopped);
     }
 
     #[test]
