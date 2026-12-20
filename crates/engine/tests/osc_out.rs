@@ -934,6 +934,113 @@ fn replacing_the_next_track_twice_as_the_switch_is_rendered_keeps_the_rest_of_a(
     });
 }
 
+#[test]
+fn replacing_a_next_track_the_switch_was_rendered_to_sends_the_rest_of_a_and_it() {
+    rest_of_a_and_c_once_the_switch_to_c_is_rendered(|engine| {
+        engine.set_next(Some(track("d", "d.wav", 30.0)), EndAction::PlayNext)
+    });
+}
+
+#[test]
+fn clearing_a_next_track_the_switch_was_rendered_to_sends_the_rest_of_a_and_it() {
+    rest_of_a_and_c_once_the_switch_to_c_is_rendered(|engine| {
+        engine.set_next(None, EndAction::PlayNext)
+    });
+}
+
+/// Next C is sent after the render before the switch's, which takes it and the switch to C while
+/// the control thread is held; `change` comes before the switch is followed (#83).
+fn rest_of_a_and_c_once_the_switch_to_c_is_rendered(change: impl Fn(&Engine)) {
+    timed(|| {
+        let gate = Arc::new(Gate::default());
+        let events = gate.clone();
+        let (engine, starts, rendered, _) =
+            on_big_buffers_with(BUFFER, 8_192, move |event| events.hold(event));
+        let mut show = Show::on(engine, &[0], vec![], false);
+        show.engine
+            .set_osc_events("a", vec![cue(0.4, 0, 9), cue(0.95, 0, 1)]);
+        for (id, mark) in [("b", 2), ("c", 3), ("d", 4)] {
+            show.engine.set_osc_events(id, vec![cue(0.0, 0, mark)]);
+        }
+        show.seq += 1;
+        show.engine.load(show.seq, Some(track("a", "one.wav", 1.0)));
+        show.engine
+            .set_next(Some(track("b", "b.wav", 30.0)), EndAction::PlayNext);
+        show.wait(|state| state.track_id.as_deref() == Some("a"));
+        show.play();
+        show.wait_sent(1);
+        let switch = show.when(9).at + Duration::from_millis(600);
+        let buffer = Duration::from_nanos(BUFFER as u64 * 1_000_000_000 / u64::from(SR));
+        let rendered_past = |at: Instant| {
+            let until = Instant::now() + WAIT;
+            loop {
+                let last = starts.lock().unwrap().last().copied();
+                if let Some(last) = last.filter(|last| *last + buffer > at) {
+                    return last;
+                }
+                assert!(Instant::now() < until, "nothing rendered past {at:?}");
+                sleep(Duration::from_millis(1));
+            }
+        };
+        if rendered_past(switch - buffer) > switch - buffer {
+            return vec![Timing::Unseen(
+                "the buffer before the switch's was rendered too soon".to_string(),
+            )];
+        }
+        // Some 110 ms before the switch's buffer is rendered: C is sent and the hold comes first.
+        sleep(Duration::from_millis(60));
+        show.engine
+            .set_next(Some(track("c", "b.wav", 30.0)), EndAction::PlayNext);
+        let c_sent = Instant::now();
+        sleep(Duration::from_millis(5));
+        gate.arm();
+        let state = gate.held();
+        let held = Instant::now();
+        if state.track_id.as_deref() != Some("a") {
+            gate.release();
+            return vec![Timing::Unseen("A was left before the hold".to_string())];
+        }
+        rendered_past(switch);
+        change(&show.engine);
+        gate.release();
+        show.wait(|state| {
+            state.track_id.as_deref() != Some("a") && state.position_samples > at(0.1)
+        });
+        if let Some(unseen) = overslept(&mut show, STALL) {
+            return vec![unseen];
+        }
+        if let Some(unseen) = near_a_buffer_end(&starts, BUFFER, switch) {
+            return vec![unseen];
+        }
+        let index = starts
+            .lock()
+            .unwrap()
+            .iter()
+            .rposition(|start| *start <= switch);
+        let rendered_at = index.and_then(|index| rendered.lock().unwrap().get(index).copied());
+        if rendered_at.is_none_or(|at| at <= held) {
+            return vec![Timing::Unseen(
+                "the switch was rendered before the hold".to_string(),
+            )];
+        }
+        let after = show.engine.state().track_id;
+        if after.as_deref() != Some("c") {
+            let why = format!("{after:?} played after A, not C");
+            // Rendered this long after C was sent, the switch's buffer had C on the audio side.
+            let taken = rendered_at.is_some_and(|at| at > c_sent + Duration::from_millis(20));
+            if after.as_deref() == Some("b") && taken {
+                return vec![Timing::Off(why)];
+            }
+            return vec![Timing::Unseen(why)];
+        }
+        let marks = show.marks();
+        if marks != [9, 1, 3] {
+            return vec![Timing::Off(format!("sent {marks:?}"))];
+        }
+        vec![Timing::Held]
+    });
+}
+
 /// B runs on in silence from its first sample, a control tick or more late (#76).
 #[test]
 fn losing_the_device_as_the_switch_is_rendered_sends_the_rest_of_a_and_b() {

@@ -5863,10 +5863,16 @@ impl Control {
         // one replaced: that promise stands, not the replacement's (#80). So it does once the audio
         // side has moved on to it, until the switch is followed.
         let applied = self.link.shared.read();
-        let standing = self
-            .cleared_next
+        // Moved on to the replacement already, the audio side plays it: its promise is kept (#83).
+        let onto_next = self
+            .next
             .as_ref()
-            .is_some_and(|(_, _, sent)| applied.commands < *sent || applied.loads > self.current);
+            .and_then(|next| next.from)
+            .is_some_and(|from| applied.loads > self.current && applied.loads >= from);
+        let standing = !onto_next
+            && self.cleared_next.as_ref().is_some_and(|(_, _, sent)| {
+                applied.commands < *sent || applied.loads > self.current
+            });
         let promised = self
             .next
             .as_ref()
