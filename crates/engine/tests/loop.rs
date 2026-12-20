@@ -514,16 +514,29 @@ fn the_engine_loops_the_current_track() {
 /// Once told, the loop stays told: no state between it and the Play shows it gone.
 #[test]
 fn a_loop_set_before_the_play_is_never_told_gone_on_the_way() {
-    for round in 0..20 {
+    for round in 0..5 {
         let told: Arc<Mutex<Vec<TransportState>>> = Arc::default();
         let sink = told.clone();
-        let engine = Engine::start_with(silence(), move |event| {
+        // Decoded only once the loop is sent: the Load with the music then comes after it.
+        let go = Arc::new(AtomicBool::new(false));
+        let gate = go.clone();
+        let decode = silence();
+        let loader: Loader =
+            Arc::new(move |path: &Path, ltc: &[u16], rate, cancel: &AtomicBool| {
+                while !gate.load(Ordering::SeqCst) {
+                    sleep(Duration::from_millis(1));
+                }
+                decode(path, ltc, rate, cancel)
+            });
+        let engine = Engine::start_with(loader, move |event| {
             if let EngineEvent::Transport(state) = event {
                 sink.lock().unwrap().push(state);
             }
         });
         engine.load(1, Some(spec("a")));
         engine.set_loop(range("a", 4_800, 9_600));
+        wait_for(&engine, "the loop", |state| state.loop_range.is_some());
+        go.store(true, Ordering::SeqCst);
         engine.play(2);
         wait_for(&engine, "the loop played", |state| {
             state.loop_range.is_some() && state.status == Status::Playing
@@ -539,6 +552,61 @@ fn a_loop_set_before_the_play_is_never_told_gone_on_the_way() {
                 .collect::<Vec<_>>()
         );
     }
+}
+
+/// The loop of a track played out is not told of one loaded on a new core, which numbers its
+/// loads and commands from the start again.
+#[test]
+fn a_loop_played_out_is_not_told_of_a_track_loaded_after_a_device_change() {
+    let told: Arc<Mutex<Vec<TransportState>>> = Arc::default();
+    let sink = told.clone();
+    let engine = Engine::start_with_devices(
+        silence(),
+        Arc::new(big_buffers(false)),
+        StreamConfig::in_memory_only(),
+        move |event| {
+            if let EngineEvent::Transport(state) = event {
+                sink.lock().unwrap().push(state);
+            }
+        },
+    );
+    engine.load(1, Some(spec("a")));
+    wait_for(&engine, "track a", |state| state.track_id.is_some());
+    // Commands on this core, so the loop's count is far past where a new core's start.
+    for seq in 2..32 {
+        engine.seek(seq, 0);
+    }
+    engine.set_loop(range("a", 4_800, 9_600));
+    wait_for(&engine, "the loop", |state| state.loop_range.is_some());
+    engine.set_next(Some(spec("b")), EndAction::PlayNext);
+    // Past B of the loop, to the end and on into "b".
+    engine.seek(32, SECONDS as i64 * i64::from(RATE) - 4_800);
+    engine.play(33);
+    wait_for(&engine, "b playing", |state| {
+        state.track_id.as_deref() == Some("b") && state.status == Status::Playing
+    });
+    assert_eq!(engine.state().loop_range, None);
+    engine.set_device(Some("big"));
+    let until = Instant::now() + Duration::from_secs(5);
+    while engine.status().device.is_none() {
+        assert!(Instant::now() < until, "never on the device");
+        sleep(Duration::from_millis(5));
+    }
+    sleep(Duration::from_millis(200));
+    told.lock().unwrap().clear();
+    engine.load(34, Some(spec("c")));
+    wait_for(&engine, "track c", |state| {
+        state.track_id.as_deref() == Some("c")
+    });
+    sleep(Duration::from_millis(200));
+    let looped: Vec<_> = told
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|state| state.loop_range.is_some())
+        .map(|state| (state.seq, state.track_id.clone(), state.loop_range))
+        .collect();
+    assert!(looped.is_empty(), "told a loop: {looped:?}");
 }
 
 #[test]

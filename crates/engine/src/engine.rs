@@ -600,6 +600,15 @@ pub(crate) struct Shared {
     live_taps: AtomicU64,
 }
 
+/// A Loop sent with a span: for the track numbered `loads`, applied once the audio side has taken
+/// `commands` commands.
+#[derive(Clone, Copy)]
+struct LoopSent {
+    loads: u64,
+    commands: u64,
+    span: (i64, i64),
+}
+
 /// The transport as the audio side left it, with how many loads and commands it has applied.
 #[derive(Clone, Copy)]
 struct Applied {
@@ -2826,9 +2835,9 @@ struct Control {
     timecode_in: Option<TimecodeInStatus>,
     driver: Driver,
     loop_range: Option<LoopRange>,
-    /// The loop last sent, the load it is for and the commands sent by then: until the audio
-    /// side takes it, a Load just before it reads as no loop, which is not told (#66).
-    loop_sent: Option<(u64, u64, (i64, i64))>,
+    /// A Load applied before the Loop we sent reads as no loop; the sent span is told until the
+    /// Loop applies (#66).
+    loop_sent: Option<LoopSent>,
     /// The show's tracks, from `set_tracks`.
     tracks: Vec<TrackSpec>,
     watch: Watchdog,
@@ -4894,6 +4903,8 @@ impl Control {
         self.nexts.clear();
         self.cleared_next = None;
         self.refresh_next();
+        // Numbered on the old core: on this one it would match loads it never had.
+        self.loop_sent = None;
         self.outstanding = 0;
         self.taps_outstanding = 0;
         self.commands_sent = 0;
@@ -6116,6 +6127,7 @@ impl Control {
         self.cleared_next = None;
         // The next track does not loop, even one with the same id.
         self.loop_range = None;
+        self.loop_sent = None;
         let next = self.next.take();
         // A newer timing for the same music came too late for the audio side; it applies now.
         let mut retimed = None;
@@ -6310,12 +6322,16 @@ impl Control {
             }
         }
         self.aux_loop();
+        let loads = self.current;
         if span.is_some() || clear || ours {
-            let loads = self.current;
             self.send(Command::Loop { loads, span });
-            let sent = self.commands_sent + self.backlog.len() as u64;
-            self.loop_sent = span.map(|span| (loads, sent, span));
         }
+        let commands = self.commands_sent + self.backlog.len() as u64;
+        self.loop_sent = span.map(|span| LoopSent {
+            loads,
+            commands,
+            span,
+        });
     }
 
     /// The ends asked for, in engine samples and in order, if they are for `view`'s track.
@@ -7404,11 +7420,11 @@ impl Control {
     fn loop_span_told(&self, applied: Applied) -> Option<(i64, i64)> {
         let on_the_way = self
             .loop_sent
-            .filter(|&(loads, sent, _)| loads == applied.loads && applied.commands < sent);
+            .filter(|sent| sent.loads == applied.loads && applied.commands < sent.commands);
         applied
             .snapshot
             .loop_span
-            .or(on_the_way.map(|(_, _, span)| span))
+            .or(on_the_way.map(|sent| sent.span))
     }
 
     /// From the smoothed line the position was read on, so the window's clock does not shake; a
