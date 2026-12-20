@@ -2826,6 +2826,9 @@ struct Control {
     timecode_in: Option<TimecodeInStatus>,
     driver: Driver,
     loop_range: Option<LoopRange>,
+    /// The loop last sent, the load it is for and the commands sent by then: until the audio
+    /// side takes it, a Load just before it reads as no loop, which is not told (#66).
+    loop_sent: Option<(u64, u64, (i64, i64))>,
     /// The show's tracks, from `set_tracks`.
     tracks: Vec<TrackSpec>,
     watch: Watchdog,
@@ -2956,6 +2959,7 @@ impl Control {
             timecode_in: None,
             driver: Driver::App,
             loop_range: None,
+            loop_sent: None,
             tracks: Vec::new(),
             watch: Watchdog::new(epoch),
             ltc_slots: Default::default(),
@@ -6281,6 +6285,7 @@ impl Control {
             }
             let loads = self.current;
             self.send(Command::Loop { loads, span: None });
+            self.loop_sent = None;
         }
     }
 
@@ -6308,6 +6313,8 @@ impl Control {
         if span.is_some() || clear || ours {
             let loads = self.current;
             self.send(Command::Loop { loads, span });
+            let sent = self.commands_sent + self.backlog.len() as u64;
+            self.loop_sent = span.map(|span| (loads, sent, span));
         }
     }
 
@@ -7388,10 +7395,20 @@ impl Control {
             position_samples: self.to_track(view, applied.loads, position),
             sample_rate: view.map_or(self.engine_rate, |view| view.rate),
             driver: self.driver,
-            loop_range: self.loop_range_of(view, applied.loads, applied.snapshot.loop_span),
+            loop_range: self.loop_range_of(view, applied.loads, self.loop_span_told(applied)),
             heard_at_unix_ms: self.heard_at(applied.snapshot, position),
             play_pending: self.waiting_play.is_some(),
         }
+    }
+
+    fn loop_span_told(&self, applied: Applied) -> Option<(i64, i64)> {
+        let on_the_way = self
+            .loop_sent
+            .filter(|&(loads, sent, _)| loads == applied.loads && applied.commands < sent);
+        applied
+            .snapshot
+            .loop_span
+            .or(on_the_way.map(|(_, _, span)| span))
     }
 
     /// From the smoothed line the position was read on, so the window's clock does not shake; a

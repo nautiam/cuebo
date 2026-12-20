@@ -511,6 +511,36 @@ fn the_engine_loops_the_current_track() {
     wait_for(&engine, "past B", |state| state.position_samples > 9_600);
 }
 
+/// Once told, the loop stays told: no state between it and the Play shows it gone.
+#[test]
+fn a_loop_set_before_the_play_is_never_told_gone_on_the_way() {
+    for round in 0..20 {
+        let told: Arc<Mutex<Vec<TransportState>>> = Arc::default();
+        let sink = told.clone();
+        let engine = Engine::start_with(silence(), move |event| {
+            if let EngineEvent::Transport(state) = event {
+                sink.lock().unwrap().push(state);
+            }
+        });
+        engine.load(1, Some(spec("a")));
+        engine.set_loop(range("a", 4_800, 9_600));
+        engine.play(2);
+        wait_for(&engine, "the loop played", |state| {
+            state.loop_range.is_some() && state.status == Status::Playing
+        });
+        let told = told.lock().unwrap().clone();
+        let ranges: Vec<_> = told.iter().map(|state| state.loop_range).collect();
+        let first = ranges.iter().position(Option::is_some).unwrap();
+        assert!(
+            ranges[first..].iter().all(Option::is_some),
+            "round {round}: {:?}",
+            told.iter()
+                .map(|state| (state.seq, state.status, state.loop_range))
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
 #[test]
 fn a_new_loop_is_told_to_the_app_while_stopped() {
     let told: Arc<Mutex<Vec<TransportState>>> = Arc::default();
