@@ -3541,33 +3541,49 @@ fn a_seek_a_newer_one_replaced_while_the_device_stands_is_never_played() {
         .set_len(4_096 + 24 * 4_096 * 8)
         .unwrap();
     plug.mute.store(true, Ordering::SeqCst);
+    let before_mute = plug.heard.lock().unwrap().clone();
     // Past a stall, well short of a loss.
     sleep(Duration::from_millis(300));
-    // Block 23 reads, the one after never does: this one is still waiting when the next comes.
+    // It is kept once blocks 23 and 24 read, and 24 never does: still waiting when the next comes.
     let asked = Instant::now();
     engine.seek(3, 23 * 4_096 + 1_024);
     // Block 46 never reads either: this one waits its quarter second, and "A" calls back meanwhile.
     engine.seek(4, i64::from(RATE) * 4);
-    if asked.elapsed() > Duration::from_millis(100) {
+    let between = asked.elapsed();
+    if between > Duration::from_millis(100) {
         // The first one may have waited out its blocks and been sent before the next was asked.
         let test = std::thread::current().name().unwrap_or("?").to_string();
         let _ = writeln!(
             std::io::stderr(),
-            "{test} not checked: the test thread woke late"
+            "{test} not checked: the test thread woke late, {between:?} between the two seeks"
         );
         return;
     }
     sleep(Duration::from_millis(50));
+    let unmuted = plug.heard.lock().unwrap().len();
     plug.mute.store(false, Ordering::SeqCst);
     wait_until("the newer seek", || engine.state().seq >= 4);
+    wait_until("A calling back", || {
+        plug.heard.lock().unwrap().len() > unmuted
+    });
+    // A fade only lowers a sample: a block's own level tells it.
+    let sounds = |(_, first, last): &(Instant, f32, f32), block: usize| {
+        let level = f32::from(level(block)) / 32_768.0;
+        (first - level).abs() < 1e-3 || (last - level).abs() < 1e-3
+    };
+    assert!(
+        before_mute
+            .iter()
+            .any(|callback| (0..10).any(|block| sounds(callback, block))),
+        "nothing of the line before the seeks was heard"
+    );
     // Only the first seek reaches block 23: the line before it is still short of block 10.
-    let sought = f32::from(level(23)) / 32_768.0;
     let played = plug
         .heard
         .lock()
         .unwrap()
         .iter()
-        .filter(|(_, first, last)| (first - sought).abs() < 1e-3 || (last - sought).abs() < 1e-3)
+        .filter(|callback| sounds(callback, 23))
         .count();
     assert_eq!(played, 0, "the seek replaced was played");
 }
