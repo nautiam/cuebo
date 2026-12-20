@@ -917,11 +917,13 @@ impl World {
                 position: wrap.position,
                 at_nanos: heard as u64
                     + wrap.frames as u64 * 1_000_000_000 / u64::from(music.clock.sample_rate),
-                playing: true,
+                playing: wrap.playing,
                 generation: wrap.generation,
                 loads: music.loads,
             };
-            if wrap.next_track {
+            if !wrap.playing {
+                music.map.publish_in_loop(anchor, None);
+            } else if wrap.next_track {
                 music.map.publish_in_loop(anchor, end);
             } else {
                 music.map.publish_wrap(anchor, end);

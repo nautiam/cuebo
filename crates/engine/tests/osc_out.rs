@@ -636,6 +636,74 @@ fn artnet_into_b(buffer: usize, ahead: u64) -> Vec<Timing> {
     vec![Timing::Held]
 }
 
+/// B shorter than what is left of the buffer it starts in stops inside that buffer: no frame of
+/// it goes out past its end (#68).
+#[test]
+fn artnet_sends_nothing_past_a_next_track_that_ends_inside_its_buffer() {
+    timed(|| {
+        // A ends 416 samples into its third buffer, and B 50 ms later, 112 ms before the next.
+        let (engine, starts) = on_big_buffers(BUFFER, BUFFER as u64);
+        let mut show = Show::on(engine, &[0], vec![], false);
+        let frames: Frames = Arc::default();
+        show.engine.set_artnet_with(
+            ArtnetConfig {
+                enabled: true,
+                interface: None,
+                target: ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST),
+                offset_frames: 0,
+            },
+            Box::new(ArtnetRecorder(frames.clone())),
+        );
+        show.seq += 1;
+        show.engine.load(show.seq, Some(track("a", "a.wav", 0.35)));
+        show.engine
+            .set_next(Some(track("b", "b.wav", 0.05)), EndAction::PlayNext);
+        show.wait(|state| state.track_id.as_deref() == Some("a"));
+        show.play();
+        show.wait(|state| {
+            state.track_id.as_deref() == Some("b") && state.status == Status::Stopped
+        });
+        // Past the end of the buffer B ends in.
+        sleep(Duration::from_millis(500));
+        if let Some(unseen) = overslept(&mut show, STALL) {
+            return vec![unseen];
+        }
+        let frames = frames.lock().unwrap().clone();
+        let last = frames
+            .iter()
+            .position(|(_, timecode)| *timecode == [10, 0, 0, 0]);
+        let Some(last) = last else {
+            return vec![Timing::Off(format!("no last frame of A: {frames:?}"))];
+        };
+        // A's last frame is half one: 0.35 s.
+        let end = frames[last].0 + Duration::from_secs_f64(0.5 / 30.0 + 0.05);
+        let starts = starts.lock().unwrap().clone();
+        let after = starts.iter().find(|start| **start > end);
+        if after.is_none_or(|after| after.duration_since(end) < Duration::from_millis(70)) {
+            return vec![Timing::Unseen(
+                "B did not end well inside a buffer".to_string(),
+            )];
+        }
+        // B is frames 0 and 1.
+        let past: Vec<[u8; 4]> = frames[last + 1..]
+            .iter()
+            .map(|(_, timecode)| *timecode)
+            .filter(|timecode| *timecode > [1, 0, 0, 0] && timecode[1..] == [0, 0, 0])
+            .collect();
+        if !past.is_empty() {
+            return vec![Timing::Off(format!("sent past B's end: {past:?}"))];
+        }
+        // Not by sending nothing after A.
+        if !frames[last + 1..]
+            .iter()
+            .any(|(_, timecode)| *timecode == [0; 4])
+        {
+            return vec![Timing::Off(format!("no frame of B: {frames:?}"))];
+        }
+        vec![Timing::Held]
+    });
+}
+
 fn next_track_from_its_first_sample(show: &mut Show) -> Vec<Timing> {
     show.engine.set_osc_events("a", vec![cue(0.1, 0, 1)]);
     show.engine
