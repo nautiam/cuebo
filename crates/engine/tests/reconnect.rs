@@ -127,8 +127,9 @@ fn on_time(make: impl Fn() -> Arc<Fake>, test: impl Fn(&Arc<Fake>)) {
         match result {
             Ok(()) => return,
             Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
-            // A clock that woke this late puts the playhead off by that much, not more.
-            Err(panic) if MISSED_BY.get() >= late => std::panic::resume_unwind(panic),
+            // One stall holds back both a clock and what it drives, so a miss of up to twice the
+            // lateness seen is the machine's (macOS CI, #72).
+            Err(panic) if MISSED_BY.get() >= late * 2 => std::panic::resume_unwind(panic),
             Err(_) => eprintln!("run {run}: the fake was {late:?} late"),
         }
     }

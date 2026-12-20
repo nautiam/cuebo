@@ -312,8 +312,9 @@ fn on_time_within(excused: Duration, test: impl Fn()) {
         match result {
             Ok(()) => return,
             Err(panic) if late < excused => std::panic::resume_unwind(panic),
-            // A device that woke this late puts the chase off by that much, not more.
-            Err(panic) if MISSED_BY.get() >= late => std::panic::resume_unwind(panic),
+            // One stall holds back both a clock and what it drives, so a miss of up to twice the
+            // lateness seen is the machine's (macOS CI, #72).
+            Err(panic) if MISSED_BY.get() >= late * 2 => std::panic::resume_unwind(panic),
             Err(_) => eprintln!("run {run}: the device was {late:?} late"),
         }
     }

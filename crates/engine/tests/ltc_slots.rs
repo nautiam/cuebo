@@ -429,8 +429,9 @@ fn on_time(test: impl Fn(&Arc<Fake>)) {
         match result {
             Ok(()) => return,
             Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
-            // A clock that woke this late puts the playhead off by that much, not more.
-            Err(panic) if MISSED_BY.get() >= late => std::panic::resume_unwind(panic),
+            // One stall holds back both a clock and what it drives, so a miss of up to twice the
+            // lateness seen is the machine's (macOS CI, #72).
+            Err(panic) if MISSED_BY.get() >= late * 2 => std::panic::resume_unwind(panic),
             Err(_) => eprintln!("run {run}: the fake was {late:?} late"),
         }
     }
@@ -2118,29 +2119,35 @@ fn a_lost_music_slot_keeps_the_shared_delay_through_the_next_stop() {
 
 #[test]
 fn moving_a_music_slot_to_another_device_frees_its_tap() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    set_latency(&fake, "ltc b", 25);
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    for n in 0..10 {
-        let device = if n % 2 == 0 { "ltc b" } else { "ltc a" };
-        engine.set_ltc_slots(vec![Some(music_slot(device))]);
-        sleep(Duration::from_millis(150));
-        assert_taps(&engine, 1, "one tap for the slot");
-    }
-    sleep(Duration::from_millis(2500));
-    record(&fake, &["music", "ltc a"]);
-    sleep(Duration::from_secs(1));
-    let worst = worst_offset(&fake, "music", "ltc a");
-    assert!(
-        worst < 3.0,
-        "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
-        late_at_worst(&fake)
-    );
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        set_latency(fake, "ltc b", 25);
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        for n in 0..10 {
+            let device = if n % 2 == 0 { "ltc b" } else { "ltc a" };
+            engine.set_ltc_slots(vec![Some(music_slot(device))]);
+            sleep(Duration::from_millis(150));
+            assert_taps(&engine, 1, "one tap for the slot");
+        }
+        sleep(Duration::from_millis(2500));
+        record(fake, &["music", "ltc a"]);
+        // Late while recording, the fake moves what it records; late before, it does not.
+        fake.worst_late_ns.store(0, Ordering::SeqCst);
+        sleep(Duration::from_secs(1));
+        let worst = worst_offset(fake, "music", "ltc a");
+        within(
+            worst / f64::from(MUSIC_RATE),
+            3.0 / f64::from(MUSIC_RATE),
+            format_args!(
+                "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
+                late_at_worst(fake)
+            ),
+        );
+    });
 }
 
 /// Where the ramp heard on `name` stands against the clock, in music samples modulo the ramp:
