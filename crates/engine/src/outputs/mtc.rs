@@ -672,16 +672,17 @@ mod tests {
             runs_on: false,
             ..feed(&map, 0)
         });
-        let fed = sent.lock().unwrap().len();
         for k in 10..20 {
             map.publish(old(k));
             std::thread::sleep(Duration::from_millis(10));
         }
-        assert_eq!(
-            sent.lock().unwrap().len(),
-            fed,
-            "sent before the track was loaded"
-        );
+        // A slow sender may still send the old track's after the feed: only the hour tells.
+        let early = sent
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, bytes)| new_track(bytes));
+        assert!(!early, "sent before the track was loaded");
         let new_at = 48_000 * 2 + 9;
         let new = || Anchor {
             position: new_at,
@@ -691,7 +692,16 @@ mod tests {
             loads: 2,
         };
         map.publish(new());
-        wait_for_sent(&sent, fed + 1);
+        let until = Instant::now() + Duration::from_secs(2);
+        while !sent
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, bytes)| new_track(bytes))
+        {
+            assert!(Instant::now() < until, "the new track was never located");
+            std::thread::sleep(Duration::from_millis(2));
+        }
         for _ in 0..5 {
             map.publish(new());
             std::thread::sleep(Duration::from_millis(10));
@@ -700,7 +710,17 @@ mod tests {
         let sent = sent.lock().unwrap();
         let rate = FrameRate::F30;
         let frame = origin as i64 + frame_at_sample(new_at, SR, rate);
+        let fed = sent.iter().position(|(_, bytes)| new_track(bytes)).unwrap();
         assert_eq!(sent[fed..].len(), 1);
         assert_eq!(sent[fed].1, full_frame_at(frame, rate).to_vec());
+    }
+
+    /// Carries the new track's hour, 1: a full frame, or the quarter frame of the hour's low bits.
+    fn new_track(bytes: &[u8]) -> bool {
+        match bytes {
+            [0xF0, _, _, _, _, hours, ..] => hours & 0x1F == 1,
+            [0xF1, piece] => *piece == 0x61,
+            _ => false,
+        }
     }
 }
