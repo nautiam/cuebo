@@ -833,12 +833,14 @@ impl Gate {
 
 #[test]
 fn clearing_the_next_track_as_the_switch_is_rendered_keeps_the_rest_of_a() {
-    rest_of_a_as_the_switch_is_rendered(|engine, _, _| engine.set_next(None, EndAction::Stop));
+    rest_of_a_as_the_switch_is_rendered(false, |engine, _, _| {
+        engine.set_next(None, EndAction::Stop)
+    });
 }
 
 #[test]
 fn replacing_the_next_track_as_the_switch_is_rendered_keeps_the_rest_of_a() {
-    rest_of_a_as_the_switch_is_rendered(|engine, _, _| {
+    rest_of_a_as_the_switch_is_rendered(false, |engine, _, _| {
         engine.set_next(Some(track("c", "c.wav", 30.0)), EndAction::PlayNext)
     });
 }
@@ -846,21 +848,40 @@ fn replacing_the_next_track_as_the_switch_is_rendered_keeps_the_rest_of_a() {
 /// B runs on in silence from its first sample, a control tick or more late (#76).
 #[test]
 fn losing_the_device_as_the_switch_is_rendered_sends_the_rest_of_a_and_b() {
+    rest_of_a_as_the_switch_is_rendered(false, lose_as_the_switch_is_rendered);
+}
+
+#[test]
+fn artnet_goes_on_into_b_when_the_device_is_lost_as_the_switch_is_rendered() {
+    rest_of_a_as_the_switch_is_rendered(true, lose_as_the_switch_is_rendered);
+}
+
+fn lose_as_the_switch_is_rendered(_: &Engine, plug: &Plug, switch: Instant) {
     // Until 15 ms past the run on's due, while B is not heard yet.
-    rest_of_a_as_the_switch_is_rendered(|_, plug, switch| {
-        plug.pull(switch - Duration::from_millis(40))
-    });
+    plug.pull(switch - Duration::from_millis(40))
 }
 
 /// `change` to the next track B (#70), or to the clock (#76), is taken before the switch to B is
-/// followed, in the same tick of the control thread.
-fn rest_of_a_as_the_switch_is_rendered(change: impl Fn(&Engine, &Plug, Instant)) {
+/// followed, in the same tick of the control thread. `artnet`: B's first frame is checked too.
+fn rest_of_a_as_the_switch_is_rendered(artnet: bool, change: impl Fn(&Engine, &Plug, Instant)) {
     timed(|| {
         let gate = Arc::new(Gate::default());
         let events = gate.clone();
         let (engine, starts, rendered, plug) =
             on_big_buffers_with(BUFFER, 8_192, move |event| events.hold(event));
         let mut show = Show::on(engine, &[0], vec![], false);
+        let frames: Frames = Arc::default();
+        if artnet {
+            show.engine.set_artnet_with(
+                ArtnetConfig {
+                    enabled: true,
+                    interface: None,
+                    target: ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST),
+                    offset_frames: 0,
+                },
+                Box::new(ArtnetRecorder(frames.clone())),
+            );
+        }
         show.engine
             .set_osc_events("a", vec![cue(0.4, 0, 9), cue(0.95, 0, 1)]);
         show.engine.set_osc_events("b", vec![cue(0.0, 0, 2)]);
@@ -902,12 +923,35 @@ fn rest_of_a_as_the_switch_is_rendered(change: impl Fn(&Engine, &Plug, Instant))
                 "the switch was rendered after the hold".to_string(),
             )];
         }
+        if artnet {
+            return vec![a_frame_after_the_last_of_a(&mut show, &frames)];
+        }
         let marks = show.marks();
         if marks != [9, 1, 2] {
             return vec![Timing::Off(format!("sent {marks:?}"))];
         }
         vec![Timing::Held]
     });
+}
+
+/// A is one second at 30 fps: B's 00:00:00:00 goes out a frame after A's 00:00:00:29.
+fn a_frame_after_the_last_of_a(show: &mut Show, frames: &Frames) -> Timing {
+    if let Some(unseen) = overslept(show, Duration::from_millis(1)) {
+        return unseen;
+    }
+    let frames = frames.lock().unwrap().clone();
+    let last = frames
+        .iter()
+        .position(|(_, timecode)| *timecode == [29, 0, 0, 0]);
+    let Some((last, first)) = last.and_then(|last| Some((frames[last], *frames.get(last + 1)?)))
+    else {
+        return Timing::Off(format!("no frame after A's last: {frames:?}"));
+    };
+    let apart = first.0.duration_since(last.0).as_secs_f64() * 1e3;
+    if first.1 != [0; 4] || (apart - 1e3 / 30.0).abs() > 2.0 {
+        return Timing::Off(format!("{:?} {apart:.3} ms after A's last frame", first.1));
+    }
+    Timing::Held
 }
 
 #[test]
