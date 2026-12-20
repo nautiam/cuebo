@@ -1858,7 +1858,8 @@ fn a_device_back_heard_sooner_while_a_run_on_waits_for_the_next_track_waits_ther
 
 /// Lost heard late on the block "b" began in, with "b" decoding again slowly at the silent
 /// clock's rate: its run on waits with no music for it yet, and still plays it on, on the line,
-/// in silence and once the device is back.
+/// in silence and once the device is back. A run on never sent does not show: while it waits,
+/// the state is told on the unheard line.
 #[test]
 fn a_device_heard_late_lost_as_b_began_with_b_slow_again_plays_it_on() {
     on_time(|fake| {
@@ -1880,13 +1881,18 @@ fn a_device_heard_late_lost_as_b_began_with_b_slow_again_plays_it_on() {
                 let watching = AtomicBool::new(true);
                 let stopped = std::thread::scope(|scope| {
                     let watch = scope.spawn(|| {
-                        let mut stopped = false;
+                        let (mut stopped, until) = (false, Instant::now() + Duration::from_secs(5));
                         while watching.load(Ordering::SeqCst) {
+                            if Instant::now() > until {
+                                eprintln!("watched past its time: {:?}", engine.state());
+                                break;
+                            }
                             stopped |= engine.state().status == Status::Stopped;
                             sleep(Duration::from_millis(1));
                         }
                         stopped
                     });
+                    let stop = StopsWatching(&watching);
                     lose(engine, fake);
                     fake.stalls_once_heard.store(false, Ordering::SeqCst);
                     fake.stalled.store(false, Ordering::SeqCst);
@@ -1894,7 +1900,7 @@ fn a_device_heard_late_lost_as_b_began_with_b_slow_again_plays_it_on() {
                     nap(Duration::from_millis(290));
                     silent = Some(engine.state());
                     found_again(engine, fake);
-                    watching.store(false, Ordering::SeqCst);
+                    drop(stop);
                     watch.join().unwrap()
                 });
                 assert!(!stopped, "told Stopped: {:?}", engine.state());
@@ -1990,14 +1996,24 @@ fn stalled_once_heard(
     let watching = AtomicBool::new(true);
     let most_in_a = std::thread::scope(|scope| {
         let watch = scope.spawn(|| most_told_in_a(&engine, &watching));
+        let stop = StopsWatching(&watching);
         then(&engine, fake);
-        watching.store(false, Ordering::SeqCst);
+        drop(stop);
         watch.join().unwrap()
     });
     Run {
         before,
         after: engine.state(),
         most_in_a,
+    }
+}
+
+/// Ends a watch also when what it watches panics: the scope would wait on it for ever.
+struct StopsWatching<'a>(&'a AtomicBool);
+
+impl Drop for StopsWatching<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
     }
 }
 
