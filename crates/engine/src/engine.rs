@@ -7549,6 +7549,9 @@ mod report_tests;
 mod ltc_feed_tests;
 
 #[cfg(test)]
+mod chase_stop_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::slot_follow::{follow, FollowConfig, FollowMode};
