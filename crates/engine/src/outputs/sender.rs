@@ -580,6 +580,43 @@ mod tests {
         assert!(runs_on_heard(&running_into, soon, false));
     }
 
+    #[test]
+    fn a_clock_standing_on_or_heard_playing_lets_the_line_before_go() {
+        let map = Arc::new(TimeMap::default());
+        let stands = Anchor {
+            position: 0,
+            at_nanos: 10_000_000,
+            playing: false,
+            generation: 2,
+            loads: 1,
+        };
+        map.publish(stands);
+        map.publish(Anchor {
+            at_nanos: 50_000_000,
+            playing: true,
+            generation: 3,
+            ..stands
+        });
+        let running_into = feed(&map, 1, None);
+        assert!(runs_on_heard(
+            &running_into,
+            Duration::from_millis(60),
+            true
+        ));
+        // Paused before its run on was heard: the line before, gone, must not run on meanwhile.
+        map.publish(Anchor {
+            at_nanos: 70_000_000,
+            playing: false,
+            generation: 4,
+            ..stands
+        });
+        assert!(runs_on_heard(
+            &running_into,
+            Duration::from_millis(20),
+            true
+        ));
+    }
+
     fn feed(map: &Arc<TimeMap>, loads: u64, next: Option<(u64, i64)>) -> Feed {
         Feed {
             map: map.clone(),
