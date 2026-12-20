@@ -409,8 +409,9 @@ impl<S: Schedule> Run<S> {
                 _ => feed.track.as_ref(),
             };
             if following.as_ref().map(Option::as_ref) != Some(wanted) {
-                // Seen late, a track after one sent on this clock is late, not begun before.
-                after_track = generation.is_some();
+                // Seen late, a track after another or after none on this clock is late, not begun
+                // before: only the first track a new clock is followed for may have begun before.
+                after_track = following.is_some();
                 following = Some(wanted.cloned());
                 schedule =
                     wanted.map(|track| S::for_track(track, feed.engine_rate, feed.offset_frames));
