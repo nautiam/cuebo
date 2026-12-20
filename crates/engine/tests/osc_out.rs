@@ -470,6 +470,11 @@ fn the_next_track_sends_from_its_first_sample_inside_a_buffer() {
 }
 
 #[test]
+fn the_next_track_sends_from_its_first_sample_inside_a_4096_sample_buffer() {
+    timed(|| next_track_on_big_buffers(4_096, 1_024));
+}
+
+#[test]
 fn a_cue_before_the_switch_goes_out_on_a_device_that_renders_far_ahead() {
     // The switch to B is rendered some 340 ms before it is heard: before A's cue at 0.1 s (#69).
     timed(|| next_track_on_big_buffers(BUFFER, 8_192));
@@ -539,6 +544,11 @@ impl PacketSink for ArtnetRecorder {
 #[test]
 fn artnet_sends_the_next_track_from_its_first_sample_inside_a_buffer() {
     timed(|| artnet_into_b(4_096, 1_024));
+}
+
+#[test]
+fn artnet_sends_the_next_track_from_its_first_sample_inside_a_1024_sample_buffer() {
+    timed(|| artnet_into_b(1_024, 1_024));
 }
 
 #[test]
