@@ -182,17 +182,16 @@ struct SwitchWatch {
 }
 
 impl SwitchWatch {
-    /// A new feed on the same clock replaces `old`; true when it is the switch `old` promised.
-    fn feed_changed<T: PartialEq>(&mut self, old: &Feed<T>, new: &Feed<T>) -> bool {
-        let Some((track, from, first)) = &old.next else {
-            return false;
-        };
+    /// A new feed on the same clock replaces `old`: when it is the switch `old` promised, the
+    /// loads that switch starts from.
+    fn feed_changed<T: PartialEq>(&mut self, old: &Feed<T>, new: &Feed<T>) -> Option<u64> {
+        let (track, from, first) = old.next.as_ref()?;
         let unseen = self.last.is_none_or(|last| last.loads < *from);
         let carried = unseen && new.loads >= *from && new.track.as_ref() == Some(track);
         if carried {
             self.carried = Some((*from, *first));
         }
-        carried
+        carried.then_some(*from)
     }
 
     /// The first sample of the next track and when the last anchor before it was heard, once
@@ -331,8 +330,7 @@ impl<S: Schedule> Run<S> {
                     upcoming = None;
                     before_switch = None;
                 } else if let Some(old) = &feed {
-                    if watch.feed_changed(old, &next) {
-                        let from = old.next.as_ref().map_or(next.loads, |(_, from, _)| *from);
+                    if let Some(from) = watch.feed_changed(old, &next) {
                         before_switch = Some((old.track.clone(), old.loads, from));
                     } else if before_switch
                         .as_ref()
