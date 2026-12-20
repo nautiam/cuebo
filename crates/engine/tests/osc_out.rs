@@ -925,6 +925,15 @@ fn replacing_the_next_track_as_the_switch_is_rendered_keeps_the_rest_of_a() {
     });
 }
 
+#[test]
+fn replacing_the_next_track_twice_as_the_switch_is_rendered_keeps_the_rest_of_a() {
+    rest_of_a_as_the_switch_is_rendered(false, |engine, _, _| {
+        // C reads B's file, so it is sent at once; D replaces it before the audio side takes C.
+        engine.set_next(Some(track("c", "b.wav", 30.0)), EndAction::PlayNext);
+        engine.set_next(Some(track("d", "d.wav", 30.0)), EndAction::PlayNext);
+    });
+}
+
 /// B runs on in silence from its first sample, a control tick or more late (#76).
 #[test]
 fn losing_the_device_as_the_switch_is_rendered_sends_the_rest_of_a_and_b() {
