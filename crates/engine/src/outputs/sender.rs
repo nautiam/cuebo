@@ -186,9 +186,9 @@ fn restart(anchor: &Anchor, smoother: &Smoother, switched: Option<(i64, u64)>) -
 #[derive(Default)]
 struct SwitchWatch {
     last: Option<Anchor>,
-    /// The switch the feed before promised, when the feed for the track after it came before
-    /// this thread saw the switch: from which load, and the track's first sample.
-    carried: Option<(u64, i64)>,
+    /// The switches the feeds before promised, in order, when the feed for the track after each
+    /// came before this thread saw it: from which load, and the track's first sample.
+    carried: Vec<(u64, i64)>,
 }
 
 impl SwitchWatch {
@@ -202,7 +202,7 @@ impl SwitchWatch {
             && new.loaded == old.loaded
             && new.track.as_ref() == Some(track);
         if carried {
-            self.carried = Some((*from, *first));
+            self.carried.push((*from, *first));
         }
         carried.then_some(*from)
     }
@@ -213,15 +213,13 @@ impl SwitchWatch {
         let promised = feed.next.as_ref().map(|(_, from, first)| (*from, *first));
         let mut switched = None;
         if let Some(before) = self.last {
-            for (from, first) in [self.carried, promised].into_iter().flatten() {
+            for (from, first) in self.carried.iter().copied().chain(promised) {
                 if before.loads < from && anchor.loads >= from {
                     switched = Some((first, before.at_nanos));
                 }
             }
         }
-        if self.carried.is_some_and(|(from, _)| anchor.loads >= from) {
-            self.carried = None;
-        }
+        self.carried.retain(|(from, _)| anchor.loads < *from);
         self.last = Some(anchor);
         switched
     }
@@ -667,6 +665,29 @@ mod tests {
             Some((-1_200, 1_000_000_000))
         );
         assert_eq!(watch.see(&b, heard(2, 2_400, 1_055_000_000)), None);
+    }
+
+    #[test]
+    fn two_switches_fed_before_the_first_is_heard_are_both_spotted() {
+        let map = Arc::new(TimeMap::default());
+        let a = feed(&map, 1, Some((2, -1_200)));
+        let mut watch = SwitchWatch::default();
+        assert_eq!(watch.see(&a, heard(1, 96_000, 1_000_000_000)), None);
+        // B is shorter than what is rendered ahead: C follows it before B's first anchor is read.
+        let b = feed(&map, 2, Some((3, -2_400)));
+        assert_eq!(watch.feed_changed(&a, &b), Some(2));
+        let c = feed(&map, 3, None);
+        assert_eq!(watch.feed_changed(&b, &c), Some(3));
+        assert_eq!(
+            watch.see(&c, heard(2, 1_200, 1_030_000_000)),
+            Some((-1_200, 1_000_000_000))
+        );
+        assert_eq!(watch.see(&c, heard(2, 2_400, 1_055_000_000)), None);
+        assert_eq!(
+            watch.see(&c, heard(3, 3_600, 1_130_000_000)),
+            Some((-2_400, 1_055_000_000))
+        );
+        assert_eq!(watch.see(&c, heard(3, 4_800, 1_155_000_000)), None);
     }
 
     #[test]
