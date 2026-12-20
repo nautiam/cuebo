@@ -19,7 +19,7 @@ use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChannelSource, DeviceInfo, EndAction, Engine, EngineEvent,
     EngineStatus, Levels, Loader, LtcRenderer, LtcSlot, LtcSlotState, LtcSlotStatus, Media,
     MediaInfo, MidiSink, MtcConfig, MusicSlotState, OpenDevice, OscDestination, OscEvent, OscSink,
-    PacketSink, Problem, Status, TrackSpec, TransportState, MAX_LTC_SLOTS,
+    OutputState, PacketSink, Problem, Status, TrackSpec, TransportState, MAX_LTC_SLOTS,
 };
 use timecode::ltc::LtcDecoder;
 use timecode::{FrameRate, Timecode};
@@ -3754,19 +3754,36 @@ fn not_checked(why: &str) {
 
 #[test]
 fn clearing_the_next_track_as_the_switch_is_rendered_keeps_slot_2_on_the_music() {
-    ltc_as_the_switch_is_rendered(|engine| engine.set_next(None, EndAction::Stop));
+    ltc_as_the_switch_is_rendered(clear_next, false);
 }
 
 #[test]
 fn replacing_the_next_track_as_the_switch_is_rendered_keeps_slot_2_on_the_music() {
-    ltc_as_the_switch_is_rendered(|engine| {
-        engine.set_next(Some(track("c", "c.wav", SECONDS, 3)), EndAction::PlayNext)
-    });
+    ltc_as_the_switch_is_rendered(replace_next, false);
 }
 
-/// `change` to the next track B is taken before the switch to B is followed, in the same tick
-/// of the control thread (#70): slot 2 still plays A's frames to its end, then B's.
-fn ltc_as_the_switch_is_rendered(change: impl Fn(&Engine)) {
+#[test]
+fn clearing_the_next_track_long_before_the_switch_is_followed_keeps_slot_2_on_the_music() {
+    ltc_as_the_switch_is_rendered(clear_next, true);
+}
+
+#[test]
+fn replacing_the_next_track_long_before_the_switch_is_followed_keeps_slot_2_on_the_music() {
+    ltc_as_the_switch_is_rendered(replace_next, true);
+}
+
+fn clear_next(engine: &Engine) {
+    engine.set_next(None, EndAction::Stop);
+}
+
+fn replace_next(engine: &Engine) {
+    engine.set_next(Some(track("c", "c.wav", SECONDS, 3)), EndAction::PlayNext);
+}
+
+/// `change` to the next track B is taken before the switch to B is followed: in the same tick
+/// of the control thread (#70), or, `followed_late`, once slot 2 has played the switch (#84).
+/// Slot 2 still plays A's frames to its end, then B's.
+fn ltc_as_the_switch_is_rendered(change: impl Fn(&Engine), followed_late: bool) {
     on_time(|fake| {
         let music = &fake.plugs["music"];
         // Rendered at least 230 ms before it is heard, in blocks of 170 ms.
@@ -3774,11 +3791,21 @@ fn ltc_as_the_switch_is_rendered(change: impl Fn(&Engine)) {
         music.latency_ns.store(400_000_000, Ordering::SeqCst);
         let gate = Arc::new(Gate::default());
         let events = gate.clone();
+        // The status of MTC turned on just after `change` holds the control thread, as a busy
+        // machine may, until the switch is heard: the switch is followed only after it.
+        let stall = Arc::new(AtomicBool::new(followed_late));
+        let stalls = stall.clone();
         let engine = Engine::start_with_devices(
             one_second_a(),
             fake.clone(),
             StreamConfig::in_memory_only(),
-            move |event| events.hold(event),
+            move |event| {
+                let mtc_on = matches!(&event, EngineEvent::Status(status) if status.mtc == OutputState::Running);
+                if mtc_on && stalls.swap(false, Ordering::SeqCst) {
+                    sleep(Duration::from_millis(700));
+                }
+                events.hold(event)
+            },
         );
         engine.set_device(Some("music"));
         engine.set_routing(&[ChannelSource::Mute, ChannelSource::Ltc]);
@@ -3810,6 +3837,16 @@ fn ltc_as_the_switch_is_rendered(change: impl Fn(&Engine)) {
             sleep(Duration::from_micros(200));
         }
         change(&engine);
+        if followed_late {
+            engine.set_mtc_with(
+                MtcConfig {
+                    enabled: true,
+                    port: None,
+                    offset_frames: 0,
+                },
+                Box::new(Stamps(Arc::default())),
+            );
+        }
         let released = Instant::now();
         gate.release();
         wait_until("b", || {

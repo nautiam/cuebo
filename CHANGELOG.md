@@ -13,6 +13,10 @@ builds of `main` come from CI.
   and Art-Net even if the sender is held up for a few milliseconds when the track begins: an
   OSC cue there is no longer lost. Before, only a track loaded after another one had that
   margin (#82).
+- LTC on slot 2 goes on into the next track when that next track is cleared or replaced just
+  as the music device has already played on into it, even if the engine is busy for a moment
+  then. Before, slot 2 fell silent from the start of that track until the engine caught up
+  (#84).
 
 ### Documentation
 

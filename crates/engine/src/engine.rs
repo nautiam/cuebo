@@ -2557,6 +2557,15 @@ struct NextTrack {
     again: bool,
 }
 
+/// A next track cleared or replaced, and the commands sent by then: until the audio side takes
+/// those, it may still move on to it, so the senders are told it stands.
+struct ClearedNext {
+    spec: TrackSpec,
+    from: u64,
+    end: EndAction,
+    sent: u64,
+}
+
 /// A Next sent with a track, kept until the audio side has moved past its number.
 struct SentNext {
     number: u64,
@@ -2786,9 +2795,7 @@ struct Control {
     /// The number of the track taken as current: its last load, or the next switched to.
     current: u64,
     next: Option<NextTrack>,
-    /// A next track cleared or replaced, its number, and the commands sent by then: until the
-    /// audio side takes those, it may still move on to it, so the senders are told it stands.
-    cleared_next: Option<(TrackSpec, u64, u64)>,
+    cleared_next: Option<ClearedNext>,
     nexts: VecDeque<SentNext>,
     /// The last seek of the current track, as (load number, engine, track) samples.
     seek: Option<(u64, i64, i64)>,
@@ -3462,19 +3469,25 @@ impl Control {
             engine_rate: self.engine_rate,
             track: self.spec.as_ref().map(|spec| self.ltc_track(spec)),
             loads: self.current,
-            next: self.next.as_ref().and_then(|next| {
-                let spec = &next.spec;
+            next: self.next_fed().map(|(spec, from, end)| {
+                // Sent again, say once its music is ready, it is moved on to by its last number.
+                let from = self
+                    .nexts
+                    .iter()
+                    .rev()
+                    .find(|sent| sent.spec == *spec)
+                    .map_or(from, |sent| sent.number);
                 let pre_roll = to_engine(
                     spec.pre_roll_samples as i64,
                     spec.sample_rate,
                     self.engine_rate,
                 );
-                Some(LtcNext {
+                LtcNext {
                     track: self.ltc_track(spec),
-                    from: next.from?,
+                    from,
                     first: -pre_roll,
-                    plays: next.end == EndAction::PlayNext,
-                })
+                    plays: end == EndAction::PlayNext,
+                }
             }),
         }
     }
@@ -4072,7 +4085,7 @@ impl Control {
             track: self.spec.as_ref().map(&track),
             offset_frames,
             loads: self.current,
-            next: self.next_fed().map(|(spec, from)| {
+            next: self.next_fed().map(|(spec, from, _)| {
                 let pre_roll = to_engine(
                     spec.pre_roll_samples as i64,
                     spec.sample_rate,
@@ -4084,13 +4097,13 @@ impl Control {
         }
     }
 
-    fn next_fed(&self) -> Option<(&TrackSpec, u64)> {
+    fn next_fed(&self) -> Option<(&TrackSpec, u64, EndAction)> {
         match &self.cleared_next {
-            Some((spec, from, _)) => Some((spec, *from)),
+            Some(cleared) => Some((&cleared.spec, cleared.from, cleared.end)),
             None => self
                 .next
                 .as_ref()
-                .and_then(|next| Some((&next.spec, next.from?))),
+                .and_then(|next| Some((&next.spec, next.from?, next.end))),
         }
     }
 
@@ -5857,15 +5870,18 @@ impl Control {
         let standing = self
             .cleared_next
             .as_ref()
-            .is_some_and(|(_, _, sent)| applied.commands < *sent || applied.loads > self.current);
-        let promised = self
-            .next
-            .as_ref()
-            .filter(|_| !standing)
-            .and_then(|next| Some((next.spec.clone(), next.from?)));
+            .is_some_and(|cleared| applied.commands < cleared.sent || applied.loads > self.current);
+        let promised = self.next.as_ref().filter(|_| !standing).and_then(|next| {
+            Some(ClearedNext {
+                spec: next.spec.clone(),
+                from: next.from?,
+                end: next.end,
+                sent: u64::MAX,
+            })
+        });
         let held = promised.is_some();
-        if let Some((spec, from)) = promised {
-            self.cleared_next = Some((spec, from, u64::MAX));
+        if promised.is_some() {
+            self.cleared_next = promised;
         }
         self.drop_next();
         let wanted = spec.as_ref().and_then(TrackSpec::source);
@@ -5893,7 +5909,7 @@ impl Control {
     fn hold_cleared(&mut self, held: bool) {
         let sent = self.commands_sent + self.backlog.len() as u64;
         if let Some(cleared) = self.cleared_next.as_mut().filter(|_| held) {
-            cleared.2 = sent;
+            cleared.sent = sent;
         }
     }
 
@@ -7216,7 +7232,7 @@ impl Control {
         if self
             .cleared_next
             .as_ref()
-            .is_some_and(|(_, _, sent)| applied.commands >= *sent)
+            .is_some_and(|cleared| applied.commands >= cleared.sent)
         {
             self.cleared_next = None;
             self.feed_senders();
