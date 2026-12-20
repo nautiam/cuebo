@@ -1781,6 +1781,37 @@ fn a_pause_while_a_run_on_waits_for_the_next_track_keeps_it_paused() {
     });
 }
 
+/// Not back, and paused well past when the run on was due: the silent core ran "b" on from
+/// then, so it pauses where the line has got to, not at its start.
+#[test]
+fn a_pause_once_a_waited_run_on_is_due_stops_where_the_line_is() {
+    on_time(|fake| {
+        fake.latency_ns.store(200_000_000, Ordering::SeqCst);
+        // At the silent clock's rate: no music loaded again after the loss.
+        fake.rate.store(48_000, Ordering::SeqCst);
+        let (mut told, mut paused) = (None, None);
+        stalled_once_heard(fake, 96_100, Duration::ZERO, b_sounds, |engine, fake| {
+            lose(engine, fake);
+            // Past the wait, as long as it is again.
+            let past = wait_for_up_to(engine, Duration::from_secs(3), |state| {
+                state.track_id.as_deref() == Some("b") && state.position_samples >= 14_400
+            });
+            engine.pause(3);
+            paused = Some(wait_for_up_to(engine, Duration::from_secs(3), |state| {
+                state.status == Status::Paused
+            }));
+            told = Some(past);
+        });
+        let (told, paused) = (told.unwrap(), paused.unwrap());
+        assert_eq!(paused.status, Status::Paused, "{paused:?}");
+        let off = paused.position_samples - told.position_samples;
+        assert!(
+            (0..4_800).contains(&off),
+            "{off} samples from {told:?}: {paused:?}"
+        );
+    });
+}
+
 /// Played again while the run on waits for "b" to be heard: "b" still starts on the line.
 #[test]
 fn a_play_while_a_run_on_waits_for_the_next_track_keeps_it_on_the_line() {
@@ -1858,8 +1889,8 @@ fn a_device_back_heard_sooner_while_a_run_on_waits_for_the_next_track_waits_ther
 
 /// Lost heard late on the block "b" began in, with "b" decoding again slowly at the silent
 /// clock's rate: its run on waits with no music for it yet, and still plays it on, on the line,
-/// in silence and once the device is back. A run on never sent does not show: while it waits,
-/// the state is told on the unheard line.
+/// in silence and once the device is back. A run on never sent does not show here: the state
+/// is told on the unheard line until a pause, which the test of a pause once it is due checks.
 #[test]
 fn a_device_heard_late_lost_as_b_began_with_b_slow_again_plays_it_on() {
     on_time(|fake| {
@@ -2014,6 +2045,26 @@ struct StopsWatching<'a>(&'a AtomicBool);
 impl Drop for StopsWatching<'_> {
     fn drop(&mut self) {
         self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// The state once `done`, or as it is after `most`, said so.
+fn wait_for_up_to(
+    engine: &Engine,
+    most: Duration,
+    done: impl Fn(&TransportState) -> bool,
+) -> TransportState {
+    let until = Instant::now() + most;
+    loop {
+        let state = engine.state();
+        if done(&state) {
+            return state;
+        }
+        if Instant::now() > until {
+            eprintln!("waited {most:?} for nothing: {state:?}");
+            return state;
+        }
+        nap(Duration::from_millis(2));
     }
 }
 
