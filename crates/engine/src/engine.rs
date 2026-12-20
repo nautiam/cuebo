@@ -2135,7 +2135,7 @@ fn load_music(
     let unsized_refusal = || MediaError::NoLength {
         limit_seconds: config.in_memory_max_seconds.round() as u64,
     };
-    let (media, info) = at_low_priority(|| loader(&source.path, &source.ltc, rate, cancel))
+    let (media, info) = at_decode_priority(|| loader(&source.path, &source.ltc, rate, cancel))
         .map_err(|error| match error {
             MediaError::TooLong { .. } if unsized_file => unsized_refusal(),
             error => error,
@@ -2222,7 +2222,7 @@ fn wait_for_all_blocks(targets: &[(&BlockStream, i64)], newer: impl Fn() -> bool
 /// Runs `work` at the decode priority, on a thread of its own: a thread starts at the priority
 /// of the one that starts it, so the readers of the music must start from a thread at normal
 /// priority.
-fn at_low_priority<T: Send>(
+fn at_decode_priority<T: Send>(
     work: impl FnOnce() -> Result<T, MediaError> + Send,
 ) -> Result<T, MediaError> {
     thread::scope(|scope| {
@@ -2274,7 +2274,7 @@ fn stream_music(
                 let _ = public.trim(dir, cap.saturating_sub(pcm_cache::bytes_for(frames)));
                 let building = public.streams.building();
                 let build = |progress: &mut (dyn FnMut(f32) + Send)| {
-                    at_low_priority(|| {
+                    at_decode_priority(|| {
                         let run = Build {
                             cancel,
                             throttled: &caching.playing,
@@ -7487,7 +7487,7 @@ mod tests {
     #[test]
     fn music_is_decoded_at_normal_priority_on_windows() {
         use thread_priority::windows::WinAPIThreadPriority;
-        let decoding = at_low_priority(|| {
+        let decoding = at_decode_priority(|| {
             thread_priority::get_current_thread_priority()
                 .map_err(|error| MediaError::Io(format!("{error:?}")))
         });
