@@ -3772,6 +3772,46 @@ fn replacing_the_next_track_long_before_the_switch_is_followed_keeps_slot_2_on_t
     ltc_as_the_switch_is_rendered(replace_next, true);
 }
 
+#[test]
+fn a_next_track_sent_again_is_played_on_into_by_slot_2() {
+    // Its Next goes again once its music is ready, under a number slot 2 learns only when the
+    // switch to it is followed.
+    ltc_as_the_switch_is_rendered(|_| {}, false);
+}
+
+#[test]
+fn slot_2_heard_after_the_music_stops_at_the_end_of_a_track_whose_next_does_not_play() {
+    on_time(|fake| {
+        // Rendered far ahead of the music: it is past the end of A before the music is.
+        fake.plugs["ltc a"]
+            .latency_ns
+            .store(600_000_000, Ordering::SeqCst);
+        let engine = Engine::start_with_devices(
+            one_second_a(),
+            fake.clone(),
+            StreamConfig::in_memory_only(),
+            |_| {},
+        );
+        engine.set_device(Some("music"));
+        engine.set_ltc_slots(vec![slot("ltc a"), None]);
+        wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
+        engine.load(1, Some(track("a", "one.wav", 1, 1)));
+        engine.set_next(Some(track("b", "b.wav", SECONDS, 2)), EndAction::Advance);
+        wait_until("a", || engine.state().track_id.as_deref() == Some("a"));
+        engine.play(2);
+        wait_until("b", || engine.state().track_id.as_deref() == Some("b"));
+        sleep(Duration::from_millis(900));
+        let b_first = key(Timecode::from_frame_number(25 * 3600 * 2, FrameRate::F25));
+        let a_frames = since(&fake.heard("ltc a"), 0.0).len();
+        let into_b: Vec<_> = since(&fake.heard("ltc a"), 0.0)
+            .into_iter()
+            .filter(|(key, _)| *key >= b_first)
+            .collect();
+        assert!(a_frames > 0, "slot 2 played nothing");
+        assert!(into_b.is_empty(), "slot 2 went on into B: {into_b:?}");
+    });
+}
+
 fn clear_next(engine: &Engine) {
     engine.set_next(None, EndAction::Stop);
 }
