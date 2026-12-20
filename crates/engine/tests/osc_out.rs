@@ -70,6 +70,8 @@ fn silence() -> Loader {
     Arc::new(|path: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
         let seconds = if path.ends_with("short.wav") {
             0.3
+        } else if path.ends_with("tenth.wav") {
+            0.1
         } else if path.ends_with("one.wav") {
             1.0
         } else {
@@ -642,6 +644,38 @@ fn artnet_into_b(buffer: usize, ahead: u64) -> Vec<Timing> {
         ))];
     }
     vec![Timing::Held]
+}
+
+#[test]
+fn two_switches_rendered_before_the_first_is_heard_keep_the_rest_of_a() {
+    // B is shorter than the 340 ms rendered ahead: C is fed before A's cue at 0.25 s is heard.
+    timed(|| {
+        let mut show = Show::on(on_big_buffers(BUFFER, 8_192).0, &[0], vec![], false);
+        show.engine.set_osc_events("a", vec![cue(0.25, 0, 1)]);
+        show.engine.set_osc_events("b", vec![cue(0.0, 0, 2)]);
+        show.engine.set_osc_events("c", vec![cue(0.0, 0, 3)]);
+        show.seq += 1;
+        show.engine
+            .load(show.seq, Some(track("a", "short.wav", 0.3)));
+        show.engine
+            .set_next(Some(track("b", "tenth.wav", 0.1)), EndAction::PlayNext);
+        show.wait(|state| state.track_id.as_deref() == Some("a"));
+        show.play();
+        show.wait(|state| state.track_id.as_deref() == Some("b"));
+        show.engine
+            .set_next(Some(track("c", "short.wav", 0.3)), EndAction::PlayNext);
+        show.wait(|state| {
+            state.track_id.as_deref() == Some("c") && state.position_samples > at(0.1)
+        });
+        if let Some(unseen) = overslept(&mut show, STALL) {
+            return vec![unseen];
+        }
+        let marks = show.marks();
+        if marks != [1, 2, 3] {
+            return vec![Timing::Off(format!("sent {marks:?}"))];
+        }
+        vec![Timing::Held]
+    });
 }
 
 fn next_track_from_its_first_sample(show: &mut Show) -> Vec<Timing> {

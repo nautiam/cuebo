@@ -2772,6 +2772,8 @@ struct Control {
     tracks_sent: u64,
     /// The number of the track taken as current: its last load, or the next switched to.
     current: u64,
+    /// The number of the last load sent, not of a next track followed.
+    loaded: u64,
     next: Option<NextTrack>,
     /// A next track cleared or replaced, its number, and the commands sent by then: until the
     /// audio side takes those, it may still move on to it, so the senders are told it stands.
@@ -2921,6 +2923,7 @@ impl Control {
             views: VecDeque::new(),
             tracks_sent: 0,
             current: 0,
+            loaded: 0,
             next: None,
             cleared_next: None,
             nexts: VecDeque::new(),
@@ -4059,6 +4062,7 @@ impl Control {
             track: self.spec.as_ref().map(&track),
             offset_frames,
             loads: self.current,
+            loaded: self.loaded,
             next: self.next_fed().map(|(spec, from)| {
                 let pre_roll = to_engine(
                     spec.pre_roll_samples as i64,
@@ -4900,6 +4904,7 @@ impl Control {
         self.views.clear();
         self.tracks_sent = 0;
         self.current = 0;
+        self.loaded = 0;
         self.nexts.clear();
         self.cleared_next = None;
         self.refresh_next();
@@ -5315,6 +5320,7 @@ impl Control {
         };
         self.tracks_sent += 1;
         self.current = self.tracks_sent;
+        self.loaded = self.current;
         self.views.push_back((self.current, view));
         let seq = self.sent_seq;
         self.send(Command::Load { seq, track });
