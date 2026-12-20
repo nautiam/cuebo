@@ -397,8 +397,19 @@ fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
     if error.abs() <= tolerance {
         return;
     }
-    MISSED_BY.set(Duration::from_secs_f64(error.abs() - tolerance));
+    // Not a number, or past any clock: never the machine's.
+    let past = Duration::try_from_secs_f64(error.abs() - tolerance).unwrap_or(Duration::MAX);
+    MISSED_BY.set(past);
     panic!("{message}");
+}
+
+/// The larger of two, a NaN the larger: `f64::max` drops it.
+fn worse(worst: f64, off: f64) -> f64 {
+    if off.is_nan() || off > worst {
+        off
+    } else {
+        worst
+    }
 }
 
 fn on_time(test: impl Fn(&Arc<Fake>)) {
@@ -1435,7 +1446,11 @@ fn a_lead_that_stays_near_0_puts_a_slot_behind() {
         let stepped = Instant::now();
         wait_until("behind", || behind(&engine, 0));
         let took = stepped.elapsed();
-        assert!(took < Duration::from_millis(800), "behind after {took:?}");
+        within(
+            took.as_secs_f64(),
+            0.8,
+            format_args!("behind after {took:?}"),
+        );
         sleep(Duration::from_millis(100));
         record(fake, &["ltc a"]);
         sleep(Duration::from_millis(500));
@@ -1472,17 +1487,25 @@ fn music_turned_on_while_playing_joins_when_the_delay_is_enough() {
             sleep(Duration::from_millis(100));
             !positions(fake, "ltc b").is_empty()
         });
-        assert!(turned_on.elapsed() < Duration::from_millis(2500));
+        let took = turned_on.elapsed();
+        within(
+            took.as_secs_f64(),
+            2.5,
+            format_args!("joined after {took:?}"),
+        );
         // Past the 20 ms fade in: it scales the ramp, which positions() reads as samples off.
         sleep(Duration::from_millis(50));
         record(fake, &["music", "ltc b"]);
         sleep(Duration::from_secs(1));
         assert!(!behind(&engine, 1));
         let worst = worst_offset(fake, "music", "ltc b");
-        assert!(
-            worst < 3.0,
-            "slot 3 is {worst} samples off slot 1, the fake {:?} late at worst",
-            late_at_worst(fake)
+        within(
+            worst / f64::from(MUSIC_RATE),
+            3.0 / f64::from(MUSIC_RATE),
+            format_args!(
+                "slot 3 is {worst} samples off slot 1, the fake {:?} late at worst",
+                late_at_worst(fake)
+            ),
         );
 
         engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(off)]);
@@ -1491,7 +1514,12 @@ fn music_turned_on_while_playing_joins_when_the_delay_is_enough() {
         engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(music_slot("ltc b"))]);
         let turned_on = Instant::now();
         wait_until("slot 3 behind", || behind(&engine, 1));
-        assert!(turned_on.elapsed() >= Duration::from_millis(2500));
+        let took = turned_on.elapsed();
+        within(
+            (2.5 - took.as_secs_f64()).max(0.0),
+            0.0,
+            format_args!("behind after {took:?}, not 2.5 s"),
+        );
         record(fake, &["ltc b"]);
         sleep(Duration::from_secs(1));
         assert!(positions(fake, "ltc b").is_empty(), "music while behind");
@@ -1761,7 +1789,7 @@ fn worst_offset_in(
         }
         let expected = p0 + (p1 - p0) * (at - t0) / (t1 - t0);
         let off = (position - expected + RAMP / 2.0).rem_euclid(RAMP) - RAMP / 2.0;
-        worst = worst.max(off.abs());
+        worst = worse(worst, off.abs());
         compared += 1;
     }
     assert!(compared > 10_000, "only {compared} samples to compare");
@@ -2046,7 +2074,8 @@ fn a_lost_music_slot_plugged_in_while_playing_joins_and_plays_in_step() {
         );
         wait_until("slot 2 in", || !joining(&engine));
         assert!(!behind(&engine, 0));
-        assert!(back.elapsed() < Duration::from_millis(2500));
+        let took = back.elapsed();
+        within(took.as_secs_f64(), 2.5, format_args!("in after {took:?}"));
         assert_eq!(engine.state().status, Status::Playing);
         assert_locked(fake, "music", "ltc a");
     });
@@ -2158,7 +2187,7 @@ fn slot_1_back_while_playing_comes_in_where_the_playhead_is() {
         let worst = ramp_phases(fake, "music", 10e6)
             .into_iter()
             .map(|phase| phase_apart(phase, line))
-            .fold(0.0, f64::max);
+            .fold(0.0, worse);
         let ms = worst / f64::from(MUSIC_RATE) * 1e3;
         within(
             ms / 1e3,

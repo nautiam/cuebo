@@ -273,8 +273,19 @@ fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
     if error.abs() <= tolerance {
         return;
     }
-    MISSED_BY.set(Duration::from_secs_f64(error.abs() - tolerance));
+    // Not a number, or past any clock: never the machine's.
+    let past = Duration::try_from_secs_f64(error.abs() - tolerance).unwrap_or(Duration::MAX);
+    MISSED_BY.set(past);
     panic!("{message}");
+}
+
+/// The larger of two, a NaN the larger: `f64::max` drops it.
+fn worse(worst: f64, off: f64) -> f64 {
+    if off.is_nan() || off > worst {
+        off
+    } else {
+        worst
+    }
 }
 
 /// A device that woke this late renders after its stamps say: the chase then follows it.
@@ -896,7 +907,7 @@ fn chased_within(engine: &Engine, sender: &Sender, events: &Events) -> f64 {
     let from = Instant::now();
     let mut worst: f64 = 0.0;
     while from.elapsed() < Duration::from_secs(5) {
-        worst = worst.max(lag(engine, sender).abs());
+        worst = worse(worst, lag(engine, sender).abs());
         sleep(Duration::from_millis(20));
     }
     assert_eq!(seeks(events, from), 0, "seeking on");
@@ -909,7 +920,7 @@ fn a_slow_device_is_chased_within_half_a_frame() {
         let (engine, events, _late) = start_late(Duration::from_millis(80), silence());
         let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
         let worst = chased_within(&engine, &sender, &events);
-        assert!(worst < 0.5, "{worst} frames off");
+        within(worst / FPS, 0.5 / FPS, format_args!("{worst} frames off"));
         // What the device says is enough: no second seek once the lead is learnt. The first
         // 100 ms hold the start, before its sound is heard.
         let played = events
@@ -937,7 +948,7 @@ fn a_device_heard_later_than_it_says_is_chased_within_half_a_frame() {
         engine.set_output_delay(Duration::from_millis(300));
         let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
         let worst = chased_within(&engine, &sender, &events);
-        assert!(worst < 0.5, "{worst} frames off");
+        within(worst / FPS, 0.5 / FPS, format_args!("{worst} frames off"));
     });
 }
 
@@ -1224,10 +1235,11 @@ fn plays_soon_after_lock() {
     chase(&engine, &sender, ChaseMode::Chase);
     wait_status(&engine, Status::Playing);
     // Four frames to lock, then under 200 ms to play.
-    assert!(
-        asked.elapsed() < Duration::from_millis(160 + 200),
-        "{:?}",
-        asked.elapsed()
+    let took = asked.elapsed();
+    within(
+        took.as_secs_f64(),
+        Duration::from_millis(160 + 200).as_secs_f64(),
+        format_args!("{took:?}"),
     );
     assert_eq!(engine.state().driver, Driver::Chase);
 
@@ -2144,7 +2156,9 @@ fn a_chase_on_a_device_that_renders_in_bursts_lands_each_locate_on_the_timecode(
         let from = Instant::now();
         sleep(Duration::from_millis(200));
         assert_eq!(seeks(&events, from), 0, "seeking on");
-        let worst = lags.iter().fold(0.0_f64, |worst, lag| worst.max(lag.abs()));
+        let worst = lags
+            .iter()
+            .fold(0.0_f64, |worst, lag| worse(worst, lag.abs()));
         within(
             worst / FPS,
             0.5 / FPS,

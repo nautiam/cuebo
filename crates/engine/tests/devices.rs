@@ -75,8 +75,19 @@ fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
     if error.abs() <= tolerance {
         return;
     }
-    MISSED_BY.set(Duration::from_secs_f64(error.abs() - tolerance));
+    // Not a number, or past any clock: never the machine's.
+    let past = Duration::try_from_secs_f64(error.abs() - tolerance).unwrap_or(Duration::MAX);
+    MISSED_BY.set(past);
     panic!("{message}");
+}
+
+/// The larger of two, a NaN the larger: `f64::max` drops it.
+fn worse(worst: f64, off: f64) -> f64 {
+    if off.is_nan() || off > worst {
+        off
+    } else {
+        worst
+    }
 }
 
 /// The silent clock woke this late: what it rendered then is heard as much early, and a pause
@@ -1455,7 +1466,7 @@ fn an_invalidated_stream_comes_back_on_the_line_it_ran_on() {
                 while !(engine.status().device.is_some()
                     && !Arc::ptr_eq(fake.health.lock().unwrap().as_ref().unwrap(), &first))
                 {
-                    assert!(began.elapsed() < Duration::from_secs(2), "not back");
+                    within(began.elapsed().as_secs_f64(), 2.0, "not back");
                     nap(Duration::from_millis(2));
                 }
                 // Until the new core is heard the line is told; never ahead of it.
@@ -1464,13 +1475,19 @@ fn an_invalidated_stream_comes_back_on_the_line_it_ran_on() {
                 moved.push(((after - before) * 10.0).round() / 10.0);
                 ahead.push(((before - early) * 10.0).round() / 10.0);
             }
-            let worst = |all: &[f64]| all.iter().fold(0.0_f64, |worst, &ms| worst.max(ms.abs()));
+            let worst = |all: &[f64]| {
+                all.iter()
+                    .fold(0.0_f64, |worst, &ms| worse(worst, ms.abs()))
+            };
             within(
                 worst(&moved) / 1e3,
                 5.0 / 1e3,
                 format_args!("D {delay} ms: the music came back {moved:?} ms off its line"),
             );
-            let ahead_only: Vec<f64> = ahead.iter().map(|&ms| ms.max(0.0)).collect();
+            let ahead_only: Vec<f64> = ahead
+                .iter()
+                .map(|&ms| if ms < 0.0 { 0.0 } else { ms })
+                .collect();
             within(
                 worst(&ahead_only) / 1e3,
                 1.5 / 1e3,
@@ -1679,7 +1696,7 @@ fn a_pause_and_a_play_on_a_core_that_stands_never_go_back() {
         let most = rate / 10 + rate / 30;
         let step = seen.windows(2).map(|pair| pair[1].1 - pair[0].1).max();
         within(
-            step.unwrap() as f64 / rate as f64,
+            step.unwrap().max(0) as f64 / rate as f64,
             most as f64 / rate as f64,
             format_args!("stepped on {step:?} samples"),
         );

@@ -685,7 +685,9 @@ fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
     if error.abs() <= tolerance {
         return;
     }
-    MISSED_BY.set(Duration::from_secs_f64(error.abs() - tolerance));
+    // Not a number, or past any clock: never the machine's.
+    let past = Duration::try_from_secs_f64(error.abs() - tolerance).unwrap_or(Duration::MAX);
+    MISSED_BY.set(past);
     panic!("{message}");
 }
 
