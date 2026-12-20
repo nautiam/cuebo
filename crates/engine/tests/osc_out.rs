@@ -850,7 +850,7 @@ fn replacing_the_next_track_as_the_switch_is_rendered_keeps_the_rest_of_a() {
 #[test]
 fn replacing_the_next_track_twice_as_the_switch_is_rendered_keeps_the_rest_of_a() {
     rest_of_a_as_the_switch_is_rendered(|engine| {
-        // Read from B's file, C is sent at once: replaced, it is no promise that B's may give way to.
+        // C reads B's file, so it is sent at once; D replaces it before the audio side takes C.
         engine.set_next(Some(track("c", "b.wav", 30.0)), EndAction::PlayNext);
         engine.set_next(Some(track("d", "d.wav", 30.0)), EndAction::PlayNext);
     });
