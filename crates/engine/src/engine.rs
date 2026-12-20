@@ -5856,9 +5856,18 @@ impl Control {
                 return;
             }
         }
+        // Until the audio side takes the last replacement, it may still move on to the track that
+        // one replaced: that promise stands, not the replacement's (#80). So it does once the audio
+        // side has moved on to it, until the switch is followed.
+        let applied = self.link.shared.read();
+        let standing = self
+            .cleared_next
+            .as_ref()
+            .is_some_and(|(_, _, sent)| applied.commands < *sent || applied.loads > self.current);
         let promised = self
             .next
             .as_ref()
+            .filter(|_| !standing)
             .and_then(|next| Some((next.spec.clone(), next.from?)));
         let held = promised.is_some();
         if let Some((spec, from)) = promised {
