@@ -546,9 +546,9 @@ timecode outputs and sends each message as one datagram when the audio side reac
 sample, moved by its destination's offset. A jump over a cue does not send it, and a jump back
 under half a second sends nothing again. The time map keeps where each break began, so a cue
 just after a Play or a seek is not taken for one that was jumped over. After a break of the same
-track, or a new track loaded on the same clock after one the sender ran, a cue heard at most
-150 ms (`LATE_MAX_MS`, `outputs/sender.rs`) before the sender sees the new anchor is still
-sent, late; an earlier one counts as jumped over (#77). A switch at the end of a track goes
+track, or a new track loaded on a clock the sender already follows, after another track or
+after none, a cue heard at most 150 ms (`LATE_MAX_MS`, `outputs/sender.rs`) before the sender
+sees the new anchor is still sent, late; an earlier one counts as jumped over (#77, #82). A switch at the end of a track goes
 on from the next track's first sample instead.
 
 The state of the A–B loop is not timed (`app/src/osc/loopState.ts`): the interface sends it

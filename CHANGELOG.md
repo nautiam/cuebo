@@ -7,6 +7,12 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
+### Fixed
+
+- An OSC cue at the start of a track loaded while playing, after no track was loaded, is sent
+  even if the sender is held up for a few milliseconds when the track begins. Before, only a
+  track loaded after another one had that margin (#82).
+
 ### Documentation
 
 - The README says how to install, check, open and uninstall Cuebo on Windows, macOS and Linux,
