@@ -7,6 +7,13 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
+### Documentation
+
+- The README says how to install, check, open and uninstall Cuebo on Windows, macOS and Linux,
+  each in its own section, with the packages a Linux system needs and where Cuebo keeps its
+  files. The user guide's *Install* links to those sections and says which ports to open in a
+  Linux firewall.
+
 ## [0.1.0] - 2026-12-20
 
 The first release of Cuebo. It is early and not yet ready for a show: read *Not yet tried*
