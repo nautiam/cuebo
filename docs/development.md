@@ -198,20 +198,26 @@ done within a set time.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request.
+`.github/workflows/ci.yml` runs on pushes to `main` and to `ci/**` branches (for trying the
+workflow itself), on pull requests, and by hand (*Run workflow*). A change that touches only
+Markdown no test reads (the plans under `docs/superpowers/`, `docs/parity/`, `CLAUDE.md`)
+starts no run.
 
 | Job | Runs on | What it does |
 |---|---|---|
-| `test` | Ubuntu 22.04, Windows, macOS | The six checks (`cargo test` with `--no-fail-fast`, so one failing test binary does not hide the others), the third-party notices check and its tests (Linux), a second clippy pass without audio devices and without the shell crate (Linux), and the probe's self-test. |
-| `build` | after `test` | Builds `tc-probe` for Windows x64, macOS arm64, macOS x64 and Linux x64 and uploads each as an artifact. |
-| `app` | after `test`, on `main` only | Builds the installers for the same four targets and uploads them as `cuebo-app-…` artifacts. |
+| `test` | Ubuntu 22.04, Windows, macOS, three shards each | The six checks, split by `scripts/ci-shards.mjs` so the slow engine test binaries run on separate machines: shard `a` runs `chase` and `reconnect`, the app checks, the app tests, `cargo fmt` and the third-party notices check and its tests (Linux); `b` runs `ltc_slots` and `devices`, and clippy, with a second pass without audio devices and without the shell crate (Linux); `c` runs every other test target and the probe's self-test, after `node scripts/ci-shards.mjs check` has shown that every test target is in exactly one shard. Each shard runs with `--no-fail-fast`, so one failing test binary does not hide the others. |
+| `build` | alongside `test` | Builds `tc-probe` for Windows x64, macOS arm64, macOS x64 and Linux x64 and uploads each as an artifact. |
+| `app` | alongside `test`, on `main` only | Builds the installers for the same four targets and uploads them as `cuebo-app-…` artifacts. |
+
+The `test` job keeps the cargo build in a cache (`Swatinem/rust-cache`), one per system,
+written only by shard `c` on `main`.
 
 The installers are not signed: there is no certificate yet.
 
 **Adding or updating a dependency.** `THIRD-PARTY-NOTICES.txt`, at the root, lists every Rust
 crate and npm package that goes into the installers, with its licence; the installers carry
 it. After adding or updating one, run `node scripts/third-party-notices.mjs` and commit the
-file. The `test` job on Linux runs `node scripts/third-party-notices.mjs --check`, which fails
+file. Shard `a` of the `test` job on Linux runs `node scripts/third-party-notices.mjs --check`, which fails
 when the file is out of date or when a licence does not fit GPL-3.0-or-later.
 
 ## Conventions
