@@ -2219,8 +2219,9 @@ fn wait_for_all_blocks(targets: &[(&BlockStream, i64)], newer: impl Fn() -> bool
     all
 }
 
-/// Runs `work` at low priority, on a thread of its own: a thread starts at the priority of the
-/// one that starts it, so the readers of the music must start from a thread at normal priority.
+/// Runs `work` at the decode priority, on a thread of its own: a thread starts at the priority
+/// of the one that starts it, so the readers of the music must start from a thread at normal
+/// priority.
 fn at_low_priority<T: Send>(
     work: impl FnOnce() -> Result<T, MediaError> + Send,
 ) -> Result<T, MediaError> {
@@ -2229,7 +2230,7 @@ fn at_low_priority<T: Send>(
             .name("cuebo-decode".into())
             .spawn_scoped(scope, || {
                 // A refusal leaves it at normal priority, which is no harm.
-                let _ = set_current_thread_priority(ThreadPriority::Min);
+                let _ = set_current_thread_priority(decode_priority());
                 work()
             })
             .map_err(|error| MediaError::Io(error.to_string()))?;
@@ -2237,6 +2238,18 @@ fn at_low_priority<T: Send>(
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     })
+}
+
+// Below normal, Windows leaves the thread waiting for its starvation boost, 2-4 s on a busy
+// machine (#73).
+#[cfg(windows)]
+fn decode_priority() -> ThreadPriority {
+    ThreadPriority::Os(thread_priority::windows::WinAPIThreadPriority::Normal.into())
+}
+
+#[cfg(not(windows))]
+fn decode_priority() -> ThreadPriority {
+    ThreadPriority::Min
 }
 
 /// `frames` at the engine's rate, for the room the cache needs.
@@ -7469,6 +7482,18 @@ mod tests {
     use super::*;
     use crate::slot_follow::{follow, FollowConfig, FollowMode};
     use std::io::Write;
+
+    #[cfg(windows)]
+    #[test]
+    fn music_is_decoded_at_normal_priority_on_windows() {
+        use thread_priority::windows::WinAPIThreadPriority;
+        let decoding = at_low_priority(|| {
+            thread_priority::get_current_thread_priority()
+                .map_err(|error| MediaError::Io(format!("{error:?}")))
+        });
+        let normal = ThreadPriority::Os(WinAPIThreadPriority::Normal.into());
+        assert_eq!(decoding.unwrap(), normal);
+    }
 
     #[test]
     fn a_found_device_is_another_by_its_id_or_the_raw_id_of_the_label() {
