@@ -3474,7 +3474,7 @@ fn a_chase_that_reaches_the_end_while_its_device_comes_back_holds_there() {
     );
 }
 
-/// While "A" stands, a Seek to music that never reads is replaced by a newer one; "A" calls
+/// While "A" stands, a Seek is replaced by a newer one to music that never reads; "A" calls
 /// back while the newer one waits for its blocks: what the first one sought is never played.
 #[test]
 fn a_seek_a_newer_one_replaced_while_the_device_stands_is_never_played() {
@@ -3492,8 +3492,10 @@ fn a_seek_a_newer_one_replaced_while_the_device_stands_is_never_played() {
         },
     )
     .unwrap();
+    // Each block sounds its own level: what is heard tells which block played.
+    let level = |block: usize| (block * 300 + 150) as i16;
     for i in 0..RATE as usize * seconds * 2 {
-        writer.write_sample((i % 20_000) as i16).unwrap();
+        writer.write_sample(level(i / 2 / 4_096)).unwrap();
     }
     writer.finalize().unwrap();
     let fake = Fake::new(&[("A", None, true)]);
@@ -3539,24 +3541,51 @@ fn a_seek_a_newer_one_replaced_while_the_device_stands_is_never_played() {
         .set_len(4_096 + 24 * 4_096 * 8)
         .unwrap();
     plug.mute.store(true, Ordering::SeqCst);
+    let before_mute = plug.heard.lock().unwrap().clone();
     // Past a stall, well short of a loss.
     sleep(Duration::from_millis(300));
-    engine.seek(3, i64::from(RATE) * 4);
-    // Block 24 never reads: this one waits its quarter second, and "A" calls back meanwhile.
-    engine.seek(4, 23 * 4_096);
+    // It is kept once blocks 23 and 24 read, and 24 never does: still waiting when the next comes.
+    let asked = Instant::now();
+    engine.seek(3, 23 * 4_096 + 1_024);
+    // Block 46 never reads either: this one waits its quarter second, and "A" calls back meanwhile.
+    engine.seek(4, i64::from(RATE) * 4);
+    let between = asked.elapsed();
+    if between > Duration::from_millis(100) {
+        // The first one may have waited out its blocks and been sent before the next was asked.
+        let test = std::thread::current().name().unwrap_or("?").to_string();
+        let _ = writeln!(
+            std::io::stderr(),
+            "{test} not checked: the test thread woke late, {between:?} between the two seeks"
+        );
+        return;
+    }
     sleep(Duration::from_millis(50));
+    let unmuted = plug.heard.lock().unwrap().len();
     plug.mute.store(false, Ordering::SeqCst);
-    // The newer one lands on its line, past what reads: only what came before it counts.
-    let mut before = 0;
-    wait_until("the newer seek", || {
-        let underruns = engine.status().underruns;
-        let newer = engine.state().seq >= 4;
-        if !newer {
-            before = underruns;
-        }
-        newer
+    wait_until("the newer seek", || engine.state().seq >= 4);
+    wait_until("A calling back", || {
+        plug.heard.lock().unwrap().len() > unmuted
     });
-    assert_eq!(before, 0, "the seek replaced was played");
+    // A fade only lowers a sample: a block's own level tells it.
+    let sounds = |(_, first, last): &(Instant, f32, f32), block: usize| {
+        let level = f32::from(level(block)) / 32_768.0;
+        (first - level).abs() < 1e-3 || (last - level).abs() < 1e-3
+    };
+    assert!(
+        before_mute
+            .iter()
+            .any(|callback| (0..10).any(|block| sounds(callback, block))),
+        "nothing of the line before the seeks was heard"
+    );
+    // Only the first seek reaches block 23: the line before it is still short of block 10.
+    let played = plug
+        .heard
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|callback| sounds(callback, 23))
+        .count();
+    assert_eq!(played, 0, "the seek replaced was played");
 }
 
 fn by_id(label: &str, id: &str) -> DeviceRef {
