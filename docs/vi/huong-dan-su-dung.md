@@ -60,6 +60,10 @@ sau này đổi lại được.
 
 Khi Cuebo còn chưa được ký, macOS có thể hỏi lại về tường lửa sau mỗi lần cập nhật.
 
+Trên Linux không có gì hỏi. Nếu tường lửa như `ufw` đang bật, hãy mở các cổng Cuebo nghe:
+cổng UDP 6454 cho Art-Net timecode, và **Cổng nghe** UDP trong
+[Cài đặt > OSC](#cài-đặt--osc) (lúc đầu là 8000) cho lệnh OSC.
+
 ## Màn hình khởi động
 
 Cuebo mở ra màn hình khởi động với hai nút, một ô chọn và một danh sách:

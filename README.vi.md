@@ -123,12 +123,14 @@ Các bản dựng này chưa được ký, nên Windows và macOS cảnh báo �
   sudo dnf install ./Cuebo-<version>-1.x86_64.rpm
   ```
 
-  `apt` và `dnf` tự cài các gói Cuebo cần: `libwebkit2gtk-4.1-0`, `libgtk-3-0` và
-  `libasound2` với gói `.deb`; WebKitGTK 4.1, GTK 3 và `alsa-lib` với gói `.rpm`.
-- **Âm thanh.** Cuebo phát qua ALSA. Trên máy dùng PipeWire hay PulseAudio, âm thanh tới đó
-  qua plugin ALSA của chúng.
-- **Video.** Cần thêm GStreamer; trên Ubuntu 24.04 là `gstreamer1.0-plugins-bad` và
-  `gstreamer1.0-libav`. Xem [File Cuebo phát được](docs/vi/huong-dan-su-dung.md#file-cuebo-phát-được).
+  Gói có tên `cuebo`; Cuebo có trong menu ứng dụng, hoặc chạy lệnh `cuebo`.
+- **Cuebo cần gì.** `apt` hay `dnf` cài kèm Cuebo: WebKitGTK 4.1 và GTK 3 cho cửa sổ
+  (`libwebkit2gtk-4.1-0`, `libgtk-3-0`), ALSA cho âm thanh (`libasound2`, hay `alsa-lib` trên
+  hệ dùng RPM). Cuebo phát qua ALSA; trên máy có PipeWire hay PulseAudio, thiết bị ALSA của
+  chúng cũng có trong danh sách.
+- **Video.** Phát video cần các plugin GStreamer không cài kèm Cuebo; trên Ubuntu 24.04:
+  `sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-libav`. Xem
+  [Video](docs/vi/huong-dan-su-dung.md#video).
 - **Gỡ cài đặt.** Tên gói là `cuebo`: `sudo apt remove cuebo` hoặc `sudo dnf remove cuebo`.
 
 ### Nơi Cuebo giữ file
