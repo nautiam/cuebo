@@ -825,6 +825,19 @@ impl Gate {
 
 #[test]
 fn clearing_the_next_track_as_the_switch_is_rendered_keeps_the_rest_of_a() {
+    rest_of_a_as_the_switch_is_rendered(|engine| engine.set_next(None, EndAction::Stop));
+}
+
+#[test]
+fn replacing_the_next_track_as_the_switch_is_rendered_keeps_the_rest_of_a() {
+    rest_of_a_as_the_switch_is_rendered(|engine| {
+        engine.set_next(Some(track("c", "c.wav", 30.0)), EndAction::PlayNext)
+    });
+}
+
+/// `change` to the next track B is taken before the switch to B is followed, in the same tick
+/// of the control thread (#70).
+fn rest_of_a_as_the_switch_is_rendered(change: impl Fn(&Engine)) {
     timed(|| {
         let gate = Arc::new(Gate::default());
         let events = gate.clone();
@@ -853,8 +866,7 @@ fn clearing_the_next_track_as_the_switch_is_rendered_keeps_the_rest_of_a() {
                 .saturating_duration_since(Instant::now())
                 .saturating_sub(Duration::from_millis(140)),
         );
-        // Taken before the switch is followed, in the same tick of the control thread (#70).
-        show.engine.set_next(None, EndAction::Stop);
+        change(&show.engine);
         let released = Instant::now();
         gate.release();
         show.wait(|state| {

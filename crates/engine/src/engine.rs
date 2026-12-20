@@ -2750,8 +2750,8 @@ struct Control {
     /// The number of the track taken as current: its last load, or the next switched to.
     current: u64,
     next: Option<NextTrack>,
-    /// A next track cleared, its number, and the commands sent with its clearing: until the
-    /// audio side takes that, it may still move on to it, so the senders are told it stands.
+    /// A next track cleared or replaced, its number, and the commands sent by then: until the
+    /// audio side takes those, it may still move on to it, so the senders are told it stands.
     cleared_next: Option<(TrackSpec, u64, u64)>,
     nexts: VecDeque<SentNext>,
     /// The last seek of the current track, as (load number, engine, track) samples.
@@ -4045,12 +4045,12 @@ impl Control {
     }
 
     fn next_fed(&self) -> Option<(&TrackSpec, u64)> {
-        match &self.next {
-            Some(next) => next.from.map(|from| (&next.spec, from)),
+        match &self.cleared_next {
+            Some((spec, from, _)) => Some((spec, *from)),
             None => self
-                .cleared_next
+                .next
                 .as_ref()
-                .map(|(spec, from, _)| (spec, *from)),
+                .and_then(|next| Some((&next.spec, next.from?))),
         }
     }
 
@@ -5151,8 +5151,6 @@ impl Control {
     }
 
     fn load(&mut self, seq: u64, spec: Option<TrackSpec>, next: Option<(TrackSpec, EndAction)>) {
-        // Its number is older than this load's: the new track's feeds never promise it.
-        self.cleared_next = None;
         self.sent_seq = seq;
         self.waiting_play = None;
         self.media_problem = None;
@@ -5813,6 +5811,10 @@ impl Control {
             .next
             .as_ref()
             .and_then(|next| Some((next.spec.clone(), next.from?)));
+        let held = promised.is_some();
+        if let Some((spec, from)) = promised {
+            self.cleared_next = Some((spec, from, u64::MAX));
+        }
         self.drop_next();
         let wanted = spec.as_ref().and_then(TrackSpec::source);
         self.keep_for_next(source, wanted);
@@ -5823,10 +5825,7 @@ impl Control {
                 end: EndAction::Stop,
                 coming: false,
             });
-            if let Some((spec, from)) = promised {
-                let sent = self.commands_sent + self.backlog.len() as u64;
-                self.cleared_next = Some((spec, from, sent));
-            }
+            self.hold_cleared(held);
             self.feed_senders();
             return;
         };
@@ -5835,6 +5834,15 @@ impl Control {
         self.prepare_next();
         self.prepare_aux();
         self.send_next();
+        self.hold_cleared(held);
+    }
+
+    /// The next track cleared or replaced stands until the audio side takes what was sent.
+    fn hold_cleared(&mut self, held: bool) {
+        let sent = self.commands_sent + self.backlog.len() as u64;
+        if let Some(cleared) = self.cleared_next.as_mut().filter(|_| held) {
+            cleared.2 = sent;
+        }
     }
 
     fn new_next(&self, mut spec: TrackSpec, end: EndAction, pool: &mut Vec<Aux>) -> NextTrack {
