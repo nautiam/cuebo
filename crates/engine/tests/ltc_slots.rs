@@ -1933,82 +1933,107 @@ fn losing_the_music_device_silences_the_music_slots() {
     });
 }
 
-#[test]
-fn turning_music_off_while_playing_fades_and_frees_the_tap() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_secs(1));
-    let off = LtcSlot {
-        music: false,
-        ..music_slot("ltc a")
-    };
-    record(&fake, &["ltc a"]);
-    sleep(Duration::from_millis(200));
-    assert_taps(&engine, 1, "a tap while the music plays");
-    engine.set_ltc_slots(vec![Some(off.clone())]);
-    sleep(Duration::from_millis(300));
-    assert_taps(&engine, 0, "the tap freed");
-    let played = samples(&fake, "ltc a");
-    assert!(played.iter().any(|(_, value)| *value > 0.0));
-    assert!(played.last().is_some_and(|(_, value)| *value == 0.0));
-    // Faded, the last sound before the silence is close to it; cut, it is anywhere on the ramp.
-    let cut = played
+/// slot_follow's MUSIC_FADE_SECONDS.
+const MUSIC_FADE_SECONDS: f64 = 0.02;
+
+/// Faded, the last sound before each silence is close to it; cut, it is anywhere on the ramp.
+fn assert_faded(fake: &Fake, played: &[(f64, f32)], changed_ns: f64) {
+    let (cut, at) = played
         .windows(2)
         .filter(|pair| pair[1].1 == 0.0)
-        .map(|pair| pair[0].1.abs())
-        .fold(0.0f32, f32::max);
-    assert!(cut < 0.01, "cut from {cut}");
-    // More than the taps that can be out at once: each went back.
-    for _ in 0..10 {
-        engine.set_ltc_slots(vec![Some(music_slot("ltc a"))]);
-        sleep(Duration::from_millis(100));
-        engine.set_ltc_slots(vec![Some(off.clone())]);
-        sleep(Duration::from_millis(100));
-    }
-    engine.set_ltc_slots(vec![Some(music_slot("ltc a"))]);
-    sleep(Duration::from_millis(2500));
-    record(&fake, &["music", "ltc a"]);
-    sleep(Duration::from_secs(1));
-    let worst = worst_offset(&fake, "music", "ltc a");
-    assert!(
-        worst < 3.0,
-        "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
-        late_at_worst(&fake)
+        .map(|pair| (pair[0].1.abs(), pair[1].0))
+        .fold((0.0f32, changed_ns), |worst, step| {
+            if step.0 > worst.0 {
+                step
+            } else {
+                worst
+            }
+        });
+    // As the seconds of fade skipped, which `within` and `on_time` weigh against the lateness.
+    within(
+        f64::from(cut) * MUSIC_FADE_SECONDS,
+        0.01 * MUSIC_FADE_SECONDS,
+        format_args!(
+            "cut from {cut} {:.1} ms after the change, the fake {:?} late at worst",
+            (at - changed_ns) / 1e6,
+            late_at_worst(fake)
+        ),
     );
 }
 
 #[test]
+fn turning_music_off_while_playing_fades_and_frees_the_tap() {
+    // Stalled, the two fakes catch up apart: slot 2's ring runs dry and fades in a few samples.
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        let started = Instant::now();
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(1));
+        let off = LtcSlot {
+            music: false,
+            ..music_slot("ltc a")
+        };
+        record(fake, &["ltc a"]);
+        sleep(Duration::from_millis(200));
+        assert_taps(&engine, 1, "a tap while the music plays");
+        let changed = now_ns(started);
+        engine.set_ltc_slots(vec![Some(off.clone())]);
+        sleep(Duration::from_millis(300));
+        assert_taps(&engine, 0, "the tap freed");
+        let played = samples(fake, "ltc a");
+        assert!(played.iter().any(|(_, value)| *value > 0.0));
+        assert!(played.last().is_some_and(|(_, value)| *value == 0.0));
+        assert_faded(fake, &played, changed);
+        // More than the taps that can be out at once: each went back.
+        for _ in 0..10 {
+            engine.set_ltc_slots(vec![Some(music_slot("ltc a"))]);
+            sleep(Duration::from_millis(100));
+            engine.set_ltc_slots(vec![Some(off.clone())]);
+            sleep(Duration::from_millis(100));
+        }
+        engine.set_ltc_slots(vec![Some(music_slot("ltc a"))]);
+        sleep(Duration::from_millis(2500));
+        record(fake, &["music", "ltc a"]);
+        sleep(Duration::from_secs(1));
+        let worst = worst_offset(fake, "music", "ltc a");
+        assert!(
+            worst < 3.0,
+            "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
+            late_at_worst(fake)
+        );
+    });
+}
+
+#[test]
 fn taking_away_the_last_music_route_while_playing_fades_it() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_secs(1));
-    record(&fake, &["ltc a"]);
-    sleep(Duration::from_millis(200));
-    engine.set_ltc_slots(vec![Some(LtcSlot {
-        routes: vec![ChannelSource::Mute, ChannelSource::Ltc],
-        ..music_slot("ltc a")
-    })]);
-    sleep(Duration::from_millis(300));
-    assert_taps(&engine, 0, "the tap freed");
-    let played = samples(&fake, "ltc a");
-    assert!(played.iter().any(|(_, value)| *value > 0.0));
-    assert!(played.last().is_some_and(|(_, value)| *value == 0.0));
-    let cut = played
-        .windows(2)
-        .filter(|pair| pair[1].1 == 0.0)
-        .map(|pair| pair[0].1.abs())
-        .fold(0.0f32, f32::max);
-    assert!(cut < 0.01, "cut from {cut}");
+    // Stalled, the two fakes catch up apart: slot 2's ring runs dry and fades in a few samples.
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        let started = Instant::now();
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(1));
+        record(fake, &["ltc a"]);
+        sleep(Duration::from_millis(200));
+        let changed = now_ns(started);
+        engine.set_ltc_slots(vec![Some(LtcSlot {
+            routes: vec![ChannelSource::Mute, ChannelSource::Ltc],
+            ..music_slot("ltc a")
+        })]);
+        sleep(Duration::from_millis(300));
+        assert_taps(&engine, 0, "the tap freed");
+        let played = samples(fake, "ltc a");
+        assert!(played.iter().any(|(_, value)| *value > 0.0));
+        assert!(played.last().is_some_and(|(_, value)| *value == 0.0));
+        assert_faded(fake, &played, changed);
+    });
 }
 
 #[test]
