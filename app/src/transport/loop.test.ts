@@ -477,8 +477,10 @@ test("a refusal that comes after the loops are stopped sets no timer", async () 
     run("toggleLoop");
     expect(setLoop).toHaveBeenCalledTimes(1);
     stop();
+    // Not 0: initLoopState's OSC hold from open() may still run, as the test runs fast or slow.
+    const before = vi.getTimerCount();
     await act(async () => refuse({ code: "invalid", message: "no" }));
-    expect(vi.getTimerCount()).toBe(0);
+    expect(vi.getTimerCount()).toBe(before);
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(setLoop).toHaveBeenCalledTimes(1);
   } finally {
