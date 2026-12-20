@@ -2825,6 +2825,8 @@ struct Control {
     invalidated_at: Option<Instant>,
     /// Run on after a loss: the new core counts as playing until it has applied these commands.
     run_until: Option<u64>,
+    /// When a run on in silence sends its RunOn: its first sound is heard later than its lead.
+    run_on_due: Option<Instant>,
     /// What the last transport command sent asks for: a core that stalled may not have it yet.
     plays_on: bool,
     /// The operator's last seek: the commands sent with it, its load, and where.
@@ -2947,6 +2949,7 @@ impl Control {
             feeding_run_on: false,
             invalidated_at: None,
             run_until: None,
+            run_on_due: None,
             plays_on: false,
             asked_seek: None,
             retired_maps: Vec::new(),
@@ -3013,7 +3016,10 @@ impl Control {
             Message::Load(seq, spec, next) => self.load(seq, spec, next.map(|next| *next)),
             Message::Play(seq) => {
                 self.reopen_chosen();
-                if self.loading.is_some() {
+                if self.run_on_due.is_some() {
+                    // Playing already: the run on it waits for starts "b" on the line.
+                    self.sent_seq = seq;
+                } else if self.loading.is_some() {
                     self.waiting_play = Some(seq);
                 } else {
                     self.sent_seq = seq;
@@ -4161,9 +4167,26 @@ impl Control {
     /// without waiting for a halt nobody hears.
     fn run_on_silent(&mut self) {
         let lead = Duration::from_nanos(self.applied_delay_nanos) + HEARD_AFTER;
-        let heard_at = Instant::now() + lead;
-        let [came, run] = self.run_on_from([Instant::now(), heard_at]);
-        let came = came.map(|(position, _)| position);
+        let now = Instant::now();
+        let mut heard_at = now + lead;
+        // Lost again while a run on waits for "b": its line still starts then.
+        if let Some(line) = self.run_on_due.and(self.unheard) {
+            heard_at = heard_at.max(line.at);
+        }
+        let [came, mut run] = self.run_on_from([now, heard_at]);
+        let first = self
+            .view
+            .as_deref()
+            .map(|view| (view.pre_roll.1, view.rate));
+        // Heard later than the lead, the lost device had "a" still to be heard: "b" starts then.
+        if let (Some((position, ran)), Some((first, rate))) = (run, first) {
+            if position < first {
+                heard_at += Duration::from_nanos(frames_nanos((first - position) as usize, rate));
+                run = Some((first, ran));
+            }
+        }
+        let came =
+            came.map(|(position, _)| first.map_or(position, |(first, _)| position.max(first)));
         let kept = run.map(|(position, _)| position);
         let came = came.or(kept).unwrap_or_default();
         if let Some(seq) = self.waiting_play.take() {
@@ -4171,6 +4194,7 @@ impl Control {
         }
         self.close_output();
         let (output, link) = self.silent_clock();
+        self.run_on_due = (heard_at > now + lead).then(|| heard_at - lead);
         self.install(
             output,
             link,
@@ -4211,7 +4235,11 @@ impl Control {
             Some((sent, loads, position)) if applied.commands < sent && loads == self.current => {
                 Some((position, false))
             }
-            _ if applied.loads == self.current && !self.stood_on_line(applied) => {
+            // A core waiting for its run on has not started the line yet.
+            _ if applied.loads == self.current
+                && !self.stood_on_line(applied)
+                && self.run_on_due.is_none() =>
+            {
                 Some((self.heard_position(applied, heard_at, true)?, true))
             }
             _ => {
@@ -4545,6 +4573,13 @@ impl Control {
         };
         // Not told its block, it takes the last block for the next: that one may be heard already.
         let heard_at = heard_at.max(now);
+        let lead = heard_at - now;
+        // Back while a run on in silence waits for "b" to be heard: it waits here as long.
+        let waits = (self.run_on_due)
+            .and(self.unheard)
+            .map(|line| line.at)
+            .filter(|&at| at > heard_at);
+        let heard_at = waits.unwrap_or(heard_at);
         let ahead = heard_at - now;
         let runs = self.runs_on();
         let chased = self.chased_from(now, ahead).filter(|_| runs);
@@ -4561,6 +4596,7 @@ impl Control {
         let kept = run.map(|(position, _)| position);
         let came = came.or(kept).unwrap_or_default();
         let heard = runs.then_some((heard_at, past_of(run, came)));
+        self.run_on_due = waits.map(|at| at - lead);
         self.take_device(device, link, rate, kept, heard);
         if runs {
             self.line_took_all(true);
@@ -4569,7 +4605,7 @@ impl Control {
                 at: heard_at,
                 position,
                 moving: true,
-                lead: ahead,
+                lead,
                 ran: ran.then_some((heard_at, position)),
                 first: heard_at,
                 came,
@@ -4633,11 +4669,13 @@ impl Control {
         let view = self.view_of(applied.loads)?;
         let snapshot = applied.snapshot;
         let mut position = snapshot.position;
-        let mut until = u64::MAX;
+        let (mut until, mut switched) = (u64::MAX, false);
         // Just installed, not followed yet: its own map says when what it rendered is heard.
         if self.smoother.generation() != Some(snapshot.generation) {
             let anchor;
             (anchor, until) = self.link.shared.map.read_with_rendered_until();
+            // Short of `until` only "b" waits for "a" to end: a seek there lands as it did.
+            switched = anchor.loads != applied.loads;
             self.smoother.update(anchor);
         }
         let nanos = at.saturating_duration_since(self.epoch).as_nanos() as u64;
@@ -4649,9 +4687,10 @@ impl Control {
                 .short_of_jump(nanos, snapshot.generation, rate)
                 .unwrap_or_else(|| self.smoother.position_at(nanos));
         } else if snapshot.status == Status::Playing && past_end {
-            // Past the switch, its anchor not read yet: run on from where the block ends.
-            if until != u64::MAX && nanos >= until {
-                position += ((nanos - until) as f64 / rate) as i64;
+            // Past the switch, its anchor not read yet: the snapshot is where the block ends,
+            // heard at `until`.
+            if until != u64::MAX && (nanos >= until || switched) {
+                position += ((nanos as f64 - until as f64) / rate) as i64;
             }
         }
         // The core loops only while short of B: past it, as with a loop set behind, it plays on.
@@ -4794,6 +4833,10 @@ impl Control {
             "running on, the output is closed first"
         );
         let paused = std::mem::take(&mut self.told_paused) && !runs;
+        let due = self
+            .run_on_due
+            .take()
+            .filter(|&due| runs && due > Instant::now());
         self.paused_load = None;
         // A link that never took over is not followed: the outputs stay on the clock before it.
         let pending = self.clock_after.take();
@@ -4877,13 +4920,20 @@ impl Control {
                 self.send(Command::Hold { seq });
             }
         }
-        if runs {
+        if runs && due.is_none() {
             let seq = self.sent_seq;
             self.send(Command::RunOn { seq });
         }
         self.settled_at = self.commands_sent + self.backlog.len() as u64;
         if runs {
             self.run_until = Some(self.settled_at);
+            if due.is_some() {
+                // Settled only by the run on it waits for, which the transport asks for already.
+                self.run_on_due = due;
+                self.plays_on = true;
+                self.settled_at = u64::MAX;
+                self.run_until = Some(u64::MAX);
+            }
             let shown = lock(&self.public.state);
             self.attach_floor = (shown.status == Status::Playing)
                 .then(|| (shown.track_id.clone(), shown.position_samples));
@@ -6301,6 +6351,27 @@ impl Control {
     }
 
     fn send(&mut self, command: Command) {
+        let stops_or_plays = matches!(
+            command,
+            Command::Pause { .. }
+                | Command::Hold { .. }
+                | Command::Halt
+                | Command::Load { .. }
+                | Command::Play { .. }
+        );
+        let mut command = command;
+        let dropped = stops_or_plays && self.run_on_due.take().is_some();
+        if dropped {
+            self.run_until = None;
+            // Its probe waited on the run on, applied never now.
+            if let Some(chase) = &mut self.chase {
+                chase.probe = None;
+            }
+            // Its core never ran: a pause holds it where it waits.
+            if let Command::Pause { seq } = command {
+                command = Command::Hold { seq };
+            }
+        }
         match command {
             Command::Pause { .. } | Command::Hold { .. } | Command::Halt => {
                 self.run_until = None;
@@ -6329,11 +6400,20 @@ impl Control {
                 | Command::SeekHeard { .. }
                 | Command::Halt
         );
+        let seeks = matches!(command, Command::Seek { .. } | Command::SeekHeard { .. });
         self.backlog.push_back(command);
         if transport {
             self.transport_sent = self.commands_sent + self.backlog.len() as u64;
         }
+        if dropped {
+            // Settled by this command in place of the run on it waited for.
+            self.settled_at = self.commands_sent + self.backlog.len() as u64;
+        }
         self.flush();
+        // Sought while it waits, it runs on from there now, as a running transport would.
+        if seeks && self.run_on_due.is_some() {
+            self.run_on_now();
+        }
     }
 
     fn flush(&mut self) {
@@ -6444,6 +6524,7 @@ impl Control {
             self.publish_status();
         }
         self.incoming_tick();
+        self.run_on_when_due();
         let applied = self.link.shared.read();
         if self.clock_after.is_some() && !self.attaching(&applied) {
             if let Some(old) = self.clock_after.take() {
@@ -6457,6 +6538,24 @@ impl Control {
         self.chase_tick();
         let retired = self.retired_maps.len() as u64;
         self.public.retired_maps.store(retired, Ordering::Relaxed);
+    }
+
+    fn run_on_when_due(&mut self) {
+        if self.run_on_due.is_some_and(|due| Instant::now() >= due) {
+            self.run_on_now();
+        }
+    }
+
+    fn run_on_now(&mut self) {
+        self.run_on_due = None;
+        let seq = self.sent_seq;
+        self.send(Command::RunOn { seq });
+        self.settled_at = self.commands_sent + self.backlog.len() as u64;
+        self.run_until = Some(self.settled_at);
+        // A chase's probe taken while it waited is applied with the run on.
+        if let Some(probe) = self.chase.as_mut().and_then(|chase| chase.probe.as_mut()) {
+            probe.applied_at = probe.applied_at.min(self.settled_at);
+        }
     }
 
     fn stop_chasing(&mut self) {

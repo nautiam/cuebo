@@ -215,7 +215,7 @@ export function useVideoWindowFeed(
           failing = false;
         },
         (reason) => {
-          // Sent again at the next recheck.
+          // Sent again by the next schedule: the notice below, then each recheck.
           if (sent === text) sent = "";
           if (failing) return;
           failing = true;

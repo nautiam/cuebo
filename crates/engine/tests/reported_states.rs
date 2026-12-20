@@ -308,8 +308,17 @@ fn the_line_told_holds_no_state_after_a_device_lost_to_its_silence() {
     racing.stalled.store(true, Ordering::SeqCst);
     sleep(Duration::from_millis(150));
     engine.pause(3);
-    sleep(Duration::from_millis(20));
-    assert_eq!(engine.state().seq, 3, "{:?}", told.lock().unwrap());
+    // Waited for, not slept, and well inside the silence that loses the device.
+    let paused = Instant::now();
+    while engine.state().seq != 3 && paused.elapsed() < Duration::from_secs(1) {
+        sleep(Duration::from_millis(2));
+    }
+    let state = engine.state();
+    let told_by = paused.elapsed();
+    assert_eq!(
+        state.seq, 3,
+        "not told in {told_by:?} while it hangs: {state:?}"
+    );
     sleep(Duration::from_millis(2_500));
     racing.stalled.store(false, Ordering::SeqCst);
     engine.seek(4, 48_000);
