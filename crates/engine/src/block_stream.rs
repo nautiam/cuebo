@@ -542,6 +542,7 @@ impl Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicUsize;
     use std::sync::Mutex;
     use std::time::Instant;
 
@@ -550,6 +551,8 @@ mod tests {
         frames: u64,
         open: AtomicBool,
         reads: Mutex<Vec<u64>>,
+        /// Reads that started while the source was closed.
+        blocked: AtomicUsize,
     }
 
     impl Counting {
@@ -558,6 +561,7 @@ mod tests {
                 frames,
                 open: AtomicBool::new(true),
                 reads: Mutex::default(),
+                blocked: AtomicUsize::new(0),
             })
         }
     }
@@ -568,6 +572,9 @@ mod tests {
         }
 
         fn read(&self, first: u64, out: &mut [f32], _: &mut Vec<u8>) -> io::Result<usize> {
+            if !self.open.load(Ordering::Acquire) {
+                self.blocked.fetch_add(1, Ordering::AcqRel);
+            }
             while !self.open.load(Ordering::Acquire) {
                 thread::sleep(Duration::from_millis(1));
             }
@@ -780,7 +787,9 @@ mod tests {
         // The loader takes the next read with the farthest block, 158, as the one to replace.
         source.open.store(false, Ordering::Release);
         stream.set_playhead(3_000);
-        thread::sleep(Duration::from_millis(20));
+        wait("a read under way", || {
+            source.blocked.load(Ordering::Acquire) > 0
+        });
         stream.pin(Some(15_750));
         source.open.store(true, Ordering::Release);
         wait("the new window and target", || {
@@ -801,7 +810,9 @@ mod tests {
         wait("the window", || stream.ready(0));
         source.open.store(false, Ordering::Release);
         stream.set_playhead(1_000);
-        thread::sleep(Duration::from_millis(20));
+        wait("a read under way", || {
+            source.blocked.load(Ordering::Acquire) > 0
+        });
         stream.pin(Some(0));
         thread::sleep(Duration::from_millis(20));
         assert!(!stream.holds(0));

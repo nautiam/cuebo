@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cuebo_engine::chase::{ChaseConfig, InputProblem, SampleKind, TimecodeSample, TimecodeSource};
 use cuebo_engine::outputs::{DeviceRef, Devices, Health, Opened, Renderer};
@@ -53,6 +53,8 @@ struct Fake {
     worst_late_ns: Arc<AtomicU64>,
     /// Stalls after the first block with any sound in it.
     stalls_once_heard: Arc<AtomicBool>,
+    /// Heard this much later than rendered, in ns, and told so, as Bluetooth is.
+    latency_ns: Arc<AtomicU64>,
 }
 
 /// Woken this late, the test's threads were starved along with the engine: a failure then is
@@ -164,6 +166,7 @@ impl Devices for Fake {
         let worst_late = self.worst_late_ns.clone();
         let like_a_device = self.like_a_device.load(Ordering::SeqCst);
         let stalls_once_heard = self.stalls_once_heard.clone();
+        let heard_after = self.latency_ns.load(Ordering::SeqCst);
         let thread = std::thread::spawn(move || {
             let began = Instant::now();
             let mut clock = 0u64;
@@ -179,6 +182,11 @@ impl Devices for Fake {
                         began.duration_since(epoch).as_nanos() as u64
                             + (clock + block) * 1_000_000_000 / u64::from(rate)
                             + latency
+                    } else if heard_after > 0 {
+                        beat.note_latency(heard_after, block as usize);
+                        began.duration_since(epoch).as_nanos() as u64
+                            + clock * 1_000_000_000 / u64::from(rate)
+                            + heard_after
                     } else {
                         began.duration_since(epoch).as_nanos() as u64
                             + clock * 1_000_000_000 / u64::from(rate)
@@ -1160,6 +1168,133 @@ fn a_slow_decode_at_another_rate_on_the_return(fake: &Arc<Fake>) {
     assert_eq!(*rates.lock().unwrap(), [RATE, 48_000, RATE]);
 }
 
+#[test]
+fn a_pause_on_the_run_on_stays_paused_when_the_music_loads_again() {
+    let rates = Arc::<Mutex<Vec<u32>>>::default();
+    let fast = loader_of(rates.clone(), 10);
+    let counted = rates.clone();
+    // The decode at the silent clock's rate comes in after the Pause.
+    let slow: Loader = Arc::new(
+        move |path: &Path, channels: &[u16], rate: u32, stop: &AtomicBool| {
+            if !counted.lock().unwrap().is_empty() {
+                sleep(Duration::from_millis(300));
+            }
+            fast(path, channels, rate, stop)
+        },
+    );
+    let fake = Arc::new(Fake::default());
+    let devices: Arc<dyn Devices> = fake.clone();
+    let engine = Engine::start_with_devices(slow, devices, StreamConfig::in_memory_only(), |_| {});
+    engine.set_device(None);
+    engine.load(1, Some(long_spec()));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    sleep(Duration::from_millis(300));
+    lose(&engine, &fake);
+    // Paused well past the loss, before the music at the new rate comes in.
+    sleep(Duration::from_millis(100));
+    engine.pause(3);
+    let paused = wait_for(&engine, |state| {
+        state.status == Status::Paused && state.seq == 3
+    });
+    assert_eq!(paused.status, Status::Paused, "{paused:?}");
+    let until = Instant::now() + Duration::from_secs(2);
+    while rates.lock().unwrap().len() < 2 && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+    assert_eq!(*rates.lock().unwrap(), [RATE, 48_000]);
+    sleep(Duration::from_millis(200));
+    let state = engine.state();
+    assert_eq!(
+        (state.status, state.seq, state.position_samples),
+        (Status::Paused, 3, paused.position_samples),
+        "{state:?}"
+    );
+}
+
+/// The app's Stop is a Pause then a Seek to 0: a Seek the core has not taken yet wins.
+#[test]
+fn a_stop_on_the_run_on_is_at_the_start_when_the_music_loads_again() {
+    let rates = Arc::<Mutex<Vec<u32>>>::default();
+    let fast = loader_of(rates.clone(), 10);
+    let counted = rates.clone();
+    let slow: Loader = Arc::new(
+        move |path: &Path, channels: &[u16], rate: u32, stop: &AtomicBool| {
+            if !counted.lock().unwrap().is_empty() {
+                sleep(Duration::from_millis(300));
+            }
+            fast(path, channels, rate, stop)
+        },
+    );
+    let (hold, held) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (holds, holding) = (hold.clone(), held.clone());
+    let fake = Arc::new(Fake::default());
+    let devices: Arc<dyn Devices> = fake.clone();
+    // Held at the Pause, the control thread takes the Seek in just before the music.
+    let engine = Engine::start_with_devices(
+        slow,
+        devices,
+        StreamConfig::in_memory_only(),
+        move |event| {
+            if let EngineEvent::Transport(state) = event {
+                if state.status == Status::Paused && holds.swap(false, Ordering::SeqCst) {
+                    holding.store(true, Ordering::SeqCst);
+                    sleep(Duration::from_millis(400));
+                }
+            }
+        },
+    );
+    engine.set_device(None);
+    engine.load(1, Some(long_spec()));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    sleep(Duration::from_millis(300));
+    lose(&engine, &fake);
+    sleep(Duration::from_millis(100));
+    hold.store(true, Ordering::SeqCst);
+    engine.pause(3);
+    let until = Instant::now() + Duration::from_secs(2);
+    while !held.load(Ordering::SeqCst) && Instant::now() < until {
+        sleep(Duration::from_millis(1));
+    }
+    assert!(held.load(Ordering::SeqCst), "never held at the Pause");
+    engine.seek(4, 0);
+    sleep(Duration::from_millis(700));
+    assert_eq!(*rates.lock().unwrap(), [RATE, 48_000]);
+    let state = engine.state();
+    assert_eq!(
+        (state.status, state.seq, state.position_samples),
+        (Status::Paused, 4, 0),
+        "{state:?}"
+    );
+}
+
+/// The Pause told of the track before stands for it alone: the one loaded in comes in stopped.
+#[test]
+fn a_track_loaded_while_paused_comes_in_stopped() {
+    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
+    let engine = playing_long(&fake, &rates);
+    engine.pause(3);
+    wait_for(&engine, |state| {
+        state.status == Status::Paused && state.seq == 3
+    });
+    // Its music decoded before the core takes its load in.
+    fake.stalled.store(true, Ordering::SeqCst);
+    engine.load(4, Some(long_spec_named("b")));
+    sleep(Duration::from_millis(100));
+    fake.stalled.store(false, Ordering::SeqCst);
+    sleep(Duration::from_millis(200));
+    let state = engine.state();
+    assert_eq!(
+        (state.track_id.as_deref(), state.status, state.seq),
+        (Some("b"), Status::Stopped, 4),
+        "{state:?}"
+    );
+}
+
 /// The playhead plays on and follows the clock for `long`, never standing 50 ms.
 fn plays_on_for(engine: &Engine, long: Duration) {
     let longest = plays_on_standing(engine, long);
@@ -1725,7 +1860,7 @@ fn a_device_lost_on_the_block_the_next_track_began_in_plays_it_on() {
     on_time(|fake| {
         // Not a whole number of blocks long, so "b" begins inside one, on the anchor of "a".
         let a = 96_100;
-        let run = lost_once_heard(fake, a, |name, media| {
+        let run = lost_once_heard(fake, a, Duration::ZERO, |name, media| {
             if name == "b.wav" {
                 media.left.fill(0.25);
             }
@@ -1736,10 +1871,222 @@ fn a_device_lost_on_the_block_the_next_track_began_in_plays_it_on() {
     });
 }
 
+fn b_sounds(name: &str, media: &mut Media) {
+    if name == "b.wav" {
+        media.left.fill(0.25);
+    }
+}
+
+/// "b" begins in the block the device was lost on; heard 200 ms after it renders, past the
+/// silent clock's lead, so what it rendered of "a" is not heard yet when the run on starts.
+fn lost_on_the_block_b_began_in_heard_late(fake: &Arc<Fake>, delay: Duration) {
+    fake.latency_ns.store(200_000_000, Ordering::SeqCst);
+    let a = 96_100;
+    let run = lost_once_heard(fake, a, delay, b_sounds);
+    assert_eq!(run.after.track_id.as_deref(), Some("b"), "{:?}", run.after);
+    let off = line_of_after(&run.after, a) - run.before;
+    assert!(off.abs() < 600.0, "{off:.0} samples off");
+}
+
+#[test]
+fn a_device_heard_late_lost_on_the_block_the_next_track_began_in_plays_it_on() {
+    on_time(|fake| lost_on_the_block_b_began_in_heard_late(fake, Duration::ZERO));
+}
+
+/// A guard only: the lead outlasts the latency, so it stays green with the #48a fix taken out.
+#[test]
+fn a_device_heard_late_behind_a_longer_delay_lost_on_the_block_b_began_in_plays_it_on() {
+    on_time(|fake| lost_on_the_block_b_began_in_heard_late(fake, Duration::from_millis(300)));
+}
+
+/// Paused while the run on waits for "b" to be heard: the run on is never sent.
+#[test]
+fn a_pause_while_a_run_on_waits_for_the_next_track_keeps_it_paused() {
+    on_time(|fake| {
+        fake.latency_ns.store(200_000_000, Ordering::SeqCst);
+        // At the silent clock's rate: no music loaded again after the pause.
+        fake.rate.store(48_000, Ordering::SeqCst);
+        let run = stalled_once_heard(fake, 96_100, Duration::ZERO, b_sounds, |engine, fake| {
+            lose(engine, fake);
+            engine.pause(3);
+            nap(Duration::from_millis(400));
+        });
+        assert_eq!(run.after.status, Status::Paused, "{:?}", run.after);
+        assert!(run.after.position_samples < 480, "ran on: {:?}", run.after);
+    });
+}
+
+/// Not back, and paused well past when the run on was due: the silent core ran "b" on from
+/// then, so it pauses where the line has got to, not at its start.
+#[test]
+fn a_pause_once_a_waited_run_on_is_due_stops_where_the_line_is() {
+    on_time(|fake| {
+        fake.latency_ns.store(200_000_000, Ordering::SeqCst);
+        // At the silent clock's rate: no music loaded again after the loss.
+        fake.rate.store(48_000, Ordering::SeqCst);
+        let (mut told, mut paused) = (None, None);
+        stalled_once_heard(fake, 96_100, Duration::ZERO, b_sounds, |engine, fake| {
+            lose(engine, fake);
+            // Past the wait, as long as it is again.
+            let past = wait_for_up_to(engine, Duration::from_secs(3), |state| {
+                state.track_id.as_deref() == Some("b") && state.position_samples >= 14_400
+            });
+            engine.pause(3);
+            paused = Some(wait_for_up_to(engine, Duration::from_secs(3), |state| {
+                state.status == Status::Paused
+            }));
+            told = Some(past);
+        });
+        let (told, paused) = (told.unwrap(), paused.unwrap());
+        assert_eq!(paused.status, Status::Paused, "{paused:?}");
+        let off = paused.position_samples - told.position_samples;
+        assert!(
+            (0..4_800).contains(&off),
+            "{off} samples from {told:?}: {paused:?}"
+        );
+    });
+}
+
+/// Played again while the run on waits for "b" to be heard: "b" still starts on the line.
+#[test]
+fn a_play_while_a_run_on_waits_for_the_next_track_keeps_it_on_the_line() {
+    on_time(|fake| {
+        fake.latency_ns.store(200_000_000, Ordering::SeqCst);
+        let a = 96_100;
+        let run = stalled_once_heard(fake, a, Duration::ZERO, b_sounds, |engine, fake| {
+            lose(engine, fake);
+            engine.play(3);
+            nap(Duration::from_millis(400));
+        });
+        assert_eq!(run.after.status, Status::Playing, "{:?}", run.after);
+        let off = line_of_after(&run.after, a) - run.before;
+        assert!(off.abs() < 600.0, "{off:.0} samples off");
+    });
+}
+
+/// Sought while the run on waits for "b" to be heard: it runs on from there at once.
+#[test]
+fn a_seek_while_a_run_on_waits_for_the_next_track_plays_on_from_there_at_once() {
+    on_time(|fake| {
+        fake.latency_ns.store(200_000_000, Ordering::SeqCst);
+        let to = 48_000;
+        let mut sought_ms = 0.0;
+        let run = stalled_once_heard(fake, 96_100, Duration::ZERO, b_sounds, |engine, fake| {
+            lose(engine, fake);
+            sought_ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs_f64()
+                * 1e3;
+            engine.seek(3, to);
+            nap(Duration::from_millis(400));
+        });
+        assert_eq!(run.after.track_id.as_deref(), Some("b"), "{:?}", run.after);
+        // First heard a silent clock's lead after it was sent.
+        let heard_ms = run.after.heard_at_unix_ms.expect("heard");
+        let due = to as f64 + 48.0 * (heard_ms - sought_ms - 55.0);
+        let off = run.after.position_samples as f64 - due;
+        assert!(off.abs() < 2_000.0, "{off:.0} samples off");
+    });
+}
+
+/// Opened again at once while the run on waits for "b" to be heard, heard `back_ns` after it
+/// renders: "b" runs on the device, once, on the line.
+fn back_while_a_run_on_waits(fake: &Arc<Fake>, back_ns: u64) {
+    fake.latency_ns.store(200_000_000, Ordering::SeqCst);
+    let a = 96_100;
+    let run = stalled_once_heard(fake, a, Duration::ZERO, b_sounds, |engine, fake| {
+        let health = fake.health.lock().unwrap().clone().unwrap();
+        fake.latency_ns.store(back_ns, Ordering::SeqCst);
+        health.invalidate("the sample rate changed".into());
+        nap(Duration::from_millis(20));
+        fake.stalls_once_heard.store(false, Ordering::SeqCst);
+        fake.stalled.store(false, Ordering::SeqCst);
+        nap(Duration::from_millis(600));
+        assert!(engine.status().device.is_some(), "not back");
+    });
+    assert_eq!(run.after.status, Status::Playing, "{:?}", run.after);
+    assert_eq!(run.after.track_id.as_deref(), Some("b"), "{:?}", run.after);
+    let off = line_of_after(&run.after, a) - run.before;
+    assert!(off.abs() < 600.0, "{off:.0} samples off");
+}
+
+#[test]
+fn a_device_back_while_a_run_on_waits_for_the_next_track_plays_it_on_once() {
+    on_time(|fake| back_while_a_run_on_waits(fake, 200_000_000));
+}
+
+/// Its lead is shorter than the wait: it waits on there.
+#[test]
+fn a_device_back_heard_sooner_while_a_run_on_waits_for_the_next_track_waits_there_too() {
+    on_time(|fake| back_while_a_run_on_waits(fake, 10_000_000));
+}
+
+/// Lost heard late on the block "b" began in, with "b" decoding again slowly at the silent
+/// clock's rate: its run on waits with no music for it yet, and still plays it on, on the line,
+/// in silence and once the device is back. A run on never sent does not show here: the state
+/// is told on the unheard line until a pause, which the test of a pause once it is due checks.
+#[test]
+fn a_device_heard_late_lost_as_b_began_with_b_slow_again_plays_it_on() {
+    on_time(|fake| {
+        fake.latency_ns.store(200_000_000, Ordering::SeqCst);
+        let a = 96_100;
+        let b_slow_in_silence = |name: &str, media: &mut Media| {
+            b_sounds(name, media);
+            if name == "b.wav" && media.sample_rate == 48_000 {
+                sleep(Duration::from_millis(250));
+            }
+        };
+        let mut silent = None;
+        let run = stalled_once_heard(
+            fake,
+            a,
+            Duration::ZERO,
+            b_slow_in_silence,
+            |engine, fake| {
+                let watching = AtomicBool::new(true);
+                let stopped = std::thread::scope(|scope| {
+                    let watch = scope.spawn(|| {
+                        let (mut stopped, until) = (false, Instant::now() + Duration::from_secs(5));
+                        while watching.load(Ordering::SeqCst) {
+                            if Instant::now() > until {
+                                eprintln!("watched past its time: {:?}", engine.state());
+                                break;
+                            }
+                            stopped |= engine.state().status == Status::Stopped;
+                            sleep(Duration::from_millis(1));
+                        }
+                        stopped
+                    });
+                    let stop = StopsWatching(&watching);
+                    lose(engine, fake);
+                    fake.stalls_once_heard.store(false, Ordering::SeqCst);
+                    fake.stalled.store(false, Ordering::SeqCst);
+                    // Past the run on's wait and the music of "b", short of the device coming back.
+                    nap(Duration::from_millis(290));
+                    silent = Some(engine.state());
+                    found_again(engine, fake);
+                    drop(stop);
+                    watch.join().unwrap()
+                });
+                assert!(!stopped, "told Stopped: {:?}", engine.state());
+            },
+        );
+        let silent = silent.unwrap();
+        assert_eq!(silent.status, Status::Playing, "{silent:?}");
+        let off = line_of_after(&silent, a) - run.before;
+        assert!(off.abs() < 600.0, "{off:.0} samples off in silence");
+        assert_eq!(run.after.status, Status::Playing, "{:?}", run.after);
+        assert_eq!(run.after.track_id.as_deref(), Some("b"), "{:?}", run.after);
+        let off = line_of_after(&run.after, a) - run.before;
+        assert!(off.abs() < 600.0, "{off:.0} samples off");
+    });
+}
+
 #[test]
 fn a_device_lost_once_the_end_is_heard_plays_the_next_track_on() {
     on_time(|fake| {
-        let run = lost_once_heard(fake, 96_000, |name, media| {
+        let run = lost_once_heard(fake, 96_000, Duration::ZERO, |name, media| {
             // A block short of the end of "a": the line runs past it before the device is lost.
             let rate = media.sample_rate as usize;
             if name == "a.wav" {
@@ -1758,7 +2105,24 @@ fn a_device_lost_once_the_end_is_heard_plays_the_next_track_on() {
 fn lost_once_heard(
     fake: &Arc<Fake>,
     a: i64,
+    delay: Duration,
     sound: impl Fn(&str, &mut Media) + Send + Sync + 'static,
+) -> Run {
+    stalled_once_heard(fake, a, delay, sound, |engine, fake| {
+        lose(engine, fake);
+        fake.stalls_once_heard.store(false, Ordering::SeqCst);
+        fake.stalled.store(false, Ordering::SeqCst);
+        found_again(engine, fake);
+    })
+}
+
+/// As `lost_once_heard`, with `then` in place of the loss.
+fn stalled_once_heard(
+    fake: &Arc<Fake>,
+    a: i64,
+    delay: Duration,
+    sound: impl Fn(&str, &mut Media) + Send + Sync + 'static,
+    then: impl FnOnce(&Engine, &Fake),
 ) -> Run {
     let silent = loader_of(Arc::default(), 3);
     let loader: Loader = Arc::new(
@@ -1776,6 +2140,12 @@ fn lost_once_heard(
         ..named("a")
     };
     engine.set_device(Some("fake"));
+    engine.set_output_delay(delay);
+    let until = Instant::now() + Duration::from_secs(2);
+    let ms = delay.as_millis() as u32;
+    while engine.status().output_delay_ms != ms && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
     engine.load(1, Some(a));
     engine.set_next(Some(named("b")), EndAction::PlayNext);
     fake.stalls_once_heard.store(true, Ordering::SeqCst);
@@ -1792,17 +2162,44 @@ fn lost_once_heard(
     let watching = AtomicBool::new(true);
     let most_in_a = std::thread::scope(|scope| {
         let watch = scope.spawn(|| most_told_in_a(&engine, &watching));
-        lose(&engine, fake);
-        fake.stalls_once_heard.store(false, Ordering::SeqCst);
-        fake.stalled.store(false, Ordering::SeqCst);
-        found_again(&engine, fake);
-        watching.store(false, Ordering::SeqCst);
+        let stop = StopsWatching(&watching);
+        then(&engine, fake);
+        drop(stop);
         watch.join().unwrap()
     });
     Run {
         before,
         after: engine.state(),
         most_in_a,
+    }
+}
+
+/// Ends a watch also when what it watches panics: the scope would wait on it for ever.
+struct StopsWatching<'a>(&'a AtomicBool);
+
+impl Drop for StopsWatching<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// The state once `done`, or as it is after `most`, said so.
+fn wait_for_up_to(
+    engine: &Engine,
+    most: Duration,
+    done: impl Fn(&TransportState) -> bool,
+) -> TransportState {
+    let until = Instant::now() + most;
+    loop {
+        let state = engine.state();
+        if done(&state) {
+            return state;
+        }
+        if Instant::now() > until {
+            eprintln!("waited {most:?} for nothing: {state:?}");
+            return state;
+        }
+        nap(Duration::from_millis(2));
     }
 }
 
