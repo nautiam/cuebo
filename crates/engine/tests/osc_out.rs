@@ -11,8 +11,9 @@ use std::time::{Duration, Instant};
 use cuebo_engine::outputs::{DeviceRef, Devices, Health, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
-    DeviceInfo, EndAction, Engine, Loader, Media, MediaError, MediaInfo, OpenDevice,
-    OscDestination, OscEvent, OscOutState, OscSink, Problem, Status, TrackSpec,
+    ArtnetConfig, ArtnetTarget, DeviceInfo, EndAction, Engine, Loader, Media, MediaError,
+    MediaInfo, MidiSink, MtcConfig, OpenDevice, OscDestination, OscEvent, OscOutState, OscSink,
+    PacketSink, Problem, Status, TrackSpec,
 };
 use timecode::FrameRate;
 
@@ -172,7 +173,15 @@ impl Probe {
 
 impl Show {
     fn new(offsets: &[i32], broken: Vec<u8>, muted: bool) -> Show {
-        let engine = Engine::start_with(silence(), |_| {});
+        Show::on(
+            Engine::start_with(silence(), |_| {}),
+            offsets,
+            broken,
+            muted,
+        )
+    }
+
+    fn on(engine: Engine, offsets: &[i32], broken: Vec<u8>, muted: bool) -> Show {
         let sent: Sent = Arc::default();
         let recorder = Recorder {
             sent: sent.clone(),
@@ -451,11 +460,264 @@ fn offsets_move_each_destination() {
 
 #[test]
 fn the_next_track_sends_from_its_first_sample() {
+    timed(|| next_track_from_its_first_sample(&mut Show::new(&[0], vec![], false)));
+}
+
+#[test]
+fn the_next_track_sends_from_its_first_sample_inside_a_buffer() {
+    // Timed by the anchor of the buffer after, mark 2 would go out as late as A ends short of it.
+    timed(|| next_track_on_big_buffers(BUFFER, 1_024));
+}
+
+#[test]
+fn a_cue_before_the_switch_goes_out_on_a_device_that_renders_far_ahead() {
+    // The switch to B is rendered some 340 ms before it is heard: before A's cue at 0.1 s (#69).
+    timed(|| next_track_on_big_buffers(BUFFER, 8_192));
+}
+
+fn next_track_on_big_buffers(frames: usize, ahead: u64) -> Vec<Timing> {
+    let (engine, starts) = on_big_buffers(frames, ahead);
+    let mut show = Show::on(engine, &[0], vec![], false);
+    let timing = next_track_from_its_first_sample(&mut show);
+    if !show.marks().contains(&1) {
+        return timing;
+    }
+    let switch = show.when(1).at + Duration::from_millis(200);
+    near_a_buffer_end(&starts, frames, switch).map_or(timing, |unseen| vec![unseen])
+}
+
+type Starts = Arc<Mutex<Vec<Instant>>>;
+
+/// When each buffer's first sample is heard.
+fn on_big_buffers(frames: usize, ahead: u64) -> (Engine, Starts) {
+    let starts = Starts::default();
+    let devices = BigBuffers {
+        frames,
+        ahead,
+        starts: starts.clone(),
+    };
+    let engine = Engine::start_with_devices(
+        silence(),
+        Arc::new(devices),
+        StreamConfig::in_memory_only(),
+        |_| {},
+    );
+    engine.set_device(Some("big"));
+    // Played before it opens, the track would move onto it mid-way: a clock change of its own.
+    let until = Instant::now() + WAIT;
+    while engine.status().device.is_none() {
+        assert!(Instant::now() < until, "big never opened");
+        sleep(Duration::from_millis(1));
+    }
+    (engine, starts)
+}
+
+/// A switch this near a buffer's end is anchored about as soon by the buffer after: such a run
+/// shows nothing of the switch's own anchor.
+fn near_a_buffer_end(starts: &Starts, frames: usize, switch: Instant) -> Option<Timing> {
+    let starts = starts.lock().unwrap();
+    let start = starts.iter().rev().find(|start| **start <= switch)?;
+    let buffer = Duration::from_nanos(frames as u64 * 1_000_000_000 / u64::from(SR));
+    let left = buffer.saturating_sub(switch.duration_since(*start));
+    (left < Duration::from_millis(4))
+        .then(|| Timing::Unseen(format!("A ended {left:?} before a buffer's end")))
+}
+
+type Frames = Arc<Mutex<Vec<(Instant, [u8; 4])>>>;
+
+struct ArtnetRecorder(Frames);
+
+impl PacketSink for ArtnetRecorder {
+    fn send(&mut self, packet: &[u8; 19]) -> Result<(), String> {
+        let timecode = [packet[14], packet[15], packet[16], packet[17]];
+        self.0.lock().unwrap().push((Instant::now(), timecode));
+        Ok(())
+    }
+}
+
+#[test]
+fn artnet_sends_the_next_track_from_its_first_sample_inside_a_buffer() {
+    timed(|| artnet_into_b(4_096, 1_024));
+}
+
+#[test]
+fn artnet_sends_all_of_a_before_the_switch_on_a_device_that_renders_far_ahead() {
+    timed(|| artnet_into_b(BUFFER, 8_192));
+}
+
+/// Art-Net and MTC run on the sender OSC does: however far ahead the switch is rendered, B's first
+/// frame comes a frame after A's last (#69).
+fn artnet_into_b(buffer: usize, ahead: u64) -> Vec<Timing> {
+    let (engine, starts) = on_big_buffers(buffer, ahead);
+    let mut show = Show::on(engine, &[0], vec![], false);
+    let frames: Frames = Arc::default();
+    show.engine.set_artnet_with(
+        ArtnetConfig {
+            enabled: true,
+            interface: None,
+            target: ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST),
+            offset_frames: 0,
+        },
+        Box::new(ArtnetRecorder(frames.clone())),
+    );
+    show.seq += 1;
+    show.engine
+        .load(show.seq, Some(track("a", "short.wav", 0.3)));
+    show.engine
+        .set_next(Some(track("b", "b.wav", 30.0)), EndAction::PlayNext);
+    show.wait(|state| state.track_id.as_deref() == Some("a"));
+    show.play();
+    show.wait(|state| state.track_id.as_deref() == Some("b") && state.position_samples > at(0.1));
+    if let Some(unseen) = overslept(&mut show, STALL) {
+        return vec![unseen];
+    }
+    let frames = frames.lock().unwrap().clone();
+    // A is 9 frames at 30 fps: 00:00:00:08 is its last, then B's 00:00:00:00.
+    let last = frames
+        .iter()
+        .position(|(_, timecode)| *timecode == [8, 0, 0, 0]);
+    let Some(last) = last else {
+        return vec![Timing::Off(format!("no last frame of A: {frames:?}"))];
+    };
+    let mut a: Vec<u8> = frames[..=last]
+        .iter()
+        .map(|(_, timecode)| timecode[0])
+        .collect();
+    a.dedup();
+    if a != [0, 1, 2, 3, 4, 5, 6, 7, 8] {
+        return vec![Timing::Off(format!("not all of A: {a:?}"))];
+    }
+    if let Some(unseen) = overslept(&mut show, Duration::from_millis(1)) {
+        return vec![unseen];
+    }
+    let switch = frames[last].0 + Duration::from_secs_f64(1.0 / 30.0);
+    if let Some(unseen) = near_a_buffer_end(&starts, buffer, switch) {
+        return vec![unseen];
+    }
+    if frames.get(last + 1).is_none_or(|frame| frame.1 != [0; 4]) {
+        return vec![Timing::Off(format!(
+            "no switch from A's last frame: {frames:?}"
+        ))];
+    }
+    let apart = frames[last + 1]
+        .0
+        .duration_since(frames[last].0)
+        .as_secs_f64()
+        * 1e3;
+    if (apart - 1e3 / 30.0).abs() > 2.0 {
+        return vec![Timing::Off(format!(
+            "{apart:.3} ms from A's last frame to B's first"
+        ))];
+    }
+    vec![Timing::Held]
+}
+
+fn next_track_from_its_first_sample(show: &mut Show) -> Vec<Timing> {
+    show.engine.set_osc_events("a", vec![cue(0.1, 0, 1)]);
+    show.engine
+        .set_osc_events("b", vec![cue(0.0, 0, 2), cue(0.2, 0, 3)]);
+    show.seq += 1;
+    show.engine
+        .load(show.seq, Some(track("a", "short.wav", 0.3)));
+    show.engine
+        .set_next(Some(track("b", "b.wav", 30.0)), EndAction::PlayNext);
+    show.wait(|state| state.track_id.as_deref() == Some("a"));
+    show.play();
+    // Mark 3 is due at 0.2 s of B. Waited for longer, the probe would see some stall anyway.
+    show.wait(|state| state.track_id.as_deref() == Some("b") && state.position_samples > at(0.25));
+    // A sender that did not run until past a cue rightly drops it.
+    if let Some(unseen) = overslept(show, STALL) {
+        return vec![unseen];
+    }
+    let marks = show.marks();
+    if marks != [1, 2, 3] {
+        return vec![Timing::Off(format!("sent {marks:?}"))];
+    }
+    // A ends at 0.3 s and B starts there.
+    vec![show.apart(2, 1, 200.0), show.apart(3, 2, 200.0)]
+}
+
+/// A with its cue, then B, on a device that renders the switch to B some 340 ms before it is
+/// heard: before A's cue at 0.1 s.
+fn far_ahead_into_b(sending: impl FnOnce(&Engine)) -> Show {
+    let mut show = Show::on(on_big_buffers(BUFFER, 8_192).0, &[0], vec![], false);
+    sending(&show.engine);
+    show.engine.set_osc_events("a", vec![cue(0.1, 0, 1)]);
+    show.seq += 1;
+    show.engine
+        .load(show.seq, Some(track("a", "short.wav", 0.3)));
+    show.engine
+        .set_next(Some(track("b", "b.wav", 30.0)), EndAction::PlayNext);
+    show.wait(|state| state.track_id.as_deref() == Some("a"));
+    show.play();
+    show.wait(|state| state.track_id.as_deref() == Some("b") && state.position_samples > at(0.25));
+    show
+}
+
+/// Under `STALL`, a stall never drops a cue: only timing checks need the 1 ms.
+const STALL: Duration = Duration::from_millis(50);
+
+fn overslept(show: &mut Show, most: Duration) -> Option<Timing> {
+    let worst = show.probe.worst();
+    (worst > most).then(|| Timing::Unseen(format!("this machine overslept 1 ms by {worst:?}")))
+}
+
+type Stamps = Arc<Mutex<Vec<Instant>>>;
+
+struct MtcRecorder(Stamps);
+
+impl MidiSink for MtcRecorder {
+    fn send(&mut self, _: &[u8]) -> Result<(), String> {
+        self.0.lock().unwrap().push(Instant::now());
+        Ok(())
+    }
+}
+
+#[test]
+fn mtc_runs_on_through_the_end_of_a_on_a_device_that_renders_far_ahead() {
     timed(|| {
-        let mut show = Show::new(&[0], vec![], false);
-        show.engine.set_osc_events("a", vec![cue(0.1, 0, 1)]);
+        let stamps: Stamps = Arc::default();
+        let sink = Box::new(MtcRecorder(stamps.clone()));
+        let mut show = far_ahead_into_b(|engine| {
+            engine.set_mtc_with(
+                MtcConfig {
+                    enabled: true,
+                    port: None,
+                    offset_frames: 0,
+                },
+                sink,
+            )
+        });
+        if let Some(unseen) = overslept(&mut show, STALL) {
+            return vec![unseen];
+        }
+        // The first is A's full frame, sent while it stands. Quarter frames go out every 8 ms.
+        let stamps = stamps.lock().unwrap()[1..].to_vec();
+        let until = stamps[0] + Duration::from_millis(400);
+        if stamps.last().is_none_or(|last| *last < until) {
+            return vec![Timing::Off("nothing sent into B".to_string())];
+        }
+        let gap = stamps
+            .windows(2)
+            .filter(|pair| pair[0] < until)
+            .map(|pair| pair[1] - pair[0])
+            .max()
+            .unwrap_or_default();
+        if gap >= Duration::from_millis(100) {
+            return vec![Timing::Off(format!("nothing sent for {gap:?}"))];
+        }
+        vec![Timing::Held]
+    });
+}
+
+#[test]
+fn a_new_load_before_the_switch_is_heard_drops_the_rest_of_a() {
+    timed(|| {
+        let mut show = Show::on(on_big_buffers(BUFFER, 8_192).0, &[0], vec![], false);
         show.engine
-            .set_osc_events("b", vec![cue(0.0, 0, 2), cue(0.2, 0, 3)]);
+            .set_osc_events("a", vec![cue(0.15, 0, 5), cue(0.27, 0, 1)]);
+        show.engine.set_osc_events("b", vec![cue(0.0, 0, 2)]);
+        show.engine.set_osc_events("c", vec![cue(0.0, 0, 4)]);
         show.seq += 1;
         show.engine
             .load(show.seq, Some(track("a", "short.wav", 0.3)));
@@ -463,10 +725,37 @@ fn the_next_track_sends_from_its_first_sample() {
             .set_next(Some(track("b", "b.wav", 30.0)), EndAction::PlayNext);
         show.wait(|state| state.track_id.as_deref() == Some("a"));
         show.play();
-        show.wait_sent(3);
-        assert_eq!(show.marks(), [1, 2, 3]);
-        // A ends at 0.3 s and B starts there.
-        vec![show.apart(2, 1, 200.0), show.apart(3, 2, 200.0)]
+        // Rendered at least 170 ms ahead, the switch to B is fed once 0.15 s of A is heard.
+        show.wait_sent(1);
+        show.seq += 1;
+        show.engine.load(show.seq, Some(track("c", "b.wav", 30.0)));
+        show.wait(|state| state.track_id.as_deref() == Some("c"));
+        let loaded = Instant::now();
+        show.play();
+        // C's first cue is heard only after two big buffers, some 340 ms after the load.
+        let until = Instant::now() + Duration::from_secs(2);
+        while show.marks().len() < 2 && Instant::now() < until {
+            sleep(Duration::from_millis(1));
+        }
+        // By then a mark too many would show.
+        sleep(Duration::from_millis(300));
+        if let Some(unseen) = overslept(&mut show, STALL) {
+            return vec![unseen];
+        }
+        let marks = show.marks();
+        // Loaded this long after 0.15 s of A, A's cue at 0.27 s is rightly heard.
+        let late = marks
+            .contains(&5)
+            .then(|| loaded.duration_since(show.when(5).at));
+        if let Some(late) = late.filter(|late| *late > Duration::from_millis(80)) {
+            return vec![Timing::Unseen(format!(
+                "C loaded {late:?} after A's 0.15 s"
+            ))];
+        }
+        if marks != [5, 4] {
+            return vec![Timing::Off(format!("sent {marks:?}"))];
+        }
+        vec![Timing::Held]
     });
 }
 
@@ -580,9 +869,13 @@ fn a_new_address_while_playing_sends_nothing_again() {
 
 const BUFFER: usize = 8_192;
 
-/// Renders each buffer only once its first sample is due, so the anchor heard is up to a buffer
-/// behind the playhead.
-struct BigBuffers;
+/// Renders buffers of `frames` once their first sample is due less `ahead` frames, so with no
+/// lead the anchor heard is up to a buffer behind the playhead.
+struct BigBuffers {
+    frames: usize,
+    ahead: u64,
+    starts: Starts,
+}
 
 struct Rendering {
     stop: Arc<AtomicBool>,
@@ -615,21 +908,26 @@ impl Devices for BigBuffers {
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
         let mut renderer = make(SR, 2);
+        let (buffer, ahead, starts) = (self.frames, self.ahead, self.starts.clone());
         let health = Arc::new(Health::default());
         let stop = Arc::new(AtomicBool::new(false));
         let (stopping, beat) = (stop.clone(), health.clone());
         let thread = std::thread::spawn(move || {
             let began = Instant::now();
             let mut clock = 0u64;
-            let mut out = vec![0.0; BUFFER * 2];
+            let mut out = vec![0.0; buffer * 2];
             while !stopping.load(Ordering::SeqCst) {
                 let due = began.elapsed().as_nanos() as u64 * u64::from(SR) / 1_000_000_000;
-                while clock <= due {
+                while clock <= due + ahead {
                     let at = began.duration_since(epoch).as_nanos() as u64
                         + clock * 1_000_000_000 / u64::from(SR);
                     renderer.render(&mut out, at);
+                    starts
+                        .lock()
+                        .unwrap()
+                        .push(epoch + Duration::from_nanos(at));
                     beat.callback();
-                    clock += BUFFER as u64;
+                    clock += buffer as u64;
                 }
                 sleep(Duration::from_millis(2));
             }
@@ -652,13 +950,7 @@ impl Devices for BigBuffers {
 
 #[test]
 fn a_new_address_sends_nothing_heard_since_the_anchor_in_effect() {
-    let engine = Engine::start_with_devices(
-        silence(),
-        Arc::new(BigBuffers),
-        StreamConfig::in_memory_only(),
-        |_| {},
-    );
-    engine.set_device(Some("big"));
+    let (engine, _) = on_big_buffers(BUFFER, 0);
     let before: Sent = Arc::default();
     let recorder = Recorder {
         sent: before.clone(),

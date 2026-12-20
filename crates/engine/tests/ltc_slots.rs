@@ -1122,57 +1122,63 @@ fn music_routed_past_the_devices_channels_adds_no_delay() {
 
 #[test]
 fn a_music_slot_with_no_ltc_route_and_no_ltc_gain_plays_its_music() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    let engine =
-        Engine::start_with_devices(ramp(), fake.clone(), StreamConfig::in_memory_only(), |_| {});
-    engine.set_device(Some("music"));
-    engine.set_routing(&[ChannelSource::Left, ChannelSource::Ltc]);
-    engine.set_levels(Levels {
-        volume_db: 0.0,
-        ltc_level_db: -12.0,
-        ltc_muted: true,
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        let engine = Engine::start_with_devices(
+            ramp(),
+            fake.clone(),
+            StreamConfig::in_memory_only(),
+            |_| {},
+        );
+        engine.set_device(Some("music"));
+        engine.set_routing(&[ChannelSource::Left, ChannelSource::Ltc]);
+        engine.set_levels(Levels {
+            volume_db: 0.0,
+            ltc_level_db: -12.0,
+            ltc_muted: true,
+        });
+        let only_music = LtcSlot {
+            routes: vec![ChannelSource::Left, ChannelSource::Mute],
+            ..music_slot("ltc a")
+        };
+        engine.set_ltc_slots(vec![Some(only_music)]);
+        sleep(Duration::from_millis(1500));
+        engine.load(1, Some(spec()));
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        play_and_record(&engine, fake, 2, &["music", "ltc a"]);
+        sleep(Duration::from_secs(2));
+        assert_in_at_once(fake, "music", "ltc a");
+        let worst = worst_offset(fake, "music", "ltc a");
+        assert!(
+            worst < 3.0,
+            "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
+            late_at_worst(fake)
+        );
     });
-    let only_music = LtcSlot {
-        routes: vec![ChannelSource::Left, ChannelSource::Mute],
-        ..music_slot("ltc a")
-    };
-    engine.set_ltc_slots(vec![Some(only_music)]);
-    sleep(Duration::from_millis(1500));
-    engine.load(1, Some(spec()));
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    play_and_record(&engine, &fake, 2, &["music", "ltc a"]);
-    sleep(Duration::from_secs(2));
-    assert_in_at_once(&fake, "music", "ltc a");
-    let worst = worst_offset(&fake, "music", "ltc a");
-    assert!(
-        worst < 3.0,
-        "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
-        late_at_worst(&fake)
-    );
 }
 
 #[test]
 fn the_first_delay_comes_from_the_reported_latencies() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 40);
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    // 40 ms + its 10 ms callback - 10 ms, and the margin: 20 ms and slot 1's 10 ms callback.
-    let delay = output_delay_ms(&engine);
-    assert!((65..=80).contains(&delay), "{delay} ms");
-    play_and_record(&engine, &fake, 2, &["music", "ltc a"]);
-    sleep(Duration::from_secs(2));
-    assert!(!behind(&engine, 0));
-    assert_in_at_once(&fake, "music", "ltc a");
-    let worst = worst_offset(&fake, "music", "ltc a");
-    assert!(
-        worst < 3.0,
-        "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
-        late_at_worst(&fake)
-    );
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 40);
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        // 40 ms + its 10 ms callback - 10 ms, and the margin: 20 ms and slot 1's 10 ms callback.
+        let delay = output_delay_ms(&engine);
+        assert!((65..=80).contains(&delay), "{delay} ms");
+        play_and_record(&engine, fake, 2, &["music", "ltc a"]);
+        sleep(Duration::from_secs(2));
+        assert!(!behind(&engine, 0));
+        assert_in_at_once(fake, "music", "ltc a");
+        let worst = worst_offset(fake, "music", "ltc a");
+        assert!(
+            worst < 3.0,
+            "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
+            late_at_worst(fake)
+        );
+    });
 }
 
 #[test]
@@ -1509,33 +1515,34 @@ fn a_slot_waiting_to_join_says_so_until_it_is_in_or_behind() {
 
 #[test]
 fn a_reinstall_keeps_the_measured_delay() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    // As Bluetooth does: it says 10 ms and is heard 60 ms after its callback.
-    set_latency(&fake, "ltc a", 10);
-    fake.plugs["ltc a"]
-        .true_latency_ns
-        .store(60_000_000, Ordering::SeqCst);
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
-    // What it reports asks for about 41 ms.
-    wait_until("the delay measured", || output_delay_ms(&engine) >= 80);
-    engine.set_device(Some("music"));
-    // Measured again on the new line, it may move by a callback; not back to what was reported.
-    let until = Instant::now() + Duration::from_millis(1500);
-    while Instant::now() < until {
-        let delay = output_delay_ms(&engine);
-        assert!(delay >= 65, "back to {delay} ms");
-        sleep(Duration::from_millis(5));
-    }
-    play_and_record(&engine, &fake, 2, &["music", "ltc a"]);
-    sleep(Duration::from_secs(2));
-    assert!(!behind(&engine, 0));
-    let worst = worst_offset(&fake, "music", "ltc a");
-    assert!(
-        worst < 3.0,
-        "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
-        late_at_worst(&fake)
-    );
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        // As Bluetooth does: it says 10 ms and is heard 60 ms after its callback.
+        set_latency(fake, "ltc a", 10);
+        fake.plugs["ltc a"]
+            .true_latency_ns
+            .store(60_000_000, Ordering::SeqCst);
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
+        // What it reports asks for about 41 ms.
+        wait_until("the delay measured", || output_delay_ms(&engine) >= 80);
+        engine.set_device(Some("music"));
+        // Measured again on the new line, it may move by a callback; not back to what was reported.
+        let until = Instant::now() + Duration::from_millis(1500);
+        while Instant::now() < until {
+            let delay = output_delay_ms(&engine);
+            assert!(delay >= 65, "back to {delay} ms");
+            sleep(Duration::from_millis(5));
+        }
+        play_and_record(&engine, fake, 2, &["music", "ltc a"]);
+        sleep(Duration::from_secs(2));
+        assert!(!behind(&engine, 0));
+        let worst = worst_offset(fake, "music", "ltc a");
+        assert!(
+            worst < 3.0,
+            "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
+            late_at_worst(fake)
+        );
+    });
 }
 
 #[test]
@@ -1576,35 +1583,36 @@ fn a_faster_slot_1_device_raises_the_kept_need() {
 
 #[test]
 fn a_slot_opened_while_paused_has_room_at_play() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    let engine = engine_with(&fake, vec![]);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    sleep(Duration::from_millis(500));
-    pause_quietly(&engine, 3);
-    assert_eq!(output_delay_ms(&engine), 0);
-    engine.set_ltc_slots(vec![Some(music_slot("ltc a"))]);
-    wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
-    play_and_record(&engine, &fake, 4, &["music", "ltc a"]);
-    sleep(Duration::from_secs(2));
-    assert!(!behind(&engine, 0));
-    assert_in_at_once(&fake, "music", "ltc a");
-    // On mac its start comes in up to 3 samples off (62 µs), then settles: held looser there.
-    let settled = first_music(&fake, "ltc a").unwrap() + 500e6;
-    let start = worst_offset_in(&fake, "music", "ltc a", 0.0, ..settled);
-    assert!(
-        start < 10.0,
-        "slot 2 starts {start} samples off slot 1, the fake {:?} late at worst",
-        late_at_worst(&fake)
-    );
-    let worst = worst_offset_in(&fake, "music", "ltc a", 0.0, settled..);
-    assert!(
-        worst < 3.0,
-        "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
-        late_at_worst(&fake)
-    );
+    on_time(|fake| {
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 25);
+        let engine = engine_with(fake, vec![]);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        sleep(Duration::from_millis(500));
+        pause_quietly(&engine, 3);
+        assert_eq!(output_delay_ms(&engine), 0);
+        engine.set_ltc_slots(vec![Some(music_slot("ltc a"))]);
+        wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        play_and_record(&engine, fake, 4, &["music", "ltc a"]);
+        sleep(Duration::from_secs(2));
+        assert!(!behind(&engine, 0));
+        assert_in_at_once(fake, "music", "ltc a");
+        // On mac its start comes in up to 3 samples off (62 µs), then settles: held looser there.
+        let settled = first_music(fake, "ltc a").unwrap() + 500e6;
+        let start = worst_offset_in(fake, "music", "ltc a", 0.0, ..settled);
+        assert!(
+            start < 10.0,
+            "slot 2 starts {start} samples off slot 1, the fake {:?} late at worst",
+            late_at_worst(fake)
+        );
+        let worst = worst_offset_in(fake, "music", "ltc a", 0.0, settled..);
+        assert!(
+            worst < 3.0,
+            "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
+            late_at_worst(fake)
+        );
+    });
 }
 
 #[test]

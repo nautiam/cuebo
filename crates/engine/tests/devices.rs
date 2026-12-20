@@ -547,8 +547,12 @@ fn a_load_with_its_next_during_a_stall_is_not_run_on_and_keeps_the_next() {
 /// A cue loaded and played while the sound was dead runs from its start once the loss is known.
 #[test]
 fn a_go_during_a_stall_runs_the_new_cue_from_its_start() {
-    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
-    let engine = playing_long(&fake, &rates);
+    on_time(a_go_during_a_stall);
+}
+
+fn a_go_during_a_stall(fake: &Arc<Fake>) {
+    let engine = playing_long(fake, &Arc::default());
+    let _silent_late = SilentLate(&engine);
     sleep(Duration::from_millis(1_000));
     fake.stalled.store(true, Ordering::SeqCst);
     sleep(Duration::from_millis(500));
@@ -556,11 +560,11 @@ fn a_go_during_a_stall_runs_the_new_cue_from_its_start() {
     engine.play(4);
     let until = Instant::now() + Duration::from_secs(4);
     while engine.status().device.is_some() && Instant::now() < until {
-        sleep(Duration::from_millis(10));
+        nap(Duration::from_millis(10));
     }
     let lost = Instant::now();
     assert!(engine.status().device.is_none(), "not lost");
-    sleep(Duration::from_millis(300));
+    nap(Duration::from_millis(300));
     let state = engine.state();
     assert_eq!(state.track_id.as_deref(), Some("b"));
     assert_eq!(state.status, Status::Playing);
@@ -596,6 +600,7 @@ fn a_go_waiting_for_its_music_during_a_stall(fake: &Arc<Fake>) {
     );
     let engine =
         Engine::start_with_devices(loader, devices, StreamConfig::in_memory_only(), |_| {});
+    let _silent_late = SilentLate(&engine);
     engine.set_device(None);
     engine.load(1, Some(long_spec()));
     engine.play(2);
@@ -611,11 +616,11 @@ fn a_go_waiting_for_its_music_during_a_stall(fake: &Arc<Fake>) {
     engine.play(4);
     let until = Instant::now() + Duration::from_secs(4);
     while engine.status().device.is_some() && Instant::now() < until {
-        sleep(Duration::from_millis(10));
+        nap(Duration::from_millis(10));
     }
     let lost = Instant::now();
     assert!(engine.status().device.is_none(), "not lost");
-    sleep(Duration::from_millis(300));
+    nap(Duration::from_millis(300));
     let state = engine.state();
     assert_eq!(state.track_id.as_deref(), Some("b"));
     assert_eq!(state.status, Status::Playing);
@@ -632,8 +637,12 @@ fn a_go_waiting_for_its_music_during_a_stall(fake: &Arc<Fake>) {
 /// once its music decoded and was loaded again.
 #[test]
 fn a_seek_in_a_cue_loaded_during_a_stall_is_where_it_runs_on() {
-    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
-    let engine = playing_long(&fake, &rates);
+    on_time(a_seek_in_a_cue_loaded_during_a_stall);
+}
+
+fn a_seek_in_a_cue_loaded_during_a_stall(fake: &Arc<Fake>) {
+    let engine = playing_long(fake, &Arc::default());
+    let _silent_late = SilentLate(&engine);
     sleep(Duration::from_millis(500));
     fake.stalled.store(true, Ordering::SeqCst);
     sleep(Duration::from_millis(500));
@@ -642,11 +651,11 @@ fn a_seek_in_a_cue_loaded_during_a_stall_is_where_it_runs_on() {
     engine.play(5);
     let until = Instant::now() + Duration::from_secs(4);
     while engine.status().device.is_some() && Instant::now() < until {
-        sleep(Duration::from_millis(10));
+        nap(Duration::from_millis(10));
     }
     let lost = Instant::now();
     assert!(engine.status().device.is_none(), "not lost");
-    sleep(Duration::from_millis(300));
+    nap(Duration::from_millis(300));
     let state = engine.state();
     assert_eq!(state.track_id.as_deref(), Some("b"));
     assert_eq!(state.status, Status::Playing);
@@ -673,17 +682,18 @@ fn a_seek_during_a_stall_is_where_it_runs_on() {
 
 fn a_seek_during_a_stall(fake: &Arc<Fake>) {
     let engine = playing_long(fake, &Arc::default());
+    let _silent_late = SilentLate(&engine);
     sleep(Duration::from_millis(500));
     fake.stalled.store(true, Ordering::SeqCst);
     sleep(Duration::from_millis(500));
     engine.seek(3, 300_000);
     let until = Instant::now() + Duration::from_secs(4);
     while engine.status().device.is_some() && Instant::now() < until {
-        sleep(Duration::from_millis(10));
+        nap(Duration::from_millis(10));
     }
     let lost = Instant::now();
     assert!(engine.status().device.is_none(), "not lost");
-    sleep(Duration::from_millis(300));
+    nap(Duration::from_millis(300));
     let state = engine.state();
     assert_eq!(state.status, Status::Playing);
     assert_eq!(state.seq, 3);

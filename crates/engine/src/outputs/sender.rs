@@ -182,15 +182,17 @@ struct SwitchWatch {
 }
 
 impl SwitchWatch {
-    /// A new feed on the same clock replaces `old`.
-    fn feed_changed<T: PartialEq>(&mut self, old: &Feed<T>, new: &Feed<T>) {
+    /// A new feed on the same clock replaces `old`; true when it is the switch `old` promised.
+    fn feed_changed<T: PartialEq>(&mut self, old: &Feed<T>, new: &Feed<T>) -> bool {
         let Some((track, from, first)) = &old.next else {
-            return;
+            return false;
         };
         let unseen = self.last.is_none_or(|last| last.loads < *from);
-        if unseen && new.loads >= *from && new.track.as_ref() == Some(track) {
+        let carried = unseen && new.loads >= *from && new.track.as_ref() == Some(track);
+        if carried {
             self.carried = Some((*from, *first));
         }
+        carried
     }
 
     /// The first sample of the next track and when the last anchor before it was heard, once
@@ -273,6 +275,7 @@ impl<S: Schedule> Run<S> {
         let mut incoming: Option<Feed<S::Track>> = None;
         // The line before a clock run on into, until that clock's first anchor shows it goes on.
         let mut line_before: Option<Smoother> = None;
+        let mut before_switch: Option<(Option<S::Track>, u64, u64)> = None;
         while !self.stop.load(Ordering::Acquire) {
             let soon = self.epoch.elapsed() + LOOK;
             let heard = incoming.take_if(|waiting| heard_by(waiting, soon));
@@ -312,6 +315,7 @@ impl<S: Schedule> Run<S> {
                     if let Some(old) = &feed {
                         watch.feed_changed(old, &next);
                     }
+                    before_switch = None;
                 } else if !same_clock {
                     line_before = None;
                     smoother = Smoother::new(next.engine_rate);
@@ -324,8 +328,17 @@ impl<S: Schedule> Run<S> {
                     rendered = u64::MAX;
                     leads = Leads::default();
                     upcoming = None;
+                    before_switch = None;
                 } else if let Some(old) = &feed {
-                    watch.feed_changed(old, &next);
+                    if watch.feed_changed(old, &next) {
+                        let from = old.next.as_ref().map_or(next.loads, |(_, from, _)| *from);
+                        before_switch = Some((old.track.clone(), old.loads, from));
+                    } else if before_switch
+                        .as_ref()
+                        .is_some_and(|(_, _, from)| next.loads > *from)
+                    {
+                        before_switch = None;
+                    }
                 }
                 feed = Some(next);
                 fresh = true;
@@ -355,8 +368,20 @@ impl<S: Schedule> Run<S> {
             } = feed.map.in_effect(ahead.as_nanos() as u64);
             // When the break the line in effect before this read ends at is heard.
             let break_at = std::mem::replace(&mut upcoming, next_break);
+            if before_switch
+                .as_ref()
+                .is_some_and(|(_, _, from)| anchor.loads >= *from)
+            {
+                before_switch = None;
+            }
+            // Rendered ahead, the switch is fed before it is heard: until then the track before
+            // goes on, or what it still had due is lost.
+            let going_on = before_switch
+                .as_ref()
+                .filter(|(_, loads, _)| anchor.loads >= *loads)
+                .map(|(track, _, _)| track.as_ref());
             // Nothing rendered yet, or still the track before this feed's.
-            if anchor.at_nanos == 0 || anchor.loads < feed.loads {
+            if anchor.at_nanos == 0 || (anchor.loads < feed.loads && going_on.is_none()) {
                 thread::sleep(IDLE);
                 continue;
             }
@@ -372,8 +397,9 @@ impl<S: Schedule> Run<S> {
             if let Some(seen) = watch.see(feed, anchor) {
                 switched = Some(seen);
             }
-            let wanted = match &feed.next {
-                Some((track, from, _)) if anchor.loads >= *from => Some(track),
+            let wanted = match (&feed.next, going_on) {
+                (_, Some(track)) => track,
+                (Some((track, from, _)), None) if anchor.loads >= *from => Some(track),
                 _ => feed.track.as_ref(),
             };
             if following.as_ref().map(Option::as_ref) != Some(wanted) {
