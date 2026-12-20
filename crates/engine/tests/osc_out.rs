@@ -655,7 +655,8 @@ fn far_ahead_into_b(sending: impl FnOnce(&Engine)) -> Show {
     show
 }
 
-/// Under `STALL`, a stall never drops a cue: only timing checks need the 1 ms.
+/// A stall under `STALL` drops no cue far from a switch, but may drop one near it: A's last
+/// Art-Net frame, 33 ms before, or C's cue at 0.0. Timing checks need the 1 ms.
 const STALL: Duration = Duration::from_millis(50);
 
 fn overslept(show: &mut Show, most: Duration) -> Option<Timing> {
