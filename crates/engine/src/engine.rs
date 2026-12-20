@@ -788,18 +788,18 @@ impl Renderer {
             self.loads = self.pending.take().unwrap_or(self.loads);
         }
         // Each jump inside the buffer has its anchor, read by its time (`TimeMap::read_at`); a
-        // switch's is published as the next buffer's would be, only at its own frame.
+        // switch's or a stop's is published as the next buffer's would be, only at its own frame.
         // One end and one `loads` for all: a buffer has loop jumps or a switch, never both.
         let loop_end = after.loop_span.map(|(_, b)| b);
         for wrap in self.core.wraps() {
             let anchor = Anchor {
                 position: wrap.position,
                 at_nanos: heard_at + wrap.frames as u64 * 1_000_000_000 / rate,
-                playing: true,
+                playing: wrap.playing,
                 generation: wrap.generation,
                 loads: self.loads,
             };
-            if wrap.next_track {
+            if wrap.next_track || !wrap.playing {
                 self.shared.map.publish_in_loop(anchor, loop_end);
             } else {
                 self.shared.map.publish_wrap(anchor, loop_end);

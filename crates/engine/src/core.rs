@@ -327,14 +327,15 @@ pub struct Snapshot {
 /// The jumps one `render` remembers; the time map keeps one more anchor, the callback's own.
 pub const MAX_WRAPS: usize = 15;
 
-/// A jump from B to A, or into the next track: how many frames into the out of `render`, and
-/// the transport after it.
+/// A jump from B to A, into the next track, or a stop at the end: how many frames into the out
+/// of `render`, and the transport after it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wrap {
     pub frames: usize,
     pub position: i64,
     pub generation: u64,
     pub next_track: bool,
+    pub playing: bool,
 }
 
 /// The music still sounding after a pause, read on from where it stopped.
@@ -936,13 +937,16 @@ impl Core {
                 while done < n && self.status == Status::Playing {
                     let advances = self.advances;
                     done += self.render_playing(done, n - done);
-                    let next_track = self.advances != advances && self.status == Status::Playing;
-                    if std::mem::take(&mut self.wrapped) || next_track {
+                    let playing = self.status == Status::Playing;
+                    let next_track = self.advances != advances && playing;
+                    // Stopped inside the buffer, by the next track too: the senders must not run on.
+                    if std::mem::take(&mut self.wrapped) || next_track || !playing {
                         self.wraps[self.wrap_count % MAX_WRAPS] = Wrap {
                             frames: base + done,
                             position: self.position,
                             generation: self.generation,
                             next_track,
+                            playing,
                         };
                         self.wrap_count += 1;
                     }
@@ -1412,7 +1416,7 @@ mod tests {
     }
 
     #[test]
-    fn a_switch_inside_a_buffer_is_its_last_jump_even_into_a_track_shorter_than_it() {
+    fn a_switch_inside_a_buffer_into_a_track_shorter_than_it_is_followed_by_its_stop() {
         let mut core = core();
         load(&mut core, &played(Kind::Memory, "a", 1.0, 1000, 0));
         let b = played(Kind::Memory, "b", 2001.0, 100, 0);
@@ -1426,8 +1430,16 @@ mod tests {
             position: 0,
             generation: generation + 1,
             next_track: true,
+            playing: true,
         };
-        assert_eq!(wraps, [switch]);
+        let stop = Wrap {
+            frames: 1100,
+            position: core.snapshot().position,
+            generation: generation + 2,
+            next_track: false,
+            playing: false,
+        };
+        assert_eq!(wraps, [switch, stop]);
         assert_eq!(core.snapshot().status, Status::Stopped);
     }
 
