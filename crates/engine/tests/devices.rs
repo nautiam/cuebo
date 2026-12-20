@@ -1920,9 +1920,14 @@ fn a_pause_once_a_waited_run_on_is_due_stops_where_the_line_is() {
         stalled_once_heard(fake, 96_100, Duration::ZERO, b_sounds, |engine, fake| {
             lose(engine, fake);
             // Past the wait, as long as it is again.
+            let read = Cell::new(Instant::now());
             let past = wait_for_up_to(engine, Duration::from_secs(3), |state| {
+                read.set(Instant::now());
                 state.track_id.as_deref() == Some("b") && state.position_samples >= 14_400
             });
+            // Late from the read to the pause, it pauses that much further on: late as a nap is.
+            let late = read.get().elapsed().as_nanos() as u64;
+            LOOKED_LATE.with(|worst| worst.set(worst.get().max(late)));
             engine.pause(3);
             paused = Some(wait_for_up_to(engine, Duration::from_secs(3), |state| {
                 state.status == Status::Paused
