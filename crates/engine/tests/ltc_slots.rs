@@ -10,17 +10,17 @@ use std::ops::RangeBounds;
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
 use cuebo_engine::outputs::{DeviceRef, Devices, Health, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
-    ArtnetConfig, ArtnetTarget, ChannelSource, DeviceInfo, EndAction, Engine, EngineStatus, Levels,
-    Loader, LtcRenderer, LtcSlot, LtcSlotState, LtcSlotStatus, Media, MediaInfo, MidiSink,
-    MtcConfig, MusicSlotState, OpenDevice, OscDestination, OscEvent, OscSink, PacketSink, Problem,
-    Status, TrackSpec, TransportState, MAX_LTC_SLOTS,
+    ArtnetConfig, ArtnetTarget, ChannelSource, DeviceInfo, EndAction, Engine, EngineEvent,
+    EngineStatus, Levels, Loader, LtcRenderer, LtcSlot, LtcSlotState, LtcSlotStatus, Media,
+    MediaInfo, MidiSink, MtcConfig, MusicSlotState, OpenDevice, OscDestination, OscEvent, OscSink,
+    PacketSink, Problem, Status, TrackSpec, TransportState, MAX_LTC_SLOTS,
 };
 use timecode::ltc::LtcDecoder;
 use timecode::{FrameRate, Timecode};
@@ -91,6 +91,8 @@ struct Plug {
     /// The first channel, by when each sample is heard, while `recording`.
     music: Arc<Mutex<Vec<(f64, f32)>>>,
     recording: Arc<AtomicBool>,
+    /// When each block was rendered, and when its first sample is heard.
+    renders: Arc<Mutex<Vec<(Instant, f64)>>>,
 }
 
 struct Fake {
@@ -132,6 +134,7 @@ impl Fake {
                     told_at_open: AtomicBool::new(false),
                     music: Arc::default(),
                     recording: Arc::default(),
+                    renders: Arc::default(),
                 };
                 (name.to_string(), plug)
             })
@@ -220,6 +223,7 @@ impl Fake {
             health.note_latency(latency.load(Ordering::SeqCst).max(1), block);
         }
         let (music, recording) = (plug.music.clone(), plug.recording.clone());
+        let renders = plug.renders.clone();
         let thread = std::thread::spawn(move || {
             let began = Instant::now();
             let base = began.duration_since(epoch).as_nanos() as f64;
@@ -240,6 +244,10 @@ impl Fake {
                 while clock + block as u64 <= due && !quiet.load(Ordering::SeqCst) {
                     beat.note_latency(late().0.max(1), block);
                     render(&mut out, heard_ns(clock) as u64);
+                    renders
+                        .lock()
+                        .unwrap()
+                        .push((Instant::now(), heard_ns(clock)));
                     beat.callback();
                     if recording.load(Ordering::SeqCst) {
                         let mut music = music.lock().unwrap();
@@ -3709,5 +3717,194 @@ fn a_slot_on_the_old_default_device_takes_it_once_slot_1_follows_the_default_awa
         let slot = &engine.status().ltc_slots[0];
         slot.state == LtcSlotState::Running
             && slot.device.as_ref().map(|open| open.name.as_str()) == Some("music")
+    });
+}
+
+/// Holds the engine's control thread at its first report playing past 0.5 s, or on B, as a
+/// loaded machine can, until let go.
+#[derive(Default)]
+struct Gate {
+    held: Mutex<Held>,
+    turned: Condvar,
+}
+
+#[derive(Default)]
+struct Held {
+    armed: bool,
+    at: Option<(Instant, TransportState)>,
+    released: bool,
+}
+
+impl Gate {
+    fn hold(&self, event: EngineEvent) {
+        let EngineEvent::Transport(state) = event else {
+            return;
+        };
+        let mut held = self.held.lock().unwrap();
+        let on_a = state.track_id.as_deref() == Some("a");
+        let early = state.position_samples < i64::from(MUSIC_RATE / 2);
+        if !held.armed || held.at.is_some() || (on_a && early) {
+            return;
+        }
+        held.at = Some((Instant::now(), state));
+        self.turned.notify_all();
+        while !held.released {
+            held = self.turned.wait(held).unwrap();
+        }
+    }
+
+    fn arm(&self) {
+        self.held.lock().unwrap().armed = true;
+    }
+
+    fn held(&self) -> (Instant, TransportState) {
+        let held = self.held.lock().unwrap();
+        let (held, _) = self
+            .turned
+            .wait_timeout_while(held, Duration::from_secs(8), |held| held.at.is_none())
+            .unwrap();
+        held.at.clone().expect("the control thread never held")
+    }
+
+    fn release(&self) {
+        self.held.lock().unwrap().released = true;
+        self.turned.notify_all();
+    }
+}
+
+/// "one.wav" is a second long.
+fn one_second_a() -> Loader {
+    Arc::new(move |path: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
+        let seconds = if path.ends_with("one.wav") {
+            1
+        } else {
+            SECONDS
+        };
+        let len = (rate * seconds) as usize;
+        let media = Media {
+            sample_rate: rate,
+            left: vec![0.0; len].into_boxed_slice(),
+            right: vec![0.0; len].into_boxed_slice(),
+        };
+        let info = MediaInfo {
+            sample_rate: MUSIC_RATE,
+            channels: 2,
+            frames: u64::from(MUSIC_RATE * seconds),
+        };
+        Ok((media, info))
+    })
+}
+
+fn track(id: &str, media: &str, seconds: u32, hours: u32) -> TrackSpec {
+    TrackSpec {
+        id: id.into(),
+        media: Some(media.into()),
+        frames: u64::from(MUSIC_RATE * seconds),
+        offset_frames: u64::from(25 * 3600 * hours),
+        ..spec()
+    }
+}
+
+fn not_checked(why: &str) {
+    let test = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = writeln!(std::io::stderr(), "{test} not checked: {why}");
+}
+
+#[test]
+fn clearing_the_next_track_as_the_switch_is_rendered_keeps_slot_2_on_the_music() {
+    ltc_as_the_switch_is_rendered(|engine| engine.set_next(None, EndAction::Stop));
+}
+
+#[test]
+fn replacing_the_next_track_as_the_switch_is_rendered_keeps_slot_2_on_the_music() {
+    ltc_as_the_switch_is_rendered(|engine| {
+        engine.set_next(Some(track("c", "c.wav", SECONDS, 3)), EndAction::PlayNext)
+    });
+}
+
+/// `change` to the next track B is taken before the switch to B is followed, in the same tick
+/// of the control thread (#70): slot 2 still plays A's frames to its end, then B's.
+fn ltc_as_the_switch_is_rendered(change: impl Fn(&Engine)) {
+    on_time(|fake| {
+        let music = &fake.plugs["music"];
+        // Rendered at least 230 ms before it is heard, in blocks of 170 ms.
+        music.block.store(8_192, Ordering::SeqCst);
+        music.latency_ns.store(400_000_000, Ordering::SeqCst);
+        let gate = Arc::new(Gate::default());
+        let events = gate.clone();
+        let engine = Engine::start_with_devices(
+            one_second_a(),
+            fake.clone(),
+            StreamConfig::in_memory_only(),
+            move |event| events.hold(event),
+        );
+        engine.set_device(Some("music"));
+        engine.set_routing(&[ChannelSource::Mute, ChannelSource::Ltc]);
+        engine.set_ltc_slots(vec![slot("ltc a"), None]);
+        wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
+        engine.load(1, Some(track("a", "one.wav", 1, 1)));
+        engine.set_next(Some(track("b", "b.wav", SECONDS, 2)), EndAction::PlayNext);
+        wait_until("a", || engine.state().track_id.as_deref() == Some("a"));
+        gate.arm();
+        engine.play(2);
+        let (held, state) = gate.held();
+        if state.track_id.as_deref() != Some("a") {
+            gate.release();
+            return not_checked("B was followed before the hold");
+        }
+        let left = 1.0 - state.position_samples as f64 / f64::from(MUSIC_RATE);
+        let switch = held + Duration::from_secs_f64(left);
+        let b_first = key(Timecode::from_frame_number(25 * 3600 * 2, FrameRate::F25));
+        // Changed as soon as the switch is rendered, well before slot 2 reaches it.
+        while Instant::now() < switch
+            && !fake
+                .heard("music")
+                .lock()
+                .unwrap()
+                .frames
+                .iter()
+                .any(|(key, _)| *key == b_first)
+        {
+            sleep(Duration::from_micros(200));
+        }
+        change(&engine);
+        let released = Instant::now();
+        gate.release();
+        wait_until("b", || {
+            let state = engine.state();
+            state.track_id.as_deref() == Some("b")
+                && state.position_samples > i64::from(MUSIC_RATE) * 3 / 5
+        });
+        sleep(Duration::from_millis(300));
+        let heard = fake.heard("music");
+        let Some(&(_, switch_ns)) = heard
+            .lock()
+            .unwrap()
+            .frames
+            .iter()
+            .find(|(key, _)| *key == b_first)
+        else {
+            panic!("the music never played B's first frame");
+        };
+        let rendered = music.renders.lock().unwrap();
+        let block = rendered.iter().rev().find(|(_, at)| *at <= switch_ns);
+        if block.is_none_or(|(at, _)| *at >= released) {
+            return not_checked("the switch was rendered after the hold");
+        }
+        let window = switch_ns - 0.4e9..switch_ns + 0.5e9;
+        let ltc = since(&fake.heard("ltc a"), window.start - MATCH_NS);
+        let missed: Vec<_> = since(&heard, window.start)
+            .into_iter()
+            .filter(|(_, at)| window.contains(at))
+            .filter(|(key, at)| {
+                !ltc.iter()
+                    .any(|(other, heard)| other == key && (heard - at).abs() <= MATCH_NS)
+            })
+            .map(|(key, at)| (key, ((at - switch_ns) / 1e6).round()))
+            .collect();
+        assert!(
+            missed.is_empty(),
+            "slot 2 missed (frame, ms after the switch) {missed:?}"
+        );
     });
 }
