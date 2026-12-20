@@ -455,14 +455,14 @@ impl<S: Schedule> Run<S> {
                 generation = Some(anchor.generation);
                 playing = anchor.playing;
                 let (position, at, at_switch) = restart(&anchor, &smoother, switched.take());
-                let after_track = std::mem::take(&mut after_track);
+                let late_track = std::mem::take(&mut after_track);
                 parked = None;
                 let began = match feed.map.began(anchor.generation) {
                     Some(began) if !at_switch => {
                         // A sender that saw no break before this one started in the middle of
                         // it: what was heard before it started is not late, it is gone. The
                         // anchor in effect is often already heard, so `heard` may be past it.
-                        let late = if before.is_some() || after_track {
+                        let late = if before.is_some() || late_track {
                             LATE_MAX_MS
                         } else {
                             0
