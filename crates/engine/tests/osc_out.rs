@@ -66,10 +66,28 @@ fn stamp() -> Stamp {
     }
 }
 
+/// Decodes `file` only once `go` is set.
+fn holding(file: &'static str, go: Arc<AtomicBool>) -> Loader {
+    let decode = silence();
+    Arc::new(
+        move |path: &Path, ltc: &[u16], rate: u32, cancel: &AtomicBool| {
+            while path.ends_with(file)
+                && !go.load(Ordering::SeqCst)
+                && !cancel.load(Ordering::SeqCst)
+            {
+                sleep(Duration::from_millis(1));
+            }
+            decode(path, ltc, rate, cancel)
+        },
+    )
+}
+
 fn silence() -> Loader {
     Arc::new(|path: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
         let seconds = if path.ends_with("short.wav") {
             0.3
+        } else if path.ends_with("tenth.wav") {
+            0.1
         } else if path.ends_with("one.wav") {
             1.0
         } else {
@@ -302,6 +320,22 @@ impl Show {
         index.checked_sub(1).map(|before| sent[before].0)
     }
 
+    /// False when `done` is not reached `within`, rather than failing.
+    fn reached(
+        &self,
+        within: Duration,
+        done: impl Fn(&cuebo_engine::TransportState) -> bool,
+    ) -> bool {
+        let until = Instant::now() + within;
+        while !done(&self.engine.state()) {
+            if Instant::now() >= until {
+                return false;
+            }
+            sleep(Duration::from_millis(1));
+        }
+        true
+    }
+
     fn when(&self, mark: u8) -> Stamp {
         let sent = self.sent.lock().unwrap();
         sent.iter()
@@ -322,8 +356,9 @@ enum Timing {
 /// what the sender waited to run, a stall of the sender alone still does not come back three
 /// runs in a row, while a fault in the timing does.
 fn timed(run: impl Fn() -> Vec<Timing>) {
-    let mut off = Vec::new();
-    for _ in 0..3 {
+    const RUNS: usize = 3;
+    let (mut off, mut unseen) = (Vec::new(), Vec::new());
+    for _ in 0..RUNS {
         let mut held = true;
         for timing in run() {
             match timing {
@@ -334,7 +369,7 @@ fn timed(run: impl Fn() -> Vec<Timing>) {
                 }
                 Timing::Unseen(why) => {
                     held = false;
-                    eprintln!("timing not checked: {why}");
+                    unseen.push(why);
                 }
             }
         }
@@ -343,6 +378,8 @@ fn timed(run: impl Fn() -> Vec<Timing>) {
         }
     }
     assert!(off.is_empty(), "{off:?}");
+    // A run that never held checked nothing, whatever it sent.
+    panic!("timing not checked in {RUNS} runs: {unseen:?}");
 }
 
 #[test]
@@ -508,6 +545,15 @@ fn on_big_buffers_with(
     ahead: u64,
     events: impl Fn(EngineEvent) + Send + 'static,
 ) -> (Engine, Starts, Starts, Arc<Plug>) {
+    on_big_buffers_loading(silence(), frames, ahead, events)
+}
+
+fn on_big_buffers_loading(
+    loader: Loader,
+    frames: usize,
+    ahead: u64,
+    events: impl Fn(EngineEvent) + Send + 'static,
+) -> (Engine, Starts, Starts, Arc<Plug>) {
     let (starts, rendered) = (Starts::default(), Starts::default());
     let plug = Arc::<Plug>::default();
     let devices = BigBuffers {
@@ -517,18 +563,14 @@ fn on_big_buffers_with(
         rendered: rendered.clone(),
         plug: Arc::clone(&plug),
     };
-    let engine = Engine::start_with_devices(
-        silence(),
-        Arc::new(devices),
-        StreamConfig::in_memory_only(),
-        {
+    let engine =
+        Engine::start_with_devices(loader, Arc::new(devices), StreamConfig::in_memory_only(), {
             let plug = plug.clone();
             move |event| {
                 plug.hold(&event);
                 events(event)
             }
-        },
-    );
+        });
     engine.set_device(Some("big"));
     // Played before it opens, the track would move onto it mid-way: a clock change of its own.
     let until = Instant::now() + WAIT;
@@ -640,6 +682,101 @@ fn artnet_into_b(buffer: usize, ahead: u64) -> Vec<Timing> {
         return vec![Timing::Off(format!(
             "{apart:.3} ms from A's last frame to B's first"
         ))];
+    }
+    vec![Timing::Held]
+}
+
+#[test]
+fn two_switches_rendered_before_the_first_is_heard_keep_the_rest_of_a() {
+    // B is shorter than the 340 ms rendered ahead: C is fed before A's cue at 0.25 s is heard.
+    timed(|| {
+        let mut show = Show::on(on_big_buffers(BUFFER, 8_192).0, &[0], vec![], false);
+        show.engine.set_osc_events("a", vec![cue(0.25, 0, 1)]);
+        show.engine.set_osc_events("b", vec![cue(0.0, 0, 2)]);
+        show.engine.set_osc_events("c", vec![cue(0.0, 0, 3)]);
+        show.seq += 1;
+        show.engine
+            .load(show.seq, Some(track("a", "short.wav", 0.3)));
+        show.engine
+            .set_next(Some(track("b", "tenth.wav", 0.1)), EndAction::PlayNext);
+        show.wait(|state| state.track_id.as_deref() == Some("a"));
+        show.play();
+        show.wait(|state| state.track_id.as_deref() == Some("b"));
+        let fed = next_after(&show, "c", "short.wav", 0.3);
+        rest_of_a_before(&mut show, fed, 0.05, &[1, 2, 3])
+    });
+}
+
+#[test]
+fn three_switches_rendered_before_the_first_is_heard_keep_the_rest_of_a() {
+    // Small buffers rendered far ahead: B and C end before A's cue at 0.28 s is heard, and D is
+    // fed by then.
+    timed(|| {
+        let mut show = Show::on(on_big_buffers(2_048, 16_384).0, &[0], vec![], false);
+        show.engine.set_osc_events("a", vec![cue(0.28, 0, 1)]);
+        show.engine.set_osc_events("b", vec![cue(0.0, 0, 2)]);
+        show.engine.set_osc_events("c", vec![cue(0.0, 0, 3)]);
+        show.engine.set_osc_events("d", vec![cue(0.0, 0, 4)]);
+        show.seq += 1;
+        show.engine
+            .load(show.seq, Some(track("a", "short.wav", 0.3)));
+        show.engine
+            .set_next(Some(track("b", "tenth.wav", 0.1)), EndAction::PlayNext);
+        show.wait(|state| state.track_id.as_deref() == Some("a"));
+        show.play();
+        show.wait(|state| state.track_id.as_deref() == Some("b"));
+        if next_after(&show, "c", "tenth.wav", 0.1).is_none() {
+            return vec![Timing::Unseen(
+                "C was set after B's end was rendered".to_string(),
+            )];
+        }
+        let fed = next_after(&show, "d", "short.wav", 0.3);
+        rest_of_a_before(&mut show, fed, 0.02, &[1, 2, 3, 4])
+    });
+}
+
+/// Sets the next track and waits for the switch to it to be followed, if the render that ends
+/// the track before took it: when it was followed.
+fn next_after(show: &Show, id: &str, file: &str, seconds: f64) -> Option<Instant> {
+    show.engine
+        .set_next(Some(track(id, file, seconds)), EndAction::PlayNext);
+    show.reached(Duration::from_secs(1), |state| {
+        state.track_id.as_deref() == Some(id)
+    })
+    .then(Instant::now)
+}
+
+/// `marks` sent, the last track fed `before` s before A's end, when B's first cue goes out: so
+/// before A's last cue is heard.
+fn rest_of_a_before(
+    show: &mut Show,
+    fed: Option<Instant>,
+    before: f64,
+    marks: &[u8],
+) -> Vec<Timing> {
+    let Some(fed) = fed else {
+        return vec![Timing::Unseen(
+            "set after the end before it was rendered".to_string(),
+        )];
+    };
+    let until = Instant::now() + Duration::from_secs(2);
+    while show.marks().len() < marks.len() && Instant::now() < until {
+        sleep(Duration::from_millis(1));
+    }
+    // By then a mark too many would show.
+    sleep(Duration::from_millis(300));
+    if let Some(unseen) = overslept(show, STALL) {
+        return vec![unseen];
+    }
+    let sent = show.marks();
+    if sent.contains(&2) && fed + Duration::from_secs_f64(before) > show.when(2).at {
+        return vec![Timing::Unseen(format!(
+            "fed {:?} before B",
+            show.when(2).at - fed
+        ))];
+    }
+    if sent != marks {
+        return vec![Timing::Off(format!("sent {sent:?}"))];
     }
     vec![Timing::Held]
 }
@@ -811,6 +948,45 @@ fn mtc_runs_on_through_the_end_of_a_on_a_device_that_renders_far_ahead() {
     });
 }
 
+/// Loaded by the app before the switch into it is rendered, B is a new load, not that switch.
+#[test]
+fn loading_the_next_track_itself_drops_the_rest_of_a() {
+    timed(|| {
+        let mut show = Show::on(on_big_buffers(BUFFER, 8_192).0, &[0], vec![], false);
+        show.engine
+            .set_osc_events("a", vec![cue(0.2, 0, 5), cue(0.4, 0, 1)]);
+        show.engine.set_osc_events("b", vec![cue(0.0, 0, 2)]);
+        show.seq += 1;
+        show.engine.load(show.seq, Some(track("a", "one.wav", 1.0)));
+        show.engine
+            .set_next(Some(track("b", "b.wav", 30.0)), EndAction::PlayNext);
+        show.wait(|state| state.track_id.as_deref() == Some("a"));
+        show.play();
+        show.wait_sent(1);
+        show.seq += 1;
+        let seq = show.seq;
+        show.engine.load(seq, Some(track("b", "b.wav", 30.0)));
+        show.wait(|state| state.seq >= seq);
+        let loaded = Instant::now();
+        show.play();
+        show.wait(|state| state.status == Status::Playing && state.position_samples > at(0.1));
+        sleep(Duration::from_millis(300));
+        if let Some(unseen) = overslept(&mut show, STALL) {
+            return vec![unseen];
+        }
+        // Fed to the sender by then, the load comes before A's cue at 0.4 s is due, 200 ms later.
+        let late = loaded.duration_since(show.when(5).at);
+        if late > Duration::from_millis(190) {
+            return vec![Timing::Unseen(format!("B loaded {late:?} after A's 0.2 s"))];
+        }
+        let marks = show.marks();
+        if marks != [5, 2] {
+            return vec![Timing::Off(format!("sent {marks:?}"))];
+        }
+        vec![Timing::Held]
+    });
+}
+
 #[test]
 fn a_new_load_before_the_switch_is_heard_drops_the_rest_of_a() {
     timed(|| {
@@ -848,7 +1024,8 @@ fn a_new_load_before_the_switch_is_heard_drops_the_rest_of_a() {
         let late = marks
             .contains(&5)
             .then(|| loaded.duration_since(show.when(5).at));
-        if let Some(late) = late.filter(|late| *late > Duration::from_millis(80)) {
+        // A's cue at 0.27 s is heard 120 ms after the one at 0.15 s.
+        if let Some(late) = late.filter(|late| *late > Duration::from_millis(110)) {
             return vec![Timing::Unseen(format!(
                 "C loaded {late:?} after A's 0.15 s"
             ))];
@@ -922,6 +1099,58 @@ fn clearing_the_next_track_as_the_switch_is_rendered_keeps_the_rest_of_a() {
 fn replacing_the_next_track_as_the_switch_is_rendered_keeps_the_rest_of_a() {
     rest_of_a_as_the_switch_is_rendered(false, |engine, _, _| {
         engine.set_next(Some(track("c", "c.wav", 30.0)), EndAction::PlayNext)
+    });
+}
+
+/// Sent before its music was decoded, B is loaded with it by the control thread as it follows the
+/// switch: a load of its own, not the app's, so the rest of A still goes out (#69).
+#[test]
+fn music_of_b_decoded_as_the_switch_is_rendered_keeps_the_rest_of_a() {
+    timed(|| {
+        let decoded = Arc::new(AtomicBool::new(false));
+        let gate = Arc::new(Gate::default());
+        let events = gate.clone();
+        let loader = holding("b.wav", decoded.clone());
+        let (engine, ..) =
+            on_big_buffers_loading(loader, BUFFER, 8_192, move |event| events.hold(event));
+        let mut show = Show::on(engine, &[0], vec![], false);
+        show.engine
+            .set_osc_events("a", vec![cue(0.4, 0, 9), cue(0.95, 0, 1)]);
+        show.engine.set_osc_events("b", vec![cue(0.0, 0, 2)]);
+        show.seq += 1;
+        show.engine.load(show.seq, Some(track("a", "one.wav", 1.0)));
+        show.engine
+            .set_next(Some(track("b", "b.wav", 30.0)), EndAction::PlayNext);
+        show.wait(|state| state.track_id.as_deref() == Some("a"));
+        gate.arm();
+        show.play();
+        if gate.held().track_id.as_deref() != Some("a") {
+            gate.release();
+            return vec![Timing::Unseen("B was followed before the hold".to_string())];
+        }
+        // Sent as heard, the cue at 0.4 s tells when A ends.
+        let switch = show.when(9).at + Duration::from_millis(600);
+        // Rendered at least 170 ms before it is heard, the switch is on the audio side by now.
+        sleep(
+            switch
+                .saturating_duration_since(Instant::now())
+                .saturating_sub(Duration::from_millis(140)),
+        );
+        decoded.store(true, Ordering::SeqCst);
+        // Decoded while the control thread is held: it hears of it before it follows the switch.
+        sleep(Duration::from_millis(30));
+        gate.release();
+        show.wait(|state| {
+            state.track_id.as_deref() == Some("b") && state.position_samples > at(0.1)
+        });
+        if let Some(unseen) = overslept(&mut show, STALL) {
+            return vec![unseen];
+        }
+        let marks = show.marks();
+        if marks != [9, 1, 2] {
+            return vec![Timing::Off(format!("sent {marks:?}"))];
+        }
+        vec![Timing::Held]
     });
 }
 

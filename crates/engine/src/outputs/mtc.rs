@@ -416,6 +416,7 @@ mod tests {
             track: Some((FrameRate::F30, 0)),
             offset_frames,
             loads: 0,
+            loaded: 0,
             next: None,
             runs_on: false,
         }

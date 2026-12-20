@@ -544,6 +544,7 @@ mod tests {
             track: Some(track.clone()),
             offset_frames: 0,
             loads: 0,
+            loaded: 0,
             next: None,
             runs_on,
         };
@@ -617,6 +618,7 @@ mod tests {
             }),
             offset_frames: 0,
             loads,
+            loaded: 0,
             next: None,
             runs_on: false,
         };
@@ -744,6 +746,7 @@ mod tests {
             track: Some(track(events, &[0])),
             offset_frames: 0,
             loads: 0,
+            loaded: 0,
             next: None,
             runs_on: false,
         });

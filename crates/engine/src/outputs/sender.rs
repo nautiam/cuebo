@@ -48,6 +48,9 @@ pub(crate) struct Feed<T = Timecoded> {
     /// The number of the track's load: until the audio side has applied it, its time map
     /// still shows the old track.
     pub loads: u64,
+    /// The number of the last load asked for. A Next sent again numbers its track past the
+    /// switch's too: only this tells a new load from it.
+    pub loaded: u64,
     /// The track set to follow at the end, the number from which the audio side plays it, and
     /// its first engine sample.
     pub next: Option<(T, u64, i64)>,
@@ -194,7 +197,10 @@ impl SwitchWatch {
     fn feed_changed<T: PartialEq>(&mut self, old: &Feed<T>, new: &Feed<T>) -> Option<u64> {
         let (track, from, first) = old.next.as_ref()?;
         let unseen = self.last.is_none_or(|last| last.loads < *from);
-        let carried = unseen && new.loads >= *from && new.track.as_ref() == Some(track);
+        let carried = unseen
+            && new.loads >= *from
+            && new.loaded == old.loaded
+            && new.track.as_ref() == Some(track);
         if carried {
             self.carried = Some((*from, *first));
         }
@@ -281,7 +287,9 @@ impl<S: Schedule> Run<S> {
         let mut incoming: Option<Feed<S::Track>> = None;
         // The line before a clock run on into, until that clock's first anchor shows it goes on.
         let mut line_before: Option<Smoother> = None;
-        let mut before_switch: Option<(Option<S::Track>, u64, u64)> = None;
+        // Each switch fed before it is heard, in order: a next track shorter than what is rendered
+        // ahead is fed with the one after it before the track before it is heard out.
+        let mut before_switch: Vec<(Option<S::Track>, u64, u64)> = Vec::new();
         let mut after_track = false;
         while !self.stop.load(Ordering::Acquire) {
             let soon = self.epoch.elapsed() + LOOK;
@@ -322,7 +330,7 @@ impl<S: Schedule> Run<S> {
                     if let Some(old) = &feed {
                         watch.feed_changed(old, &next);
                     }
-                    before_switch = None;
+                    before_switch.clear();
                 } else if !same_clock {
                     line_before = None;
                     smoother = Smoother::new(next.engine_rate);
@@ -335,15 +343,11 @@ impl<S: Schedule> Run<S> {
                     rendered = u64::MAX;
                     leads = Leads::default();
                     upcoming = None;
-                    before_switch = None;
+                    before_switch.clear();
                 } else if let Some(old) = &feed {
+                    before_switch.retain(|(_, loads, _)| next.loaded <= *loads);
                     if let Some(from) = watch.feed_changed(old, &next) {
-                        before_switch = Some((old.track.clone(), old.loads, from));
-                    } else if before_switch
-                        .as_ref()
-                        .is_some_and(|(_, _, from)| next.loads > *from)
-                    {
-                        before_switch = None;
+                        before_switch.push((old.track.clone(), old.loads, from));
                     }
                 }
                 feed = Some(next);
@@ -374,17 +378,12 @@ impl<S: Schedule> Run<S> {
             } = feed.map.in_effect(ahead.as_nanos() as u64);
             // When the break the line in effect before this read ends at is heard.
             let break_at = std::mem::replace(&mut upcoming, next_break);
-            if before_switch
-                .as_ref()
-                .is_some_and(|(_, _, from)| anchor.loads >= *from)
-            {
-                before_switch = None;
-            }
+            before_switch.retain(|(_, _, from)| anchor.loads < *from);
             // Rendered ahead, the switch is fed before it is heard: until then the track before
             // goes on, or what it still had due is lost.
             let going_on = before_switch
-                .as_ref()
-                .filter(|(_, loads, _)| anchor.loads >= *loads)
+                .iter()
+                .find(|(_, loads, _)| anchor.loads >= *loads)
                 .map(|(track, _, _)| track.as_ref());
             // Nothing rendered yet, or still the track before this feed's.
             if anchor.at_nanos == 0 || (anchor.loads < feed.loads && going_on.is_none()) {
@@ -625,6 +624,7 @@ mod tests {
             track: Some((FrameRate::F30, 0)),
             offset_frames: 0,
             loads,
+            loaded: 0,
             next: next.map(|(from, first)| ((FrameRate::F30, 0), from, first)),
             runs_on: false,
         }
@@ -681,6 +681,23 @@ mod tests {
         };
         watch.feed_changed(&a, &other);
         assert_eq!(watch.see(&other, heard(3, 0, 1_030_000_000)), None);
+    }
+
+    #[test]
+    fn a_load_of_the_next_track_is_not_its_switch() {
+        let map = Arc::new(TimeMap::default());
+        let a = Feed {
+            loaded: 1,
+            ..feed(&map, 1, Some((2, -1_200)))
+        };
+        let mut watch = SwitchWatch::default();
+        assert_eq!(watch.see(&a, heard(1, 96_000, 1_000_000_000)), None);
+        let loaded = Feed {
+            loaded: 3,
+            ..feed(&map, 3, None)
+        };
+        assert_eq!(watch.feed_changed(&a, &loaded), None);
+        assert_eq!(watch.see(&loaded, heard(3, -1_200, 1_030_000_000)), None);
     }
 
     #[test]

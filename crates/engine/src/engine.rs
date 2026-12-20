@@ -2794,6 +2794,8 @@ struct Control {
     tracks_sent: u64,
     /// The number of the track taken as current: its last load, or the next switched to.
     current: u64,
+    /// The number of the last load the app asked for: not one sent to bring a track its music.
+    loaded: u64,
     next: Option<NextTrack>,
     /// A next track cleared or replaced, its number, and the commands sent by then: until the
     /// audio side takes those, it may still move on to it, so the senders are told it stands.
@@ -2943,6 +2945,7 @@ impl Control {
             views: VecDeque::new(),
             tracks_sent: 0,
             current: 0,
+            loaded: 0,
             next: None,
             cleared_next: None,
             nexts: VecDeque::new(),
@@ -4081,6 +4084,7 @@ impl Control {
             track: self.spec.as_ref().map(&track),
             offset_frames,
             loads: self.current,
+            loaded: self.loaded,
             next: self.next_fed().map(|(spec, from)| {
                 let pre_roll = to_engine(
                     spec.pre_roll_samples as i64,
@@ -4923,6 +4927,7 @@ impl Control {
         self.views.clear();
         self.tracks_sent = 0;
         self.current = 0;
+        self.loaded = 0;
         self.nexts.clear();
         self.cleared_next = None;
         self.refresh_next();
@@ -5234,7 +5239,7 @@ impl Control {
                 self.spec = None;
                 self.view = None;
                 self.seek = None;
-                self.send_load(None, None);
+                self.send_load(None, None, true);
             }
             Some(mut spec) => {
                 if spec.sample_rate == 0 {
@@ -5307,7 +5312,7 @@ impl Control {
         }
         self.view = Some(view.clone());
         self.seek = None;
-        self.send_load(Some(view), media);
+        self.send_load(Some(view), media, true);
         self.prepare_aux();
     }
 
@@ -5324,7 +5329,7 @@ impl Control {
         })
     }
 
-    fn send_load(&mut self, view: Option<Arc<View>>, media: Option<Music>) {
+    fn send_load(&mut self, view: Option<Arc<View>>, media: Option<Music>, asked: bool) {
         self.music_sent = plays(media.is_some(), view.as_deref());
         self.came_on_coming = false;
         let track = match (&self.spec, &view) {
@@ -5338,6 +5343,9 @@ impl Control {
         };
         self.tracks_sent += 1;
         self.current = self.tracks_sent;
+        if asked {
+            self.loaded = self.current;
+        }
         self.views.push_back((self.current, view));
         let seq = self.sent_seq;
         self.send(Command::Load { seq, track });
@@ -5758,7 +5766,7 @@ impl Control {
                 self.media_problem = Some(Problem::Media(MediaProblem::from(&error)));
                 // Stopped at its start, as a next without music would have.
                 if came_on {
-                    self.send_load(self.view.clone(), None);
+                    self.send_load(self.view.clone(), None, false);
                 }
                 self.publish_status();
                 self.answer_failed_load();
@@ -5810,7 +5818,7 @@ impl Control {
             let track = self.to_track(self.view.as_deref(), replaced, at);
             last_seek = Some((replaced, at, track));
         }
-        self.send_load(self.view.clone(), Some(media));
+        self.send_load(self.view.clone(), Some(media), false);
         if let Some((_, engine, track)) = last_seek {
             self.seek = Some((self.current, engine, track));
             self.pin_and_seek(engine, true, None);
@@ -6236,7 +6244,7 @@ impl Control {
             if let Some(problem) = problem {
                 self.media_problem = Some(problem);
             } else if let Some(media) = media {
-                self.send_load(self.view.clone(), Some(media));
+                self.send_load(self.view.clone(), Some(media), false);
                 if play {
                     let seq = self.sent_seq;
                     self.send(Command::Play { seq });
