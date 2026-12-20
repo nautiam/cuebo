@@ -276,6 +276,7 @@ impl<S: Schedule> Run<S> {
         // The line before a clock run on into, until that clock's first anchor shows it goes on.
         let mut line_before: Option<Smoother> = None;
         let mut before_switch: Option<(Option<S::Track>, u64, u64)> = None;
+        let mut after_track = false;
         while !self.stop.load(Ordering::Acquire) {
             let soon = self.epoch.elapsed() + LOOK;
             let heard = incoming.take_if(|waiting| heard_by(waiting, soon));
@@ -403,6 +404,8 @@ impl<S: Schedule> Run<S> {
                 _ => feed.track.as_ref(),
             };
             if following.as_ref().map(Option::as_ref) != Some(wanted) {
+                // Seen late, a track after one sent on this clock is late, not begun before.
+                after_track = generation.is_some();
                 following = Some(wanted.cloned());
                 schedule =
                     wanted.map(|track| S::for_track(track, feed.engine_rate, feed.offset_frames));
@@ -452,13 +455,18 @@ impl<S: Schedule> Run<S> {
                 generation = Some(anchor.generation);
                 playing = anchor.playing;
                 let (position, at, at_switch) = restart(&anchor, &smoother, switched.take());
+                let after_track = std::mem::take(&mut after_track);
                 parked = None;
                 let began = match feed.map.began(anchor.generation) {
                     Some(began) if !at_switch => {
                         // A sender that saw no break before this one started in the middle of
                         // it: what was heard before it started is not late, it is gone. The
                         // anchor in effect is often already heard, so `heard` may be past it.
-                        let late = if before.is_some() { LATE_MAX_MS } else { 0 };
+                        let late = if before.is_some() || after_track {
+                            LATE_MAX_MS
+                        } else {
+                            0
+                        };
                         let late = late * i64::from(feed.engine_rate) / 1000;
                         let now = self.epoch.elapsed().as_nanos() as u64;
                         let heard = smoother.position_at(now).saturating_sub(late);
