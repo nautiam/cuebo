@@ -678,18 +678,39 @@ fn a_device_opened_for_the_first_chase_play_that_calls_back_late_plays_once_on_t
 fn a_chase_whose_device_will_not_open_plays_on_the_silent_clock_without_waiting() {
     on_time(|| {
         let latency = Duration::from_millis(40);
-        let (engine, _events, _late) = start_late_with(latency, latency, silence(), true);
+        let decoded = Arc::new(AtomicBool::new(false));
+        let done = decoded.clone();
+        let silence = silence();
+        let loader: Loader = Arc::new(move |path: &Path, left_out: &[u16], rate, cancel| {
+            let media = silence(path, left_out, rate, cancel);
+            done.store(true, Ordering::SeqCst);
+            media
+        });
+        let (engine, events, _late) = start_late_with(latency, latency, loader, true);
         wait_until("the silent clock", 2.0, || engine.status().device.is_none());
+        // A play waits for its music: a slow decode is not what this measures.
+        wait_until("the music", 5.0, || decoded.load(Ordering::SeqCst));
         let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
         chase(&engine, &sender, ChaseMode::Chase);
-        let locked = |engine: &Engine| {
-            let status = engine.status().timecode_in;
-            status.is_some_and(|status| matches!(status.state, ChaseState::Locked { .. }))
-        };
-        wait_until("locked", 3.0, || locked(&engine));
-        let locked_at = Instant::now();
         wait_status(&engine, Status::Playing);
-        let took = locked_at.elapsed();
+        // By when the engine told each, not when this thread woke to see it.
+        let told = |of: &dyn Fn(&EngineEvent) -> bool| {
+            let events = events.lock().unwrap();
+            events
+                .iter()
+                .find(|(_, event)| of(event))
+                .map(|(at, _)| *at)
+        };
+        let locked = told(&|event| {
+            matches!(event, EngineEvent::Status(status) if status.timecode_in.as_ref()
+                .is_some_and(|input| matches!(input.state, ChaseState::Locked { .. })))
+        })
+        .expect("the lock was not told");
+        let played = told(&|event| {
+            matches!(event, EngineEvent::Transport(state) if state.status == Status::Playing)
+        })
+        .expect("the play was not told");
+        let took = played.saturating_duration_since(locked);
         // A try that failed leaves the silent clock, whose lead is known: nothing to wait for.
         assert!(
             took < Duration::from_millis(150),
