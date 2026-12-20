@@ -1138,6 +1138,16 @@ fn a_burst_of_seeks_where_the_cache_will_not_read_waits_once() {
 
 #[test]
 fn a_next_tracks_problem_like_the_last_tracks_fault_stays_told() {
+    next_tracks_problem_stays_told(Duration::ZERO);
+}
+
+/// Its decode runs at low priority: starved, its problem is told after the switch.
+#[test]
+fn a_next_tracks_problem_told_after_the_switch_stays_told() {
+    next_tracks_problem_stays_told(Duration::from_millis(800));
+}
+
+fn next_tracks_problem_stays_told(late: Duration) {
     use cuebo_engine::{CacheFault, MediaError};
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("cache");
@@ -1150,6 +1160,7 @@ fn a_next_tracks_problem_like_the_last_tracks_fault_stays_told() {
         Engine::start_with_devices(
             Arc::new(move |path: &Path, ltc: &[u16], rate, cancel: &_| {
                 if path.ends_with("b.wav") {
+                    sleep(late);
                     let words = told.lock().unwrap().clone();
                     return Err(MediaError::Cache(CacheFault::Read, words));
                 }
@@ -1193,10 +1204,16 @@ fn a_next_tracks_problem_like_the_last_tracks_fault_stays_told() {
     wait_for("the next track", || {
         engine.state().track_id.as_deref() == Some("b")
     });
-    // Its decode runs at low priority: starved, its problem is told after the switch.
-    wait_for("the next track's problem", || {
-        engine.status().problem == Some(Problem::Media(fault.clone()))
-    });
+    let shown = Instant::now();
+    while engine.status().problem != Some(Problem::Media(fault.clone())) {
+        assert!(
+            shown.elapsed() < Duration::from_secs(5),
+            "not told {:?} after the switch: {:?}",
+            shown.elapsed(),
+            engine.status()
+        );
+        sleep(Duration::from_millis(2));
+    }
     sleep(Duration::from_millis(200));
     assert_eq!(engine.status().problem, Some(Problem::Media(fault)));
 }
