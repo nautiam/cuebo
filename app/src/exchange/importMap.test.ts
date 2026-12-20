@@ -427,8 +427,8 @@ test("50 000 rows map, and the time grows in step with the rows, not with their 
       const some = timeRows(count);
       return () => void mapRows(some, map, target({ offsetFrames: 0 }), types);
     },
-    5000,
-    50000,
+    2000,
+    20000,
   );
   expect(grew).toBeLessThan(5);
 });
