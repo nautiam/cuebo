@@ -101,7 +101,7 @@ Các bản dựng này chưa được ký, nên Windows và macOS cảnh báo �
 - **Cài.** Mở file `.dmg` và kéo Cuebo vào Applications.
 - **Vượt qua Gatekeeper.** Gatekeeper không cho mở app chưa ký bằng cách bấm đúp.
   - macOS 15 trở lên: mở Cuebo một lần (sẽ bị từ chối), rồi vào *System Settings > Privacy &
-    Security*, tìm thông báo về Cuebo và bấm **Open Anyway**.
+    Security*, tìm thông báo về Cuebo, bấm **Open Anyway**, rồi xác nhận.
   - macOS 11 tới 14: nhấn Control và bấm vào Cuebo (hoặc bấm chuột phải), chọn *Open*, rồi
     chọn *Open* lần nữa trong câu hỏi.
   - Với mọi phiên bản, có thể thay bằng gỡ cờ cách ly một lần trong Terminal:
