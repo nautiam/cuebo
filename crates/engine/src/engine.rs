@@ -785,7 +785,8 @@ impl Renderer {
         }
         // Each jump inside the buffer has its anchor, read by its time (`TimeMap::read_at`); a
         // switch's or a stop's is published as the next buffer's would be, only at its own frame.
-        // One end and one `loads` for all: a buffer has loop jumps or a switch, never both.
+        // One end and one `loads` for all: a buffer has loop jumps or a switch, never both; a
+        // stop or hold comes last.
         let loop_end = after.loop_span.map(|(_, b)| b);
         for wrap in self.core.wraps() {
             let anchor = Anchor {

@@ -693,6 +693,13 @@ fn artnet_sends_nothing_past_a_next_track_that_ends_inside_its_buffer() {
         if !past.is_empty() {
             return vec![Timing::Off(format!("sent past B's end: {past:?}"))];
         }
+        // Not by sending nothing after A.
+        if !frames[last + 1..]
+            .iter()
+            .any(|(_, timecode)| *timecode == [0; 4])
+        {
+            return vec![Timing::Off(format!("no frame of B: {frames:?}"))];
+        }
         vec![Timing::Held]
     });
 }

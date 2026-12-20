@@ -530,9 +530,10 @@ impl Core {
         self.rate
     }
 
-    /// The jumps from B to A in the last `render`, and the switch into the next track it played
-    /// on into, in order; with a loop so short that there were more than `MAX_WRAPS`, the last
-    /// ones. A switch is always the last: the track after it has no loop or next track yet.
+    /// The jumps from B to A in the last `render`, the switch into the next track, and where it
+    /// stopped or held at an end, in order; with a loop so short that there were more than
+    /// `MAX_WRAPS`, the last ones. After a switch only a stop or hold of that track comes: it has
+    /// no loop or next track yet.
     pub fn wraps(&self) -> impl Iterator<Item = Wrap> + '_ {
         let count = self.wrap_count;
         (count.saturating_sub(MAX_WRAPS)..count).map(|index| self.wraps[index % MAX_WRAPS])
@@ -939,7 +940,8 @@ impl Core {
                     done += self.render_playing(done, n - done);
                     let playing = self.status == Status::Playing;
                     let next_track = self.advances != advances && playing;
-                    // Stopped inside the buffer, by the next track too: the senders must not run on.
+                    // Stopped or held at an end, or at the start of a next track it does not play
+                    // on into: the senders must not run on past it.
                     if std::mem::take(&mut self.wrapped) || next_track || !playing {
                         self.wraps[self.wrap_count % MAX_WRAPS] = Wrap {
                             frames: base + done,
@@ -1413,6 +1415,26 @@ mod tests {
 
     fn counted(range: std::ops::RangeInclusive<i32>) -> Vec<f32> {
         range.map(|v| v as f32).collect()
+    }
+
+    #[test]
+    fn a_hold_at_the_end_inside_a_buffer_is_its_last_wrap() {
+        let mut core = core();
+        load(&mut core, &played(Kind::Memory, "a", 1.0, 1000, 0));
+        core.apply(Command::HoldAtEnd(true));
+        core.apply(Command::Play { seq: 2 });
+        let generation = core.snapshot().generation;
+        core.render(&mut [0.0; 2 * 1536]);
+        let wraps: Vec<Wrap> = core.wraps().collect();
+        let held = Wrap {
+            frames: 1000,
+            position: core.snapshot().position,
+            generation: generation + 1,
+            next_track: false,
+            playing: false,
+        };
+        assert_eq!(wraps, [held]);
+        assert_eq!(core.snapshot().status, Status::Paused);
     }
 
     #[test]
