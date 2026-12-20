@@ -4,16 +4,16 @@ use std::any::Any;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
 use cuebo_engine::outputs::{DeviceRef, Devices, Health, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
-    ArtnetConfig, ArtnetTarget, DeviceInfo, EndAction, Engine, Loader, Media, MediaError,
-    MediaInfo, MidiSink, MtcConfig, OpenDevice, OscDestination, OscEvent, OscOutState, OscSink,
-    PacketSink, Problem, Status, TrackSpec,
+    ArtnetConfig, ArtnetTarget, DeviceInfo, EndAction, Engine, EngineEvent, Loader, Media,
+    MediaError, MediaInfo, MidiSink, MtcConfig, OpenDevice, OscDestination, OscEvent, OscOutState,
+    OscSink, PacketSink, Problem, Status, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -70,6 +70,8 @@ fn silence() -> Loader {
     Arc::new(|path: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
         let seconds = if path.ends_with("short.wav") {
             0.3
+        } else if path.ends_with("one.wav") {
+            1.0
         } else {
             30.0
         };
@@ -470,6 +472,11 @@ fn the_next_track_sends_from_its_first_sample_inside_a_buffer() {
 }
 
 #[test]
+fn the_next_track_sends_from_its_first_sample_inside_a_4096_sample_buffer() {
+    timed(|| next_track_on_big_buffers(4_096, 1_024));
+}
+
+#[test]
 fn a_cue_before_the_switch_goes_out_on_a_device_that_renders_far_ahead() {
     // The switch to B is rendered some 340 ms before it is heard: before A's cue at 0.1 s (#69).
     timed(|| next_track_on_big_buffers(BUFFER, 8_192));
@@ -479,7 +486,8 @@ fn next_track_on_big_buffers(frames: usize, ahead: u64) -> Vec<Timing> {
     let (engine, starts) = on_big_buffers(frames, ahead);
     let mut show = Show::on(engine, &[0], vec![], false);
     let timing = next_track_from_its_first_sample(&mut show);
-    if !show.marks().contains(&1) {
+    // Near a buffer's end only the timing goes unchecked, never which marks went out.
+    if show.marks() != [1, 2, 3] {
         return timing;
     }
     let switch = show.when(1).at + Duration::from_millis(200);
@@ -490,17 +498,28 @@ type Starts = Arc<Mutex<Vec<Instant>>>;
 
 /// When each buffer's first sample is heard.
 fn on_big_buffers(frames: usize, ahead: u64) -> (Engine, Starts) {
-    let starts = Starts::default();
+    let (engine, starts, _) = on_big_buffers_with(frames, ahead, |_| {});
+    (engine, starts)
+}
+
+/// Also when each buffer was rendered, in the order of the starts.
+fn on_big_buffers_with(
+    frames: usize,
+    ahead: u64,
+    events: impl Fn(EngineEvent) + Send + 'static,
+) -> (Engine, Starts, Starts) {
+    let (starts, rendered) = (Starts::default(), Starts::default());
     let devices = BigBuffers {
         frames,
         ahead,
         starts: starts.clone(),
+        rendered: rendered.clone(),
     };
     let engine = Engine::start_with_devices(
         silence(),
         Arc::new(devices),
         StreamConfig::in_memory_only(),
-        |_| {},
+        events,
     );
     engine.set_device(Some("big"));
     // Played before it opens, the track would move onto it mid-way: a clock change of its own.
@@ -509,7 +528,7 @@ fn on_big_buffers(frames: usize, ahead: u64) -> (Engine, Starts) {
         assert!(Instant::now() < until, "big never opened");
         sleep(Duration::from_millis(1));
     }
-    (engine, starts)
+    (engine, starts, rendered)
 }
 
 /// A switch this near a buffer's end is anchored about as soon by the buffer after: such a run
@@ -538,6 +557,11 @@ impl PacketSink for ArtnetRecorder {
 #[test]
 fn artnet_sends_the_next_track_from_its_first_sample_inside_a_buffer() {
     timed(|| artnet_into_b(4_096, 1_024));
+}
+
+#[test]
+fn artnet_sends_the_next_track_from_its_first_sample_inside_a_1024_sample_buffer() {
+    timed(|| artnet_into_b(1_024, 1_024));
 }
 
 #[test]
@@ -715,7 +739,8 @@ fn far_ahead_into_b(sending: impl FnOnce(&Engine)) -> Show {
     show
 }
 
-/// Under `STALL`, a stall never drops a cue: only timing checks need the 1 ms.
+/// A stall under `STALL` drops no cue far from a switch, but may drop one near it: A's last
+/// Art-Net frame, 33 ms before, or C's cue at 0.0. Timing checks need the 1 ms.
 const STALL: Duration = Duration::from_millis(50);
 
 fn overslept(show: &mut Show, most: Duration) -> Option<Timing> {
@@ -814,6 +839,170 @@ fn a_new_load_before_the_switch_is_heard_drops_the_rest_of_a() {
             ))];
         }
         if marks != [5, 4] {
+            return vec![Timing::Off(format!("sent {marks:?}"))];
+        }
+        vec![Timing::Held]
+    });
+}
+
+/// Holds the engine's control thread at its first report playing past 0.5 s, or on B, as a
+/// loaded machine can, until let go.
+#[derive(Default)]
+struct Gate {
+    held: Mutex<Held>,
+    turned: Condvar,
+}
+
+#[derive(Default)]
+struct Held {
+    armed: bool,
+    at: Option<(Instant, TransportState)>,
+    released: bool,
+}
+
+impl Gate {
+    fn hold(&self, event: EngineEvent) {
+        let EngineEvent::Transport(state) = event else {
+            return;
+        };
+        let mut held = self.held.lock().unwrap();
+        let on_a = state.track_id.as_deref() == Some("a");
+        if !held.armed || held.at.is_some() || (on_a && state.position_samples < at(0.5)) {
+            return;
+        }
+        held.at = Some((Instant::now(), state));
+        self.turned.notify_all();
+        while !held.released {
+            held = self.turned.wait(held).unwrap();
+        }
+    }
+
+    fn arm(&self) {
+        self.held.lock().unwrap().armed = true;
+    }
+
+    fn held(&self) -> (Instant, TransportState) {
+        let held = self.held.lock().unwrap();
+        let (held, _) = self
+            .turned
+            .wait_timeout_while(held, WAIT, |held| held.at.is_none())
+            .unwrap();
+        held.at.clone().expect("the control thread never held")
+    }
+
+    fn release(&self) {
+        self.held.lock().unwrap().released = true;
+        self.turned.notify_all();
+    }
+}
+
+#[test]
+fn clearing_the_next_track_as_the_switch_is_rendered_keeps_the_rest_of_a() {
+    rest_of_a_as_the_switch_is_rendered(|engine| engine.set_next(None, EndAction::Stop));
+}
+
+#[test]
+fn replacing_the_next_track_as_the_switch_is_rendered_keeps_the_rest_of_a() {
+    rest_of_a_as_the_switch_is_rendered(|engine| {
+        engine.set_next(Some(track("c", "c.wav", 30.0)), EndAction::PlayNext)
+    });
+}
+
+/// `change` to the next track B is taken before the switch to B is followed, in the same tick
+/// of the control thread (#70).
+fn rest_of_a_as_the_switch_is_rendered(change: impl Fn(&Engine)) {
+    timed(|| {
+        let gate = Arc::new(Gate::default());
+        let events = gate.clone();
+        let (engine, starts, rendered) =
+            on_big_buffers_with(BUFFER, 8_192, move |event| events.hold(event));
+        let mut show = Show::on(engine, &[0], vec![], false);
+        show.engine.set_osc_events("a", vec![cue(0.95, 0, 1)]);
+        show.engine.set_osc_events("b", vec![cue(0.0, 0, 2)]);
+        show.seq += 1;
+        show.engine.load(show.seq, Some(track("a", "one.wav", 1.0)));
+        show.engine
+            .set_next(Some(track("b", "b.wav", 30.0)), EndAction::PlayNext);
+        show.wait(|state| state.track_id.as_deref() == Some("a"));
+        gate.arm();
+        show.play();
+        let (held, state) = gate.held();
+        if state.track_id.as_deref() != Some("a") {
+            gate.release();
+            return vec![Timing::Unseen("B was followed before the hold".to_string())];
+        }
+        let left = 1.0 - state.position_samples as f64 / f64::from(SR);
+        let switch = held + Duration::from_secs_f64(left);
+        // Rendered at least 170 ms before it is heard, the switch is on the audio side by now.
+        sleep(
+            switch
+                .saturating_duration_since(Instant::now())
+                .saturating_sub(Duration::from_millis(140)),
+        );
+        change(&show.engine);
+        let released = Instant::now();
+        gate.release();
+        show.wait(|state| {
+            state.track_id.as_deref() == Some("b") && state.position_samples > at(0.1)
+        });
+        if let Some(unseen) = overslept(&mut show, STALL) {
+            return vec![unseen];
+        }
+        let starts = starts.lock().unwrap();
+        let index = starts.iter().rposition(|start| *start <= switch);
+        let rendered_at = index.and_then(|index| rendered.lock().unwrap().get(index).copied());
+        if rendered_at.is_none_or(|at| at >= released) {
+            return vec![Timing::Unseen(
+                "the switch was rendered after the hold".to_string(),
+            )];
+        }
+        let marks = show.marks();
+        if marks != [1, 2] {
+            return vec![Timing::Off(format!("sent {marks:?}"))];
+        }
+        vec![Timing::Held]
+    });
+}
+
+#[test]
+fn a_load_of_the_next_track_just_cleared_drops_the_rest_of_a() {
+    timed(|| {
+        let gate = Arc::new(Gate::default());
+        let events = gate.clone();
+        let (engine, _, _) = on_big_buffers_with(BUFFER, 8_192, move |event| events.hold(event));
+        let mut show = Show::on(engine, &[0], vec![], false);
+        show.engine
+            .set_osc_events("a", vec![cue(0.3, 0, 5), cue(0.4, 0, 1)]);
+        show.seq += 1;
+        show.engine.load(show.seq, Some(track("a", "one.wav", 1.0)));
+        show.engine
+            .set_next(Some(track("b", "b.wav", 30.0)), EndAction::PlayNext);
+        show.wait(|state| state.track_id.as_deref() == Some("a"));
+        show.play();
+        show.wait_sent(1);
+        // Loaded before the audio side takes the clearing, which it renders a buffer ahead; held,
+        // the control thread is told it was taken only once A's cue at 0.4 s is due.
+        gate.arm();
+        show.engine.set_next(None, EndAction::Stop);
+        show.seq += 1;
+        let seq = show.seq;
+        show.engine.load(seq, Some(track("b", "b.wav", 30.0)));
+        let loaded = Instant::now();
+        gate.held();
+        sleep(Duration::from_millis(150));
+        gate.release();
+        show.wait(|state| state.seq >= seq);
+        sleep(Duration::from_millis(300));
+        if let Some(unseen) = overslept(&mut show, STALL) {
+            return vec![unseen];
+        }
+        // Heard at least 170 ms after it is loaded, the load would leave A's cue at 0.4 s due.
+        let late = loaded.duration_since(show.when(5).at);
+        if late > Duration::from_millis(80) {
+            return vec![Timing::Unseen(format!("B loaded {late:?} after A's 0.3 s"))];
+        }
+        let marks = show.marks();
+        if marks != [5] {
             return vec![Timing::Off(format!("sent {marks:?}"))];
         }
         vec![Timing::Held]
@@ -975,6 +1164,7 @@ struct BigBuffers {
     frames: usize,
     ahead: u64,
     starts: Starts,
+    rendered: Starts,
 }
 
 struct Rendering {
@@ -1008,7 +1198,8 @@ impl Devices for BigBuffers {
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
         let mut renderer = make(SR, 2);
-        let (buffer, ahead, starts) = (self.frames, self.ahead, self.starts.clone());
+        let (buffer, ahead) = (self.frames, self.ahead);
+        let (starts, rendered) = (self.starts.clone(), self.rendered.clone());
         let health = Arc::new(Health::default());
         // As a real device reports it: without one, 170 ms between callbacks looks like a stall.
         health.note_latency(buffer as u64 * 1_000_000_000 / u64::from(SR), buffer);
@@ -1028,6 +1219,7 @@ impl Devices for BigBuffers {
                         .lock()
                         .unwrap()
                         .push(epoch + Duration::from_nanos(at));
+                    rendered.lock().unwrap().push(Instant::now());
                     beat.callback();
                     clock += buffer as u64;
                 }
