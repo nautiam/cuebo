@@ -789,6 +789,7 @@ impl Renderer {
         }
         // Each jump inside the buffer has its anchor, read by its time (`TimeMap::read_at`); a
         // switch's is published as the next buffer's would be, only at its own frame.
+        // One end and one `loads` for all: a buffer has loop jumps or a switch, never both.
         let loop_end = after.loop_span.map(|(_, b)| b);
         for wrap in self.core.wraps() {
             let anchor = Anchor {
@@ -4648,8 +4649,7 @@ impl Control {
                 .short_of_jump(nanos, snapshot.generation, rate)
                 .unwrap_or_else(|| self.smoother.position_at(nanos));
         } else if snapshot.status == Status::Playing && past_end {
-            // Switched inside the last block: its anchor comes with the next, which a lost
-            // device never renders. The snapshot is where that block ends.
+            // Past the switch, its anchor not read yet: run on from where the block ends.
             if until != u64::MAX && nanos >= until {
                 position += ((nanos - until) as f64 / rate) as i64;
             }
