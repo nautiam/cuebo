@@ -732,8 +732,13 @@ fn a_new_load_before_the_switch_is_heard_drops_the_rest_of_a() {
         show.wait(|state| state.track_id.as_deref() == Some("c"));
         let loaded = Instant::now();
         show.play();
-        show.wait(|state| state.position_samples > at(0.05));
-        sleep(Duration::from_millis(100));
+        // C's first cue is heard only after two big buffers, some 340 ms after the load.
+        let until = Instant::now() + Duration::from_secs(2);
+        while show.marks().len() < 2 && Instant::now() < until {
+            sleep(Duration::from_millis(1));
+        }
+        // By then a mark too many would show.
+        sleep(Duration::from_millis(300));
         if let Some(unseen) = overslept(&mut show, STALL) {
             return vec![unseen];
         }
