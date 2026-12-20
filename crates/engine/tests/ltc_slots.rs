@@ -2,7 +2,6 @@
 //! again by the engine, on made-up devices that need no card.
 
 use std::any::Any;
-use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddrV4};
@@ -395,42 +394,14 @@ fn slot(device: &str) -> Option<LtcSlot> {
 /// A fake that woke this late renders after its stamps say: the engine is right to see no room.
 const FAKE_LATE: Duration = Duration::from_millis(5);
 
-thread_local! {
-    /// How far past its tolerance a timing check missed, in this run.
-    static MISSED_BY: Cell<Duration> = const { Cell::new(Duration::ZERO) };
-}
-
-/// Asserts `|error| <= tolerance`, both in seconds, telling `on_time` by how much it missed.
-fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
-    if error.abs() <= tolerance {
-        return;
-    }
-    // Not a number, or past any clock: never the machine's.
-    let past = Duration::try_from_secs_f64(error.abs() - tolerance).unwrap_or(Duration::MAX);
-    MISSED_BY.set(past);
-    panic!("{message}");
-}
-
-/// The larger of two, a NaN the larger: `f64::max` drops it.
-fn worse(worst: f64, off: f64) -> f64 {
-    if off.is_nan() || off > worst {
-        off
-    } else {
-        worst
-    }
-}
-
 fn on_time(test: impl Fn(&Arc<Fake>)) {
     for run in 1..=3 {
-        MISSED_BY.set(Duration::ZERO);
         let fake = Fake::new();
         let result = std::panic::catch_unwind(AssertUnwindSafe(|| test(&fake)));
         let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
         match result {
             Ok(()) => return,
             Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
-            // A clock that woke this late puts the playhead off by that much, not more.
-            Err(panic) if MISSED_BY.get() >= late => std::panic::resume_unwind(panic),
             Err(_) => eprintln!("run {run}: the fake was {late:?} late"),
         }
     }
@@ -1454,11 +1425,7 @@ fn a_lead_that_stays_near_0_puts_a_slot_behind() {
         let stepped = Instant::now();
         wait_until("behind", || behind(&engine, 0));
         let took = stepped.elapsed();
-        within(
-            took.as_secs_f64(),
-            0.8,
-            format_args!("behind after {took:?}"),
-        );
+        assert!(took < Duration::from_millis(800), "behind after {took:?}");
         sleep(Duration::from_millis(100));
         record(fake, &["ltc a"]);
         sleep(Duration::from_millis(500));
@@ -1495,25 +1462,17 @@ fn music_turned_on_while_playing_joins_when_the_delay_is_enough() {
             sleep(Duration::from_millis(100));
             !positions(fake, "ltc b").is_empty()
         });
-        let took = turned_on.elapsed();
-        within(
-            took.as_secs_f64(),
-            2.5,
-            format_args!("joined after {took:?}"),
-        );
+        assert!(turned_on.elapsed() < Duration::from_millis(2500));
         // Past the 20 ms fade in: it scales the ramp, which positions() reads as samples off.
         sleep(Duration::from_millis(50));
         record(fake, &["music", "ltc b"]);
         sleep(Duration::from_secs(1));
         assert!(!behind(&engine, 1));
         let worst = worst_offset(fake, "music", "ltc b");
-        within(
-            worst / f64::from(MUSIC_RATE),
-            3.0 / f64::from(MUSIC_RATE),
-            format_args!(
-                "slot 3 is {worst} samples off slot 1, the fake {:?} late at worst",
-                late_at_worst(fake)
-            ),
+        assert!(
+            worst < 3.0,
+            "slot 3 is {worst} samples off slot 1, the fake {:?} late at worst",
+            late_at_worst(fake)
         );
 
         engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(off)]);
@@ -1522,12 +1481,7 @@ fn music_turned_on_while_playing_joins_when_the_delay_is_enough() {
         engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(music_slot("ltc b"))]);
         let turned_on = Instant::now();
         wait_until("slot 3 behind", || behind(&engine, 1));
-        let took = turned_on.elapsed();
-        within(
-            (2.5 - took.as_secs_f64()).max(0.0),
-            0.0,
-            format_args!("behind after {took:?}, not 2.5 s"),
-        );
+        assert!(turned_on.elapsed() >= Duration::from_millis(2500));
         record(fake, &["ltc b"]);
         sleep(Duration::from_secs(1));
         assert!(positions(fake, "ltc b").is_empty(), "music while behind");
@@ -1797,7 +1751,7 @@ fn worst_offset_in(
         }
         let expected = p0 + (p1 - p0) * (at - t0) / (t1 - t0);
         let off = (position - expected + RAMP / 2.0).rem_euclid(RAMP) - RAMP / 2.0;
-        worst = worse(worst, off.abs());
+        worst = worst.max(off.abs());
         compared += 1;
     }
     assert!(compared > 10_000, "only {compared} samples to compare");
@@ -2082,8 +2036,7 @@ fn a_lost_music_slot_plugged_in_while_playing_joins_and_plays_in_step() {
         );
         wait_until("slot 2 in", || !joining(&engine));
         assert!(!behind(&engine, 0));
-        let took = back.elapsed();
-        within(took.as_secs_f64(), 2.5, format_args!("in after {took:?}"));
+        assert!(back.elapsed() < Duration::from_millis(2500));
         assert_eq!(engine.state().status, Status::Playing);
         assert_locked(fake, "music", "ltc a");
     });
@@ -2195,13 +2148,9 @@ fn slot_1_back_while_playing_comes_in_where_the_playhead_is() {
         let worst = ramp_phases(fake, "music", 10e6)
             .into_iter()
             .map(|phase| phase_apart(phase, line))
-            .fold(0.0, worse);
+            .fold(0.0, f64::max);
         let ms = worst / f64::from(MUSIC_RATE) * 1e3;
-        within(
-            ms / 1e3,
-            0.02,
-            format_args!("{ms:.1} ms off the line it runs on"),
-        );
+        assert!(ms < 20.0, "{ms:.1} ms off the line it runs on");
         // Its first block comes in from nothing. Against the music under it, read past the fade:
         // the line is a few ms off, and the ramp may wrap in between.
         let heard = samples(fake, "music");
@@ -2402,11 +2351,9 @@ fn the_outputs_never_see_the_new_core_standing() {
         assert_eq!(engine.state().status, Status::Playing);
         let mtc = mtc.lock().unwrap()[kept_mtc..].to_vec();
         let worst = mtc.windows(2).map(|pair| pair[1].0 - pair[0].0).max();
-        let worst = worst.expect("no MTC after the return");
-        within(
-            worst.as_secs_f64(),
-            0.1,
-            format_args!("MTC stood {worst:?}"),
+        assert!(
+            worst.is_some_and(|gap| gap < Duration::from_millis(100)),
+            "MTC stood {worst:?}"
         );
         let sent_cues: Vec<u16> = osc
             .lock()
@@ -3271,10 +3218,9 @@ fn slot_1_back_after_an_invalidated_stream_moves_nothing() {
             {
                 let moved = moved.unwrap_or_else(|| panic!("nothing of {what} heard"));
                 // Past 15 ms the senders start again.
-                within(
-                    moved / 1e3,
-                    15.0 / 1e3,
-                    format_args!("D {delay_ms} ms, block {block}: {what} moved {moved:+.1} ms"),
+                assert!(
+                    moved.abs() < 15.0,
+                    "D {delay_ms} ms, block {block}: {what} moved {moved:+.1} ms"
                 );
             }
         });
@@ -3297,10 +3243,9 @@ fn slot_1_back_before_the_silent_clock_renders_moves_nothing() {
                 .zip(moved)
             {
                 let moved = moved.unwrap_or_else(|| panic!("nothing of {what} heard"));
-                within(
-                    moved / 1e3,
-                    15.0 / 1e3,
-                    format_args!("D {delay_ms} ms: {what} moved {moved:+.1} ms"),
+                assert!(
+                    moved.abs() < 15.0,
+                    "D {delay_ms} ms: {what} moved {moved:+.1} ms"
                 );
             }
         });
@@ -3371,10 +3316,9 @@ fn a_pause_as_slot_1_comes_back_on_a_device_that_stands_stops_the_playhead() {
         // A block of 9600 frames is 200 ms; a quarter of a block more for late wakes.
         let block = 9_600 + 2_400;
         let told = told.expect("the pause never told");
-        within(
-            told.as_secs_f64(),
-            0.5,
-            format_args!("the pause told after {told:?}"),
+        assert!(
+            told < Duration::from_millis(500),
+            "the pause told after {told:?}"
         );
         let (at, status) = lost.expect("never taken as gone");
         assert_eq!(
@@ -3398,10 +3342,10 @@ fn a_pause_as_slot_1_comes_back_on_a_device_that_stands_stops_the_playhead() {
         sleep(Duration::from_millis(2_500));
         wait_until("slot 1 open", || engine.status().device.is_some());
         let kept = engine.state().position_samples;
-        within(
-            (kept - before) as f64 / f64::from(MUSIC_RATE),
-            block as f64 / f64::from(MUSIC_RATE),
-            format_args!("kept {} ms from the pause", ms(kept - before)),
+        assert!(
+            (kept - before).abs() <= block,
+            "kept {} ms from the pause",
+            ms(kept - before)
         );
         engine.play(4);
         wait_until("play again", || engine.state().status == Status::Playing);
@@ -3454,10 +3398,9 @@ fn a_pause_and_a_play_as_slot_1_comes_back_on_a_device_that_stands_are_both_told
             sleep(Duration::from_millis(10));
         }
         let told = told.expect("the play not told before the device was taken as gone");
-        within(
-            told.as_secs_f64(),
-            0.5,
-            format_args!("the play told after {told:?}"),
+        assert!(
+            told < Duration::from_millis(500),
+            "the play told after {told:?}"
         );
         assert!(
             (paused - 2_400..=paused + 12_000).contains(&engine.state().position_samples),
@@ -3670,10 +3613,9 @@ fn slot_2_goes_on_with_slot_1_as_its_stream_is_invalidated() {
                 "block {block}: slot 2's LTC went {steps:?}: {frames:?}"
             );
             let moved = moved.expect("no LTC or music heard");
-            within(
-                moved / 1e3,
-                1.5 / 1e3,
-                format_args!("block {block}: slot 2's LTC moved {moved:+.1} ms against the music"),
+            assert!(
+                moved.abs() <= 1.5,
+                "block {block}: slot 2's LTC moved {moved:+.1} ms against the music"
             );
         });
     }

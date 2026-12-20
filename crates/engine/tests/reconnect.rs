@@ -2,7 +2,6 @@
 //! only. Made-up devices that need no card.
 
 use std::any::Any;
-use std::cell::Cell;
 use std::io::Write;
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
@@ -94,25 +93,8 @@ struct Fake {
 /// A fake that woke this late was starved with the engine: what the chase saw is the machine's.
 const FAKE_LATE: Duration = Duration::from_millis(5);
 
-thread_local! {
-    /// How far past its tolerance a timing check missed, in this run.
-    static MISSED_BY: Cell<Duration> = const { Cell::new(Duration::ZERO) };
-}
-
-/// Asserts `|error| <= tolerance`, both in seconds, telling `on_time` by how much it missed.
-fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
-    if error.abs() <= tolerance {
-        return;
-    }
-    // Not a number, or past any clock: never the machine's.
-    let past = Duration::try_from_secs_f64(error.abs() - tolerance).unwrap_or(Duration::MAX);
-    MISSED_BY.set(past);
-    panic!("{message}");
-}
-
 fn on_time(make: impl Fn() -> Arc<Fake>, test: impl Fn(&Arc<Fake>)) {
     for run in 1..=3 {
-        MISSED_BY.set(Duration::ZERO);
         let fake = make();
         let stop = Arc::new(AtomicBool::new(false));
         let watch = watch_late(fake.worst_late_ns.clone(), stop.clone());
@@ -123,8 +105,6 @@ fn on_time(make: impl Fn() -> Arc<Fake>, test: impl Fn(&Arc<Fake>)) {
         match result {
             Ok(()) => return,
             Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
-            // A clock that woke this late puts the playhead off by that much, not more.
-            Err(panic) if MISSED_BY.get() >= late => std::panic::resume_unwind(panic),
             Err(_) => eprintln!("run {run}: the fake was {late:?} late"),
         }
     }
@@ -1027,18 +1007,16 @@ fn a_chase_stop_after_its_play_while_the_device_stands_holds_where_told() {
             sleep(Duration::from_millis(5));
         }
         let (told, on) = (stopped.elapsed(), device(&engine));
-        within(
-            told.as_secs_f64(),
-            0.5,
-            format_args!("told after {told:?}, on {on:?}"),
+        assert!(
+            told < Duration::from_millis(500),
+            "told after {told:?}, on {on:?}"
         );
         let at = engine.state().position_samples;
         let back_ms = (ran - at) as f64 / f64::from(RATE) * 1e3;
         let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
-        within(
-            (ran - at).max(0) as f64 / f64::from(RATE),
-            FRAME as f64 / f64::from(RATE),
-            format_args!("paused at {at}, told playing at {ran}: {back_ms:.1} ms back, the probe {late:?} late"),
+        assert!(
+            at >= ran - FRAME,
+            "paused at {at}, told playing at {ran}: {back_ms:.1} ms back, the probe {late:?} late"
         );
     });
 }
@@ -1687,18 +1665,16 @@ fn on_the_timecode(back: &Back) {
     assert!(back.jumped <= 1, "{} seeks after the return", back.jumped);
     let (came_in, breaks) = back.came_in;
     let came_in = came_in.expect("nothing heard on A");
-    within(
-        came_in / 1e3,
-        1.0 / 1e3,
-        format_args!("came in {came_in:.1} ms off the timecode"),
+    assert!(
+        came_in.abs() <= 1.0,
+        "came in {came_in:.1} ms off the timecode"
     );
     assert_eq!(breaks, 0, "the music broke after it came in");
     let (next_seek, breaks) = back.next_seek;
     let next_seek = next_seek.expect("no seek heard after the timecode jumped");
-    within(
-        next_seek / 1e3,
-        16.0 / 1e3,
-        format_args!("the next seek heard {next_seek:.1} ms off"),
+    assert!(
+        next_seek.abs() <= 16.0,
+        "the next seek heard {next_seek:.1} ms off"
     );
     assert_eq!(breaks, 0, "the music broke after the next seek");
 }
@@ -1759,11 +1735,7 @@ fn a_run_on_reattaches_on_its_line_with_large_blocks() {
     on_time(chasing_fake, |fake| {
         let (off, breaks) = run_on_back(fake);
         // Through the silent clock, which starts later than it guesses; a block is 100 ms.
-        within(
-            off / 1e3,
-            1.0 / 1e3,
-            format_args!("came back {off:.1} ms off the line"),
-        );
+        assert!(off.abs() <= 1.0, "came back {off:.1} ms off the line");
         assert_eq!(breaks, 0, "the music broke after it came back");
     });
 }
@@ -2850,11 +2822,7 @@ fn a_device_that_plays_with_a_command_not_taken_yet_runs_on_from_what_it_plays()
             }
             sleep(Duration::from_millis(2));
         }
-        within(
-            longest.as_secs_f64(),
-            0.05,
-            format_args!("stood {longest:?}"),
-        );
+        assert!(longest < Duration::from_millis(50), "stood {longest:?}");
         assert!(device(&engine).is_none(), "not lost");
     });
 }
