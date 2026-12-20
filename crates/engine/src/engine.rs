@@ -2604,6 +2604,14 @@ struct Probe {
 }
 
 impl Chase {
+    /// Kept in the chaser: what one poll takes, the next part of the tick still sees.
+    fn take_in(&mut self) {
+        self.source.poll(&mut self.samples);
+        for sample in self.samples.drain(..) {
+            self.chaser.push(sample);
+        }
+    }
+
     /// What it learnt no longer holds: another output, or resyncs that keep coming.
     fn learn_again(&mut self) {
         self.learnt = false;
@@ -6533,9 +6541,10 @@ impl Control {
             }
         }
         self.ltc_tick();
+        let held = self.chase_stop();
         self.report();
         self.follow_delay();
-        self.chase_tick();
+        self.chase_tick(held);
         let retired = self.retired_maps.len() as u64;
         self.public.retired_maps.store(retired, Ordering::Relaxed);
     }
@@ -6581,14 +6590,29 @@ impl Control {
         }
     }
 
-    fn chase_tick(&mut self) {
+    /// Before the report: a late tick would tell the line run on past the stop, then go back.
+    fn chase_stop(&mut self) -> bool {
+        let Some(chase) = self
+            .chase
+            .as_mut()
+            .filter(|chase| chase.mode == ChaseMode::Chase)
+        else {
+            return false;
+        };
+        chase.take_in();
+        let ChaseState::Stopped { rate, frame } = chase.chaser.state_at(Instant::now()) else {
+            return false;
+        };
+        self.hold_stopped(rate, frame);
+        true
+    }
+
+    /// `held`: the stop was held already this tick, and is not sent twice.
+    fn chase_tick(&mut self, held: bool) {
         let Some(chase) = &mut self.chase else {
             return;
         };
-        chase.source.poll(&mut chase.samples);
-        for sample in chase.samples.drain(..) {
-            chase.chaser.push(sample);
-        }
+        chase.take_in();
         let now = Instant::now();
         let state = chase.chaser.state_at(now);
         let jumped = chase.chaser.take_jump();
@@ -6629,7 +6653,7 @@ impl Control {
         });
         self.publish_status();
         if mode == ChaseMode::Chase {
-            self.drive(state, jumped, now);
+            self.drive(state, jumped, now, held);
         }
     }
 
@@ -6643,7 +6667,7 @@ impl Control {
             .map(|track| track.id.clone())
     }
 
-    fn drive(&mut self, state: ChaseState, jumped: bool, now: Instant) {
+    fn drive(&mut self, state: ChaseState, jumped: bool, now: Instant, held: bool) {
         let Some(spec) = self.spec.clone() else {
             return;
         };
@@ -6803,11 +6827,8 @@ impl Control {
                     self.chase_seek(seek, now, lead);
                 }
             }
-            ChaseState::Stopped { rate, frame } => {
-                let samples = track_samples(frame as f64, rate, &spec);
-                let samples = (samples.round() as i64).clamp(0, end);
-                self.hold_at(samples);
-            }
+            ChaseState::Stopped { .. } if held => {}
+            ChaseState::Stopped { rate, frame } => self.hold_stopped(rate, frame),
             ChaseState::NoSignal => {
                 self.drop_waiting_play();
                 if self.playing() || self.plays_on_line() {
@@ -6910,6 +6931,14 @@ impl Control {
         if let Some(chase) = &mut self.chase {
             chase.probe = Some(Probe { applied_at, lead });
         }
+    }
+
+    fn hold_stopped(&mut self, rate: FrameRate, frame: u64) {
+        let Some(spec) = &self.spec else {
+            return;
+        };
+        let samples = track_samples(frame as f64, rate, spec);
+        self.hold_at((samples.round() as i64).clamp(0, spec.frames as i64));
     }
 
     /// Paused at `position`, sent once.

@@ -15,8 +15,8 @@ use cuebo_engine::chase::{
 };
 use cuebo_engine::outputs::{no_device_named, DeviceRef, Devices, Health, Opened, Renderer};
 use cuebo_engine::{
-    ChannelSource, ChaseMode, DeviceInfo, EndAction, Engine, Levels, Loader, LoopRange,
-    LtcRenderer, LtcSlot, LtcSlotState, LtcSlotStatus, Media, MediaError, MediaInfo,
+    ChannelSource, ChaseMode, DeviceInfo, EndAction, Engine, EngineEvent, Levels, Loader,
+    LoopRange, LtcRenderer, LtcSlot, LtcSlotState, LtcSlotStatus, Media, MediaError, MediaInfo,
     MusicSlotState, OpenDevice, Problem, Status, StreamConfig, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
@@ -88,6 +88,10 @@ struct Fake {
     /// How long the engine's control thread is held at its next event, in ms.
     holds_control_ms: Arc<AtomicU64>,
     control_held: Arc<AtomicBool>,
+    /// Held only at a status event: the chase publishes one after its poll.
+    holds_at_status: Arc<AtomicBool>,
+    /// Every transport state the engine told, in order.
+    told: Arc<Mutex<Vec<(Status, i64)>>>,
 }
 
 /// A fake that woke this late was starved with the engine: what the chase saw is the machine's.
@@ -493,13 +497,27 @@ fn start(fake: &Arc<Fake>) -> Engine {
 fn start_loading(fake: &Arc<Fake>, loader: Loader) -> Engine {
     let devices: Arc<dyn Devices> = fake.clone();
     let (hold, held) = (fake.holds_control_ms.clone(), fake.control_held.clone());
-    Engine::start_with_devices(loader, devices, StreamConfig::in_memory_only(), move |_| {
-        let ms = hold.swap(0, Ordering::SeqCst);
-        if ms > 0 {
-            held.store(true, Ordering::SeqCst);
-            sleep(Duration::from_millis(ms));
-        }
-    })
+    let (at_status, told) = (fake.holds_at_status.clone(), fake.told.clone());
+    Engine::start_with_devices(
+        loader,
+        devices,
+        StreamConfig::in_memory_only(),
+        move |event| {
+            if let EngineEvent::Transport(state) = &event {
+                told.lock()
+                    .unwrap()
+                    .push((state.status, state.position_samples));
+            }
+            if at_status.load(Ordering::SeqCst) && !matches!(event, EngineEvent::Status(_)) {
+                return;
+            }
+            let ms = hold.swap(0, Ordering::SeqCst);
+            if ms > 0 {
+                held.store(true, Ordering::SeqCst);
+                sleep(Duration::from_millis(ms));
+            }
+        },
+    )
 }
 
 /// Holds the engine's control thread `ms` from its next event on, as a loaded machine can.
@@ -1019,6 +1037,99 @@ fn a_chase_stop_after_its_play_while_the_device_stands_holds_where_told() {
             "paused at {at}, told playing at {ran}: {back_ms:.1} ms back, the probe {late:?} late"
         );
     });
+}
+
+/// The timecode stops while the control thread is held past a tick, with "A" standing: the
+/// late tick holds at the stop before it tells the line run on, not after.
+#[test]
+fn a_chase_stop_seen_on_a_late_tick_while_the_device_stands_is_told_with_no_step_back() {
+    let fake = chasing_fake();
+    let (engine, sent) = chasing(&fake);
+    sleep(Duration::from_millis(1_000));
+    sent.stopped.store(true, Ordering::SeqCst);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    sleep(Duration::from_millis(300));
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(300));
+    let started = Instant::now();
+    sent.stopped.store(false, Ordering::SeqCst);
+    told_playing_at_once(&engine, started);
+    sleep(Duration::from_millis(300));
+    fake.holds_at_status.store(true, Ordering::SeqCst);
+    // From the last state told before the hold.
+    let from = fake.told.lock().unwrap().len() - 1;
+    // Held after the chase's poll: the stop is first seen on the next tick, 150 ms late.
+    hold_control(&fake, 150);
+    sent.stopped.store(true, Ordering::SeqCst);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    let told = fake.told.lock().unwrap()[from..].to_vec();
+    let paused = told
+        .iter()
+        .position(|(status, _)| *status == Status::Paused);
+    let paused = paused.expect("told paused");
+    let ran = told[..paused]
+        .iter()
+        .map(|(_, at)| *at)
+        .max()
+        .expect("told playing");
+    let at = told[paused].1;
+    let back_ms = (ran - at) as f64 / f64::from(RATE) * 1e3;
+    assert!(
+        at >= ran - FRAME,
+        "paused at {at}, told playing at {ran}: {back_ms:.1} ms back, told {told:?}"
+    );
+}
+
+/// The timecode runs again right after a stop: the chase plays on with it, not held where it
+/// stopped.
+#[test]
+fn a_chase_stop_then_the_timecode_at_once_again_plays_on_the_timecode() {
+    let fake = chasing_fake();
+    let (engine, sent) = chasing(&fake);
+    sleep(Duration::from_millis(1_000));
+    sent.stopped.store(true, Ordering::SeqCst);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    let started = Instant::now();
+    sent.stopped.store(false, Ordering::SeqCst);
+    told_playing_at_once(&engine, started);
+    sleep(Duration::from_millis(1_500));
+    assert_eq!(engine.state().status, Status::Playing);
+    let (off, breaks) = line_from(&fake, Instant::now() - Duration::from_millis(500), &sent);
+    let off = off.expect("nothing heard on A");
+    assert!(off.abs() <= 1.0, "heard {off:.1} ms off the timecode");
+    assert_eq!(breaks, 0, "the music broke after the chase played again");
+}
+
+/// A stopped timecode only followed: the app's play is not held where it stopped.
+#[test]
+fn a_stopped_timecode_only_followed_leaves_the_play_alone() {
+    let fake = chasing_fake();
+    let engine = start_loading(&fake, ramp());
+    engine.set_device(Some("A"));
+    engine.load(1, Some(spec()));
+    let source = Box::new(Timecode25 {
+        origin: Instant::now(),
+        emitted: 0,
+        stopped: Arc::new(AtomicBool::new(true)),
+        skipped: Arc::default(),
+        stood: None,
+    });
+    engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Follow)));
+    wait_until("the timecode stopped", || {
+        engine
+            .status()
+            .timecode_in
+            .is_some_and(|status| matches!(status.state, ChaseState::Stopped { .. }))
+    });
+    engine.play(2);
+    wait_until("play", || engine.state().status == Status::Playing);
+    let from = fake.told.lock().unwrap().len();
+    sleep(Duration::from_millis(500));
+    let told = fake.told.lock().unwrap()[from..].to_vec();
+    assert!(
+        told.iter().all(|(status, _)| *status == Status::Playing),
+        "told {told:?}"
+    );
 }
 
 /// The timecode stops while "A" stands, and "A" calls back again: the transport stays where
