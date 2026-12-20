@@ -34,8 +34,17 @@ Tên nút và tên trường dưới đây viết đúng như trên giao diện 
 
 ## Cài đặt ứng dụng
 
-Cách tải bản dựng và vượt qua cảnh báo phần mềm chưa ký trên Windows và macOS có trong
-[README](../../README.vi.md#dùng-thử).
+Tải bộ cài của máy mình từ trang [Releases](https://github.com/nautiam/cuebo/releases) và
+kiểm nó với `SHA256SUMS.txt`, như ở [Tải và kiểm file](../../README.vi.md#tải-và-kiểm-file).
+Cách cài, cách vượt cảnh báo phần mềm chưa ký và cách gỡ cài đặt của từng hệ điều hành có
+trong README:
+
+- [Windows](../../README.vi.md#windows): bộ cài `.exe` hoặc `.msi`, SmartScreen.
+- [macOS](../../README.vi.md#macos): file `.dmg` theo chip, Gatekeeper.
+- [Linux](../../README.vi.md#linux): gói `.deb` hoặc `.rpm`, các gói thêm cho video.
+
+Gỡ Cuebo không xóa dự án và template của bạn; các chỗ Cuebo giữ file có trong
+[Cuebo lưu gì ở đâu](#cuebo-lưu-gì-ở-đâu).
 
 ### Hệ điều hành hỏi gì ở lần đầu
 
@@ -50,6 +59,10 @@ sau này đổi lại được.
 | Cuebo nhận **Art-Net timecode**, hoặc lệnh OSC với **Nghe trên** là một giao diện mạng ([Cài đặt > OSC](#cài-đặt--osc)) | **Tường lửa**: Windows luôn hỏi, macOS hỏi khi tường lửa đang bật. **Chỉ máy này** thì không cần hỏi. | Máy khác không gửi vào được. Trên Windows, cho phép Cuebo trong *Windows Security > Firewall & network protection > Allow an app through firewall*, ít nhất với mạng riêng (Private). Trên macOS, cho phép trong *System Settings > Network > Firewall > Options*. |
 
 Khi Cuebo còn chưa được ký, macOS có thể hỏi lại về tường lửa sau mỗi lần cập nhật.
+
+Trên Linux không có gì hỏi. Nếu tường lửa như `ufw` đang bật, hãy mở các cổng Cuebo nghe:
+cổng UDP 6454 cho Art-Net timecode, và **Cổng nghe** UDP trong
+[Cài đặt > OSC](#cài-đặt--osc) (lúc đầu là 8000) cho lệnh OSC.
 
 ## Màn hình khởi động
 

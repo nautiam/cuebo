@@ -776,10 +776,6 @@ impl Renderer {
             loop_end,
         );
         self.core.render_heard(out, wire);
-        let frames = (out.len() / self.core.channels().max(1)) as u64;
-        self.shared
-            .map
-            .rendered_until(heard_at + frames * 1_000_000_000 / rate);
         if let Some(old) = self.core.take_released() {
             let _ = self.returns.try_push(old);
         }
@@ -805,6 +801,11 @@ impl Renderer {
                 self.shared.map.publish_wrap(anchor, loop_end);
             }
         }
+        // After the jumps: a reader told this buffer rendered must find their anchors (#67).
+        let frames = (out.len() / self.core.channels().max(1)) as u64;
+        self.shared
+            .map
+            .rendered_until(heard_at + frames * 1_000_000_000 / rate);
         if landed_on || after.status != before.status || after.advances != before.advances {
             self.record();
         }
@@ -2219,8 +2220,9 @@ fn wait_for_all_blocks(targets: &[(&BlockStream, i64)], newer: impl Fn() -> bool
     all
 }
 
-/// Runs `work` at low priority, on a thread of its own: a thread starts at the priority of the
-/// one that starts it, so the readers of the music must start from a thread at normal priority.
+/// Runs `work` at the decode priority, on a thread of its own: a thread starts at the priority
+/// of the one that starts it, so the readers of the music must start from a thread at normal
+/// priority.
 fn at_low_priority<T: Send>(
     work: impl FnOnce() -> Result<T, MediaError> + Send,
 ) -> Result<T, MediaError> {
@@ -2229,7 +2231,7 @@ fn at_low_priority<T: Send>(
             .name("cuebo-decode".into())
             .spawn_scoped(scope, || {
                 // A refusal leaves it at normal priority, which is no harm.
-                let _ = set_current_thread_priority(ThreadPriority::Min);
+                let _ = set_current_thread_priority(decode_priority());
                 work()
             })
             .map_err(|error| MediaError::Io(error.to_string()))?;
@@ -2237,6 +2239,18 @@ fn at_low_priority<T: Send>(
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     })
+}
+
+// Below normal, Windows leaves the thread waiting for its starvation boost, 2-4 s on a busy
+// machine (#73).
+#[cfg(windows)]
+fn decode_priority() -> ThreadPriority {
+    ThreadPriority::Os(thread_priority::windows::WinAPIThreadPriority::Normal.into())
+}
+
+#[cfg(not(windows))]
+fn decode_priority() -> ThreadPriority {
+    ThreadPriority::Min
 }
 
 /// `frames` at the engine's rate, for the room the cache needs.
@@ -7511,6 +7525,18 @@ mod tests {
     use crate::slot_follow::{follow, FollowConfig, FollowMode};
     use std::io::Write;
 
+    #[cfg(windows)]
+    #[test]
+    fn music_is_decoded_at_normal_priority_on_windows() {
+        use thread_priority::windows::WinAPIThreadPriority;
+        let decoding = at_low_priority(|| {
+            thread_priority::get_current_thread_priority()
+                .map_err(|error| MediaError::Io(format!("{error:?}")))
+        });
+        let normal = ThreadPriority::Os(WinAPIThreadPriority::Normal.into());
+        assert_eq!(decoding.unwrap(), normal);
+    }
+
     #[test]
     fn a_found_device_is_another_by_its_id_or_the_raw_id_of_the_label() {
         let device = |label: &str, id: Option<&str>| DeviceRef {
@@ -8020,6 +8046,68 @@ mod tests {
 
     fn push(link: &mut Link, command: Command) {
         assert!(link.commands.try_push(command).is_ok());
+    }
+
+    /// Each block jumps back once in its middle: told rendered to its end, the map must already
+    /// hold that jump, never only the anchor the block began with (#67).
+    #[test]
+    fn a_block_told_rendered_has_its_loop_jump_on_the_map() {
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+        let track = Some(counted("t", 200_000));
+        push(&mut link, Command::Load { seq: 1, track });
+        // The shortest loop, one frame at 25 fps, rendered a loop's length at a time.
+        let frames = 1_920;
+        push(
+            &mut link,
+            Command::Seek {
+                seq: 2,
+                position: frames / 2,
+            },
+        );
+        let span = Some((0, frames));
+        push(&mut link, Command::Loop { loads: 1, span });
+        push(&mut link, Command::Play { seq: 3 });
+        let block_nanos = frames as u64 * 1_000_000_000 / 48_000;
+        let heard = |block: u64| 1_000_000_000 + block * block_nanos;
+        let done = AtomicBool::new(false);
+        let stale = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut out = vec![0.0; 2 * frames as usize];
+                for block in 0..20_000 {
+                    if done.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    renderer.render(&mut out, heard(block));
+                }
+                done.store(true, Ordering::Relaxed);
+            });
+            let (mut stale, mut reads, mut last) = (None, 0, 0);
+            while !done.load(Ordering::Relaxed) {
+                let (anchor, until) = link.shared.map.read_with_rendered_until();
+                if until == u64::MAX || until <= heard(8) {
+                    continue;
+                }
+                // Blocks read while the render runs: spun only between them, it reads none mid-way.
+                reads += u64::from(until != last);
+                last = until;
+                // Past the first blocks, an anchor a whole block behind its until is a block's
+                // start whose jump is not on the map yet.
+                if until.saturating_sub(anchor.at_nanos) >= block_nanos {
+                    stale = Some((anchor, until));
+                    done.store(true, Ordering::Relaxed);
+                }
+            }
+            (stale, reads)
+        });
+        let (stale, reads) = stale;
+        assert_eq!(stale, None, "told rendered before its jump was on the map");
+        if reads < 1_000 {
+            let test = thread::current().name().unwrap_or("?").to_string();
+            let _ = writeln!(
+                std::io::stderr(),
+                "{test} not checked: the reader barely ran ({reads} blocks read)"
+            );
+        }
     }
 
     #[test]

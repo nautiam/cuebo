@@ -620,7 +620,8 @@ fn a_missing_port_is_reported_not_fatal() {
         port: Some("no such port".into()),
         offset_frames: 0,
     });
-    let until = Instant::now() + Duration::from_secs(1);
+    // The first run on a cold Windows runner can take over 1 s to fail the port.
+    let until = Instant::now() + Duration::from_secs(5);
     while !matches!(engine.status().mtc, OutputState::Failed(_)) && Instant::now() < until {
         sleep(Duration::from_millis(5));
     }

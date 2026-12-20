@@ -472,6 +472,11 @@ fn the_next_track_sends_from_its_first_sample_inside_a_buffer() {
 }
 
 #[test]
+fn the_next_track_sends_from_its_first_sample_inside_a_4096_sample_buffer() {
+    timed(|| next_track_on_big_buffers(4_096, 1_024));
+}
+
+#[test]
 fn a_cue_before_the_switch_goes_out_on_a_device_that_renders_far_ahead() {
     // The switch to B is rendered some 340 ms before it is heard: before A's cue at 0.1 s (#69).
     timed(|| next_track_on_big_buffers(BUFFER, 8_192));
@@ -481,7 +486,8 @@ fn next_track_on_big_buffers(frames: usize, ahead: u64) -> Vec<Timing> {
     let (engine, starts) = on_big_buffers(frames, ahead);
     let mut show = Show::on(engine, &[0], vec![], false);
     let timing = next_track_from_its_first_sample(&mut show);
-    if !show.marks().contains(&1) {
+    // Near a buffer's end only the timing goes unchecked, never which marks went out.
+    if show.marks() != [1, 2, 3] {
         return timing;
     }
     let switch = show.when(1).at + Duration::from_millis(200);
@@ -551,6 +557,11 @@ impl PacketSink for ArtnetRecorder {
 #[test]
 fn artnet_sends_the_next_track_from_its_first_sample_inside_a_buffer() {
     timed(|| artnet_into_b(4_096, 1_024));
+}
+
+#[test]
+fn artnet_sends_the_next_track_from_its_first_sample_inside_a_1024_sample_buffer() {
+    timed(|| artnet_into_b(1_024, 1_024));
 }
 
 #[test]
@@ -667,7 +678,8 @@ fn far_ahead_into_b(sending: impl FnOnce(&Engine)) -> Show {
     show
 }
 
-/// Under `STALL`, a stall never drops a cue: only timing checks need the 1 ms.
+/// A stall under `STALL` drops no cue far from a switch, but may drop one near it: A's last
+/// Art-Net frame, 33 ms before, or C's cue at 0.0. Timing checks need the 1 ms.
 const STALL: Duration = Duration::from_millis(50);
 
 fn overslept(show: &mut Show, most: Duration) -> Option<Timing> {
@@ -937,6 +949,45 @@ fn a_load_of_the_next_track_just_cleared_drops_the_rest_of_a() {
 }
 
 #[test]
+fn a_track_loaded_while_playing_and_played_150_ms_later_sends_its_first_cue() {
+    timed(|| load_while_playing_then_play(Duration::from_millis(150)));
+}
+
+/// A plays past its cue, B is loaded over it and played `after` later.
+fn load_while_playing_then_play(after: Duration) -> Vec<Timing> {
+    let mut show = Show::on(on_big_buffers(BUFFER, 8_192).0, &[0], vec![], false);
+    show.engine.set_osc_events("a", vec![cue(0.3, 0, 1)]);
+    show.engine.set_osc_events("b", vec![cue(0.0, 0, 2)]);
+    show.seq += 1;
+    show.engine.load(show.seq, Some(track("a", "a.wav", 1.0)));
+    show.wait(|state| state.track_id.as_deref() == Some("a"));
+    show.play();
+    show.wait_sent(1);
+    show.seq += 1;
+    show.engine.load(show.seq, Some(track("b", "b.wav", 30.0)));
+    show.wait(|state| state.track_id.as_deref() == Some("b"));
+    sleep(after);
+    show.play();
+    // B's cue is heard some two big buffers after the play.
+    let until = Instant::now() + Duration::from_secs(2);
+    while show.marks().len() < 2 && Instant::now() < until {
+        sleep(Duration::from_millis(1));
+    }
+    if let Some(unseen) = overslept(&mut show, STALL) {
+        return vec![unseen];
+    }
+    let (marks, state) = (show.marks(), show.engine.state());
+    if marks != [1, 2] {
+        return vec![Timing::Off(format!(
+            "sent {marks:?}, B at {:.3} s, {:?}",
+            state.position_samples as f64 / f64::from(SR),
+            state.status
+        ))];
+    }
+    vec![Timing::Held]
+}
+
+#[test]
 fn muted_sends_nothing_and_unmuting_sends_nothing_missed() {
     let mut show = Show::new(&[0], vec![], true);
     show.load(vec![cue(0.2, 0, 1), cue(0.8, 0, 2)]);
@@ -1089,6 +1140,8 @@ impl Devices for BigBuffers {
         let (buffer, ahead) = (self.frames, self.ahead);
         let (starts, rendered) = (self.starts.clone(), self.rendered.clone());
         let health = Arc::new(Health::default());
+        // As a real device reports it: without one, 170 ms between callbacks looks like a stall.
+        health.note_latency(buffer as u64 * 1_000_000_000 / u64::from(SR), buffer);
         let stop = Arc::new(AtomicBool::new(false));
         let (stopping, beat) = (stop.clone(), health.clone());
         let thread = std::thread::spawn(move || {
