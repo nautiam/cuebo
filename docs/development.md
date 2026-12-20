@@ -12,17 +12,33 @@ How to build Cuebo, run it, and check a change. How the parts fit together is in
 | Node.js | 22 | |
 | pnpm | 10 | CI uses 10.30.3. |
 
-On Linux, also the development files for audio and for the webview. On Debian and
-Ubuntu:
+### Linux
+
+The development files for audio and for the webview. On Debian and Ubuntu (CI uses
+Ubuntu 22.04):
 
 ```
 sudo apt-get install -y libasound2-dev pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev libssl-dev
 ```
 
-Windows needs the Microsoft C++ build tools and WebView2 (part of Windows 10 and 11);
-macOS needs the Xcode command line tools. Tauri's own
-[prerequisites page](https://tauri.app/start/prerequisites/) has the details for each
-system.
+Without them, part of the checks still runs: see
+[On a Linux machine without the system packages](#on-a-linux-machine-without-the-system-packages).
+
+### Windows
+
+The Microsoft C++ build tools (Visual Studio Build Tools, with *Desktop development with
+C++*), and Rust's MSVC toolchain, which rustup picks on Windows. WebView2 is part of
+Windows 10 and 11. The release build adds `-C target-feature=+crt-static`
+(`.github/workflows/release.yml`), so its installers need no Visual C++ runtime.
+
+### macOS
+
+The Xcode command line tools (`xcode-select --install`). CI builds both
+`aarch64-apple-darwin` and `x86_64-apple-darwin`; add the other one with
+`rustup target add` to build it on one Mac.
+
+Tauri's own [prerequisites page](https://tauri.app/start/prerequisites/) has the details for
+each system.
 
 ## Run it
 
