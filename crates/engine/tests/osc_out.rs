@@ -479,7 +479,8 @@ fn next_track_on_big_buffers(frames: usize, ahead: u64) -> Vec<Timing> {
     let (engine, starts) = on_big_buffers(frames, ahead);
     let mut show = Show::on(engine, &[0], vec![], false);
     let timing = next_track_from_its_first_sample(&mut show);
-    if !show.marks().contains(&1) {
+    // Near a buffer's end only the timing goes unchecked, never which marks went out.
+    if show.marks() != [1, 2, 3] {
         return timing;
     }
     let switch = show.when(1).at + Duration::from_millis(200);
