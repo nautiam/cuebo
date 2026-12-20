@@ -618,7 +618,8 @@ struct Applied {
     /// Changes queued so far: the end of a track queues one without a command.
     records: u64,
     /// When the end of the last render before this snapshot is heard. Read with it: the map's
-    /// can be a render later (#74).
+    /// can be a render later (#74). Read only from the published state: a recorded change's is
+    /// the render before it.
     until: u64,
 }
 
