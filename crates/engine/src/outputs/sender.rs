@@ -195,6 +195,8 @@ impl SwitchWatch {
     /// A new feed on the same clock replaces `old`: when it is the switch `old` promised, the
     /// loads that switch starts from.
     fn feed_changed<T: PartialEq>(&mut self, old: &Feed<T>, new: &Feed<T>) -> Option<u64> {
+        // A load asked for after a switch was promised replaces the track it switched to.
+        self.carried.retain(|(from, _)| new.loaded < *from);
         let (track, from, first) = old.next.as_ref()?;
         let unseen = self.last.is_none_or(|last| last.loads < *from);
         let carried = unseen
@@ -688,6 +690,23 @@ mod tests {
             Some((-2_400, 1_055_000_000))
         );
         assert_eq!(watch.see(&c, heard(3, 4_800, 1_155_000_000)), None);
+    }
+
+    #[test]
+    fn loading_another_track_after_the_switch_was_fed_is_not_that_switch() {
+        let map = Arc::new(TimeMap::default());
+        let a = feed(&map, 1, Some((2, -1_200)));
+        let mut watch = SwitchWatch::default();
+        assert_eq!(watch.see(&a, heard(1, 96_000, 1_000_000_000)), None);
+        let b = feed(&map, 2, None);
+        assert_eq!(watch.feed_changed(&a, &b), Some(2));
+        let other = Feed {
+            track: Some((FrameRate::F25, 90_000)),
+            loaded: 3,
+            ..feed(&map, 3, None)
+        };
+        assert_eq!(watch.feed_changed(&b, &other), None);
+        assert_eq!(watch.see(&other, heard(3, 0, 1_030_000_000)), None);
     }
 
     #[test]
