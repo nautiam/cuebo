@@ -4665,11 +4665,13 @@ impl Control {
         let view = self.view_of(applied.loads)?;
         let snapshot = applied.snapshot;
         let mut position = snapshot.position;
-        let mut until = u64::MAX;
+        let (mut until, mut switched) = (u64::MAX, false);
         // Just installed, not followed yet: its own map says when what it rendered is heard.
         if self.smoother.generation() != Some(snapshot.generation) {
             let anchor;
             (anchor, until) = self.link.shared.map.read_with_rendered_until();
+            // Short of `until` only "b" waits for "a" to end: a seek there lands as it did.
+            switched = anchor.loads != applied.loads;
             self.smoother.update(anchor);
         }
         let nanos = at.saturating_duration_since(self.epoch).as_nanos() as u64;
@@ -4683,8 +4685,6 @@ impl Control {
         } else if snapshot.status == Status::Playing && past_end {
             // Switched inside the last block: its anchor comes with the next, which a lost
             // device never renders. The snapshot is where that block ends, heard at `until`.
-            // Short of `until` only "b" waits for "a" to end: a seek there lands as it did.
-            let switched = self.link.shared.map.read().loads != applied.loads;
             if until != u64::MAX && (nanos >= until || switched) {
                 position += ((nanos as f64 - until as f64) / rate) as i64;
             }

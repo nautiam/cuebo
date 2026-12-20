@@ -1856,6 +1856,61 @@ fn a_device_back_heard_sooner_while_a_run_on_waits_for_the_next_track_waits_ther
     on_time(|fake| back_while_a_run_on_waits(fake, 10_000_000));
 }
 
+/// Lost heard late on the block "b" began in, with "b" decoding again slowly at the silent
+/// clock's rate: its run on waits with no music for it yet, and still plays it on, on the line,
+/// in silence and once the device is back.
+#[test]
+fn a_device_heard_late_lost_as_b_began_with_b_slow_again_plays_it_on() {
+    on_time(|fake| {
+        fake.latency_ns.store(200_000_000, Ordering::SeqCst);
+        let a = 96_100;
+        let b_slow_in_silence = |name: &str, media: &mut Media| {
+            b_sounds(name, media);
+            if name == "b.wav" && media.sample_rate == 48_000 {
+                sleep(Duration::from_millis(250));
+            }
+        };
+        let mut silent = None;
+        let run = stalled_once_heard(
+            fake,
+            a,
+            Duration::ZERO,
+            b_slow_in_silence,
+            |engine, fake| {
+                let watching = AtomicBool::new(true);
+                let stopped = std::thread::scope(|scope| {
+                    let watch = scope.spawn(|| {
+                        let mut stopped = false;
+                        while watching.load(Ordering::SeqCst) {
+                            stopped |= engine.state().status == Status::Stopped;
+                            sleep(Duration::from_millis(1));
+                        }
+                        stopped
+                    });
+                    lose(engine, fake);
+                    fake.stalls_once_heard.store(false, Ordering::SeqCst);
+                    fake.stalled.store(false, Ordering::SeqCst);
+                    // Past the run on's wait and the music of "b", short of the device coming back.
+                    nap(Duration::from_millis(290));
+                    silent = Some(engine.state());
+                    found_again(engine, fake);
+                    watching.store(false, Ordering::SeqCst);
+                    watch.join().unwrap()
+                });
+                assert!(!stopped, "told Stopped: {:?}", engine.state());
+            },
+        );
+        let silent = silent.unwrap();
+        assert_eq!(silent.status, Status::Playing, "{silent:?}");
+        let off = line_of_after(&silent, a) - run.before;
+        assert!(off.abs() < 600.0, "{off:.0} samples off in silence");
+        assert_eq!(run.after.status, Status::Playing, "{:?}", run.after);
+        assert_eq!(run.after.track_id.as_deref(), Some("b"), "{:?}", run.after);
+        let off = line_of_after(&run.after, a) - run.before;
+        assert!(off.abs() < 600.0, "{off:.0} samples off");
+    });
+}
+
 #[test]
 fn a_device_lost_once_the_end_is_heard_plays_the_next_track_on() {
     on_time(|fake| {
