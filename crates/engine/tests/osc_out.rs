@@ -492,7 +492,7 @@ type Starts = Arc<Mutex<Vec<Instant>>>;
 
 /// When each buffer's first sample is heard.
 fn on_big_buffers(frames: usize, ahead: u64) -> (Engine, Starts) {
-    let (engine, starts, _) = on_big_buffers_with(frames, ahead, |_| {});
+    let (engine, starts, _, _) = on_big_buffers_with(frames, ahead, |_| {});
     (engine, starts)
 }
 
@@ -501,19 +501,27 @@ fn on_big_buffers_with(
     frames: usize,
     ahead: u64,
     events: impl Fn(EngineEvent) + Send + 'static,
-) -> (Engine, Starts, Starts) {
+) -> (Engine, Starts, Starts, Arc<Plug>) {
     let (starts, rendered) = (Starts::default(), Starts::default());
+    let plug = Arc::<Plug>::default();
     let devices = BigBuffers {
         frames,
         ahead,
         starts: starts.clone(),
         rendered: rendered.clone(),
+        plug: Arc::clone(&plug),
     };
     let engine = Engine::start_with_devices(
         silence(),
         Arc::new(devices),
         StreamConfig::in_memory_only(),
-        events,
+        {
+            let plug = plug.clone();
+            move |event| {
+                plug.hold(&event);
+                events(event)
+            }
+        },
     );
     engine.set_device(Some("big"));
     // Played before it opens, the track would move onto it mid-way: a clock change of its own.
@@ -522,7 +530,7 @@ fn on_big_buffers_with(
         assert!(Instant::now() < until, "big never opened");
         sleep(Duration::from_millis(1));
     }
-    (engine, starts, rendered)
+    (engine, starts, rendered, plug)
 }
 
 /// A switch this near a buffer's end is anchored about as soon by the buffer after: such a run
@@ -783,7 +791,7 @@ struct Gate {
 #[derive(Default)]
 struct Held {
     armed: bool,
-    at: Option<(Instant, TransportState)>,
+    at: Option<TransportState>,
     released: bool,
 }
 
@@ -797,7 +805,7 @@ impl Gate {
         if !held.armed || held.at.is_some() || (on_a && state.position_samples < at(0.5)) {
             return;
         }
-        held.at = Some((Instant::now(), state));
+        held.at = Some(state);
         self.turned.notify_all();
         while !held.released {
             held = self.turned.wait(held).unwrap();
@@ -808,7 +816,7 @@ impl Gate {
         self.held.lock().unwrap().armed = true;
     }
 
-    fn held(&self) -> (Instant, TransportState) {
+    fn held(&self) -> TransportState {
         let held = self.held.lock().unwrap();
         let (held, _) = self
             .turned
@@ -825,26 +833,36 @@ impl Gate {
 
 #[test]
 fn clearing_the_next_track_as_the_switch_is_rendered_keeps_the_rest_of_a() {
-    rest_of_a_as_the_switch_is_rendered(|engine| engine.set_next(None, EndAction::Stop));
+    rest_of_a_as_the_switch_is_rendered(|engine, _, _| engine.set_next(None, EndAction::Stop));
 }
 
 #[test]
 fn replacing_the_next_track_as_the_switch_is_rendered_keeps_the_rest_of_a() {
-    rest_of_a_as_the_switch_is_rendered(|engine| {
+    rest_of_a_as_the_switch_is_rendered(|engine, _, _| {
         engine.set_next(Some(track("c", "c.wav", 30.0)), EndAction::PlayNext)
     });
 }
 
-/// `change` to the next track B is taken before the switch to B is followed, in the same tick
-/// of the control thread (#70).
-fn rest_of_a_as_the_switch_is_rendered(change: impl Fn(&Engine)) {
+/// B runs on in silence from its first sample, a control tick or more late (#76).
+#[test]
+fn losing_the_device_as_the_switch_is_rendered_sends_the_rest_of_a_and_b() {
+    // Until 15 ms past the run on's due, while B is not heard yet.
+    rest_of_a_as_the_switch_is_rendered(|_, plug, switch| {
+        plug.pull(switch - Duration::from_millis(40))
+    });
+}
+
+/// `change` to the next track B (#70), or to the clock (#76), is taken before the switch to B is
+/// followed, in the same tick of the control thread.
+fn rest_of_a_as_the_switch_is_rendered(change: impl Fn(&Engine, &Plug, Instant)) {
     timed(|| {
         let gate = Arc::new(Gate::default());
         let events = gate.clone();
-        let (engine, starts, rendered) =
+        let (engine, starts, rendered, plug) =
             on_big_buffers_with(BUFFER, 8_192, move |event| events.hold(event));
         let mut show = Show::on(engine, &[0], vec![], false);
-        show.engine.set_osc_events("a", vec![cue(0.95, 0, 1)]);
+        show.engine
+            .set_osc_events("a", vec![cue(0.4, 0, 9), cue(0.95, 0, 1)]);
         show.engine.set_osc_events("b", vec![cue(0.0, 0, 2)]);
         show.seq += 1;
         show.engine.load(show.seq, Some(track("a", "one.wav", 1.0)));
@@ -853,20 +871,21 @@ fn rest_of_a_as_the_switch_is_rendered(change: impl Fn(&Engine)) {
         show.wait(|state| state.track_id.as_deref() == Some("a"));
         gate.arm();
         show.play();
-        let (held, state) = gate.held();
+        let state = gate.held();
         if state.track_id.as_deref() != Some("a") {
             gate.release();
             return vec![Timing::Unseen("B was followed before the hold".to_string())];
         }
-        let left = 1.0 - state.position_samples as f64 / f64::from(SR);
-        let switch = held + Duration::from_secs_f64(left);
+        // Sent within a ms of when it is heard, unlike the position told.
+        show.wait_sent(1);
+        let switch = show.when(9).at + Duration::from_millis(600);
         // Rendered at least 170 ms before it is heard, the switch is on the audio side by now.
         sleep(
             switch
                 .saturating_duration_since(Instant::now())
                 .saturating_sub(Duration::from_millis(140)),
         );
-        change(&show.engine);
+        change(&show.engine, &plug, switch);
         let released = Instant::now();
         gate.release();
         show.wait(|state| {
@@ -884,7 +903,7 @@ fn rest_of_a_as_the_switch_is_rendered(change: impl Fn(&Engine)) {
             )];
         }
         let marks = show.marks();
-        if marks != [1, 2] {
+        if marks != [9, 1, 2] {
             return vec![Timing::Off(format!("sent {marks:?}"))];
         }
         vec![Timing::Held]
@@ -896,7 +915,7 @@ fn a_load_of_the_next_track_just_cleared_drops_the_rest_of_a() {
     timed(|| {
         let gate = Arc::new(Gate::default());
         let events = gate.clone();
-        let (engine, _, _) = on_big_buffers_with(BUFFER, 8_192, move |event| events.hold(event));
+        let (engine, ..) = on_big_buffers_with(BUFFER, 8_192, move |event| events.hold(event));
         let mut show = Show::on(engine, &[0], vec![], false);
         show.engine
             .set_osc_events("a", vec![cue(0.3, 0, 5), cue(0.4, 0, 1)]);
@@ -1092,6 +1111,39 @@ struct BigBuffers {
     ahead: u64,
     starts: Starts,
     rendered: Starts,
+    plug: Arc<Plug>,
+}
+
+/// The device open on `BigBuffers`, to unplug.
+#[derive(Default)]
+struct Plug {
+    pulled: AtomicBool,
+    health: Mutex<Option<Arc<Health>>>,
+    held_until: Mutex<Option<Instant>>,
+}
+
+impl Plug {
+    /// The control thread, once it has told the device lost, is held until `until`.
+    fn pull(&self, until: Instant) {
+        *self.held_until.lock().unwrap() = Some(until);
+        self.pulled.store(true, Ordering::SeqCst);
+        if let Some(health) = self.health.lock().unwrap().as_ref() {
+            health.lose("unplugged".into());
+        }
+    }
+
+    fn hold(&self, event: &EngineEvent) {
+        let EngineEvent::Status(status) = event else {
+            return;
+        };
+        if status.device.is_some() {
+            return;
+        }
+        let until = self.held_until.lock().unwrap().take();
+        if let Some(until) = until {
+            sleep(until.saturating_duration_since(Instant::now()));
+        }
+    }
 }
 
 struct Rendering {
@@ -1110,6 +1162,9 @@ impl Drop for Rendering {
 
 impl Devices for BigBuffers {
     fn list(&self) -> Vec<DeviceInfo> {
+        if self.plug.pulled.load(Ordering::SeqCst) {
+            return vec![];
+        }
         vec![DeviceInfo {
             id: None,
             name: "big".into(),
@@ -1124,12 +1179,16 @@ impl Devices for BigBuffers {
         epoch: Instant,
         make: &mut dyn FnMut(u32, usize) -> Renderer,
     ) -> Result<Opened, Problem> {
+        if self.plug.pulled.load(Ordering::SeqCst) {
+            return Err(Problem::DeviceOpen("unplugged".into()));
+        }
         let mut renderer = make(SR, 2);
         let (buffer, ahead) = (self.frames, self.ahead);
         let (starts, rendered) = (self.starts.clone(), self.rendered.clone());
         let health = Arc::new(Health::default());
         // As a real device reports it: without one, 170 ms between callbacks looks like a stall.
         health.note_latency(buffer as u64 * 1_000_000_000 / u64::from(SR), buffer);
+        *self.plug.health.lock().unwrap() = Some(health.clone());
         let stop = Arc::new(AtomicBool::new(false));
         let (stopping, beat) = (stop.clone(), health.clone());
         let thread = std::thread::spawn(move || {

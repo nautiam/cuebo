@@ -68,6 +68,13 @@ fn heard_by<T>(feed: &Feed<T>, soon: Duration) -> bool {
     anchor.at_nanos != 0 && anchor.at_nanos <= soon.as_nanos() as u64 && anchor.loads >= feed.loads
 }
 
+/// Run on into, a clock stands until its run on, which may land past where the line before
+/// is: while that line plays, it goes on until the run on is heard, or what it has due is lost.
+fn runs_on_heard<T>(feed: &Feed<T>, soon: Duration, playing: bool) -> bool {
+    let stands = || !feed.map.read_at(soon.as_nanos() as u64).playing && feed.map.read().playing;
+    heard_by(feed, soon) && !(playing && stands())
+}
+
 const IDLE: Duration = Duration::from_millis(2);
 /// The longest sleep while a packet waits, so that a break is seen soon.
 const LOOK: Duration = Duration::from_millis(4);
@@ -279,7 +286,7 @@ impl<S: Schedule> Run<S> {
         let mut after_track = false;
         while !self.stop.load(Ordering::Acquire) {
             let soon = self.epoch.elapsed() + LOOK;
-            let heard = incoming.take_if(|waiting| heard_by(waiting, soon));
+            let heard = incoming.take_if(|waiting| runs_on_heard(waiting, soon, playing));
             let inbox = std::iter::from_fn(|| self.inbox.try_recv().ok());
             for next in heard.into_iter().chain(inbox) {
                 if let Some(waiting) = &incoming {
@@ -295,7 +302,7 @@ impl<S: Schedule> Run<S> {
                 }
                 // Only a new next track: what is being sent goes on undisturbed.
                 let same_clock = feed.as_ref().is_some_and(|old| one_clock(old, &next));
-                if !same_clock && next.runs_on && playing && !heard_by(&next, soon) {
+                if !same_clock && next.runs_on && playing && !runs_on_heard(&next, soon, playing) {
                     incoming = Some(next);
                     continue;
                 }
