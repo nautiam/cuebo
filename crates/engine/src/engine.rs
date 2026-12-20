@@ -2763,6 +2763,9 @@ struct Control {
     /// The number of the track taken as current: its last load, or the next switched to.
     current: u64,
     next: Option<NextTrack>,
+    /// A next track cleared or replaced, its number, and the commands sent by then: until the
+    /// audio side takes those, it may still move on to it, so the senders are told it stands.
+    cleared_next: Option<(TrackSpec, u64, u64)>,
     nexts: VecDeque<SentNext>,
     /// The last seek of the current track, as (load number, engine, track) samples.
     seek: Option<(u64, i64, i64)>,
@@ -2906,6 +2909,7 @@ impl Control {
             tracks_sent: 0,
             current: 0,
             next: None,
+            cleared_next: None,
             nexts: VecDeque::new(),
             seek: None,
             loading: None,
@@ -4041,17 +4045,25 @@ impl Control {
             track: self.spec.as_ref().map(&track),
             offset_frames,
             loads: self.current,
-            next: self.next.as_ref().and_then(|next| {
-                let from = next.from?;
-                let spec = &next.spec;
+            next: self.next_fed().map(|(spec, from)| {
                 let pre_roll = to_engine(
                     spec.pre_roll_samples as i64,
                     spec.sample_rate,
                     self.engine_rate,
                 );
-                Some((track(spec), from, -pre_roll))
+                (track(spec), from, -pre_roll)
             }),
             runs_on: self.feeding_run_on,
+        }
+    }
+
+    fn next_fed(&self) -> Option<(&TrackSpec, u64)> {
+        match &self.cleared_next {
+            Some((spec, from, _)) => Some((spec, *from)),
+            None => self
+                .next
+                .as_ref()
+                .and_then(|next| Some((&next.spec, next.from?))),
         }
     }
 
@@ -4875,6 +4887,7 @@ impl Control {
         self.tracks_sent = 0;
         self.current = 0;
         self.nexts.clear();
+        self.cleared_next = None;
         self.refresh_next();
         self.outstanding = 0;
         self.taps_outstanding = 0;
@@ -5807,6 +5820,14 @@ impl Control {
                 return;
             }
         }
+        let promised = self
+            .next
+            .as_ref()
+            .and_then(|next| Some((next.spec.clone(), next.from?)));
+        let held = promised.is_some();
+        if let Some((spec, from)) = promised {
+            self.cleared_next = Some((spec, from, u64::MAX));
+        }
         self.drop_next();
         let wanted = spec.as_ref().and_then(TrackSpec::source);
         self.keep_for_next(source, wanted);
@@ -5817,6 +5838,7 @@ impl Control {
                 end: EndAction::Stop,
                 coming: false,
             });
+            self.hold_cleared(held);
             self.feed_senders();
             return;
         };
@@ -5825,6 +5847,15 @@ impl Control {
         self.prepare_next();
         self.prepare_aux();
         self.send_next();
+        self.hold_cleared(held);
+    }
+
+    /// The next track cleared or replaced stands until the audio side takes what was sent.
+    fn hold_cleared(&mut self, held: bool) {
+        let sent = self.commands_sent + self.backlog.len() as u64;
+        if let Some(cleared) = self.cleared_next.as_mut().filter(|_| held) {
+            cleared.2 = sent;
+        }
     }
 
     fn new_next(&self, mut spec: TrackSpec, end: EndAction, pool: &mut Vec<Aux>) -> NextTrack {
@@ -6077,6 +6108,7 @@ impl Control {
         let stale = self.nexts.iter().any(|later| later.number > number);
         self.nexts.clear();
         self.current = number;
+        self.cleared_next = None;
         // The next track does not loop, even one with the same id.
         self.loop_range = None;
         let next = self.next.take();
@@ -7133,6 +7165,15 @@ impl Control {
             return;
         }
         self.follow(applied.loads);
+        // Taken by the audio side, the clearing stands: any switch before it was followed above.
+        if self
+            .cleared_next
+            .as_ref()
+            .is_some_and(|(_, _, sent)| applied.commands >= *sent)
+        {
+            self.cleared_next = None;
+            self.feed_senders();
+        }
         let map = &self.link.shared.map;
         let newest = map.read();
         self.smoother.update(newest);
