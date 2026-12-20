@@ -9,9 +9,10 @@ builds of `main` come from CI.
 
 ### Fixed
 
-- An OSC cue at the start of a track loaded while playing, after no track was loaded, is sent
-  even if the sender is held up for a few milliseconds when the track begins. Before, only a
-  track loaded after another one had that margin (#82).
+- The start of a track loaded while playing, after no track was loaded, is sent on OSC, MTC
+  and Art-Net even if the sender is held up for a few milliseconds when the track begins: an
+  OSC cue there is no longer lost. Before, only a track loaded after another one had that
+  margin (#82).
 
 ### Documentation
 
