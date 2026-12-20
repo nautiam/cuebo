@@ -544,6 +544,7 @@ fn a_go_during_a_stall_runs_the_new_cue_from_its_start() {
 
 fn a_go_during_a_stall(fake: &Arc<Fake>) {
     let engine = playing_long(fake, &Arc::default());
+    let _silent_late = SilentLate(&engine);
     sleep(Duration::from_millis(1_000));
     fake.stalled.store(true, Ordering::SeqCst);
     sleep(Duration::from_millis(500));
@@ -551,11 +552,11 @@ fn a_go_during_a_stall(fake: &Arc<Fake>) {
     engine.play(4);
     let until = Instant::now() + Duration::from_secs(4);
     while engine.status().device.is_some() && Instant::now() < until {
-        sleep(Duration::from_millis(10));
+        nap(Duration::from_millis(10));
     }
     let lost = Instant::now();
     assert!(engine.status().device.is_none(), "not lost");
-    sleep(Duration::from_millis(300));
+    nap(Duration::from_millis(300));
     let state = engine.state();
     assert_eq!(state.track_id.as_deref(), Some("b"));
     assert_eq!(state.status, Status::Playing);
@@ -632,6 +633,7 @@ fn a_seek_in_a_cue_loaded_during_a_stall_is_where_it_runs_on() {
 
 fn a_seek_in_a_cue_loaded_during_a_stall(fake: &Arc<Fake>) {
     let engine = playing_long(fake, &Arc::default());
+    let _silent_late = SilentLate(&engine);
     sleep(Duration::from_millis(500));
     fake.stalled.store(true, Ordering::SeqCst);
     sleep(Duration::from_millis(500));
@@ -640,11 +642,11 @@ fn a_seek_in_a_cue_loaded_during_a_stall(fake: &Arc<Fake>) {
     engine.play(5);
     let until = Instant::now() + Duration::from_secs(4);
     while engine.status().device.is_some() && Instant::now() < until {
-        sleep(Duration::from_millis(10));
+        nap(Duration::from_millis(10));
     }
     let lost = Instant::now();
     assert!(engine.status().device.is_none(), "not lost");
-    sleep(Duration::from_millis(300));
+    nap(Duration::from_millis(300));
     let state = engine.state();
     assert_eq!(state.track_id.as_deref(), Some("b"));
     assert_eq!(state.status, Status::Playing);
