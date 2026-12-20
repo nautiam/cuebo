@@ -50,57 +50,104 @@ What comes next is in the [roadmap](docs/roadmap.md).
 
 ## Try it
 
-1. **Download Cuebo.** Open the [Releases](https://github.com/nautiam/cuebo/releases) page
-   and, under the newest release, download the file for your machine (`<version>` is the
-   release's number, for example `0.1.0`):
+### Download and check
 
-   | For | File |
-   |---|---|
-   | Windows, 64-bit | `Cuebo_<version>_x64-setup.exe` or `Cuebo_<version>_x64_en-US.msi` |
-   | macOS, Apple silicon | `Cuebo_<version>_aarch64.dmg` |
-   | macOS, Intel | `Cuebo_<version>_x64.dmg` |
-   | Linux, 64-bit | `Cuebo_<version>_amd64.deb` or `Cuebo-<version>-1.x86_64.rpm` |
+Open the [Releases](https://github.com/nautiam/cuebo/releases) page and, under the newest
+release, download the file for your machine (`<version>` is the release's number, for
+example `0.1.0`):
 
-   Check the file against `SHA256SUMS.txt` from the same release (`sha256sum`, or
-   `shasum -a 256` on macOS, or `Get-FileHash` in PowerShell).
+| For | File |
+|---|---|
+| Windows, 64-bit | `Cuebo_<version>_x64-setup.exe` or `Cuebo_<version>_x64_en-US.msi` |
+| macOS, Apple silicon | `Cuebo_<version>_aarch64.dmg` |
+| macOS, Intel | `Cuebo_<version>_x64.dmg` |
+| Linux, 64-bit | `Cuebo_<version>_amd64.deb` or `Cuebo-<version>-1.x86_64.rpm` |
 
-   - **Windows: `.exe` or `.msi`.** The `.exe` installs Cuebo for you alone and needs no
-     administrator rights. The `.msi` installs it for every account on the computer and asks
-     for an administrator; it suits computers that IT departments manage.
-   - **Windows: WebView2.** Cuebo draws its window with Microsoft Edge WebView2, which
-     Windows 11 and an up-to-date Windows 10 already have. Where it is missing, the installer
-     downloads it, so that computer needs the internet once. For a computer that stays offline,
-     download Microsoft's WebView2 *Evergreen Standalone Installer* on another one, and run
-     it on the offline computer before Cuebo's installer.
-   - Cuebo needs Windows 10, macOS 11, or a Linux as recent as Ubuntu 22.04 or Debian 12.
-     It has not been tried on real Windows, Mac or Linux machines yet.
+There is no AppImage. Download `SHA256SUMS.txt` from the same release too, and check the
+file against it before you install:
 
-   Test builds of `main` are in the repository's *Actions* tab: pick the latest green *CI*
-   run and download the `cuebo-app-…` artifact for your machine. GitHub asks you to sign in
-   first, and the artifact is a zip.
+- Windows, in PowerShell: `Get-FileHash -Algorithm SHA256 .\Cuebo_<version>_x64-setup.exe`,
+  then compare the hash with the file's line in `SHA256SUMS.txt`.
+- macOS, in Terminal: `shasum -a 256 Cuebo_<version>_aarch64.dmg`, and compare.
+- Linux, in the folder of both files: `sha256sum --check --ignore-missing SHA256SUMS.txt`
+  prints `OK` after the file's name.
 
-2. **Get past the warning for unsigned software.** These builds are not signed yet.
+Cuebo needs Windows 10, macOS 11, or a Linux as recent as Ubuntu 22.04 or Debian 12, on a
+64-bit machine. It has not been tried on real Windows, Mac or Linux machines yet.
 
-   - Windows: SmartScreen says it protected your PC. Choose *More info*, then
-     *Run anyway*.
-   - macOS: open the `.dmg` and drag Cuebo to Applications. Gatekeeper refuses to open
-     an unsigned app by a double click.
-     - Before macOS 15: Control-click (right-click) Cuebo, choose *Open*, then *Open*
-       again in the question.
-     - macOS 15 and later: that is no longer enough. Open Cuebo once (it is refused), then
-       go to *System Settings > Privacy & Security*, find the message about Cuebo and click
-       **Open Anyway**.
-     - On any version, you can instead remove the quarantine flag once, in Terminal:
+These builds are not signed: Windows and macOS warn the first time Cuebo is opened. The
+sections below say how to get past the warning.
 
-     ```
-     xattr -d com.apple.quarantine /Applications/Cuebo.app
-     ```
+### Windows
 
-   - Linux: install the `.deb` (`sudo apt install ./<file>.deb`) or the `.rpm`.
+- **`.exe` or `.msi`.** The `.exe` installs Cuebo for you alone and needs no administrator
+  rights. The `.msi` installs it for every account on the computer and asks for an
+  administrator; it suits computers that IT departments manage.
+- **WebView2.** Cuebo draws its window with Microsoft Edge WebView2, which Windows 11 and an
+  up-to-date Windows 10 already have. Where it is missing, the installer downloads it, so
+  that computer needs the internet once. For a computer that stays offline, download
+  Microsoft's WebView2 *Evergreen Standalone Installer* on another one, and run it on the
+  offline computer before Cuebo's installer.
+- **The warning.** SmartScreen says it protected your PC. Choose *More info*, then
+  *Run anyway*.
+- **First start.** Cuebo is in the Start menu. The firewall asks once Cuebo listens on the
+  network, for Art-Net timecode or OSC commands; see
+  [What the system asks the first time](docs/user-guide.md#what-the-system-asks-the-first-time).
+- **Uninstall.** *Settings > Apps > Installed apps*, then *Uninstall* next to Cuebo.
 
-3. **Make a project.** Choose *New Project*, drop a few audio files on the window (wav,
-   mp3, flac, m4a, aac, ogg), and save. The [user guide](docs/user-guide.md) covers the
-   rest.
+### macOS
+
+- **Which file.** `aarch64` for a Mac with Apple silicon (M1 and later), `x64` for an Intel
+  Mac. *Apple menu > About This Mac* says which one you have.
+- **Install.** Open the `.dmg` and drag Cuebo to Applications.
+- **The warning.** Gatekeeper refuses to open an unsigned app by a double click.
+  - macOS 15 and later: open Cuebo once (it is refused), then go to
+    *System Settings > Privacy & Security*, find the message about Cuebo and click
+    **Open Anyway**, then confirm.
+  - macOS 11 to 14: Control-click (right-click) Cuebo in Applications, choose *Open*, then
+    *Open* again in the question.
+  - On any version, you can instead remove the quarantine flag once, in Terminal:
+
+    ```
+    xattr -d com.apple.quarantine /Applications/Cuebo.app
+    ```
+
+- **First start.** macOS asks before Cuebo uses the microphone (LTC audio input), the
+  Documents folder (templates) or the local network (Art-Net, OSC); see
+  [What the system asks the first time](docs/user-guide.md#what-the-system-asks-the-first-time).
+- **Uninstall.** Drag Cuebo from Applications to the Trash.
+
+### Linux
+
+- **Install.** On Debian or Ubuntu, `sudo apt install ./Cuebo_<version>_amd64.deb`. On
+  Fedora or another RPM system, `sudo dnf install ./Cuebo-<version>-1.x86_64.rpm`. The
+  package is called `cuebo`; Cuebo is in the applications menu, or run `cuebo`.
+- **What it needs.** apt or dnf installs these with Cuebo: WebKitGTK 4.1 and GTK 3 for the
+  window (`libwebkit2gtk-4.1-0`, `libgtk-3-0`), and ALSA for sound (`libasound2`, or
+  `alsa-lib` on RPM systems). Cuebo plays through ALSA; on a system with PipeWire or
+  PulseAudio, their ALSA devices are in the list too.
+- **Video.** Playing a video needs GStreamer plugins that are not installed with Cuebo; on
+  Ubuntu 24.04, `sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-libav`. See
+  [Video](docs/user-guide.md#video).
+- **Uninstall.** `sudo apt remove cuebo`, or `sudo dnf remove cuebo`.
+
+### Where Cuebo keeps its files
+
+Projects are `.cuebo` files wherever you save them. Settings, backups, the cache of long
+tracks and the log are in Cuebo's own folders, which
+[Where Cuebo keeps things](docs/user-guide.md#where-cuebo-keeps-things) lists for each
+system. Uninstalling Cuebo leaves your projects where they are.
+
+### Make a project
+
+Choose *New Project*, drop a few audio files on the window (wav, mp3, flac, m4a, aac, ogg),
+and save. The [user guide](docs/user-guide.md) covers the rest.
+
+### Test builds of main
+
+Test builds of `main` are in the repository's *Actions* tab: pick the latest green *CI* run
+and download the `cuebo-app-…` artifact for your machine. GitHub asks you to sign in first,
+and the artifact is a zip with the installers in it.
 
 ## Documentation
 
