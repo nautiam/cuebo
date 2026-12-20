@@ -51,7 +51,7 @@ fn a_chase_stop_sends_its_pause_and_seek_once_in_the_tick_it_is_seen() {
         right: vec![0.0; frames].into_boxed_slice(),
     };
     control.view = Some(view.clone());
-    control.send_load(Some(view), Some(media.into()));
+    control.send_load(Some(view), Some(media.into()), true);
     control.send(Command::Play { seq: 2 });
     let epoch = control.epoch;
     for _ in 0..20 {
