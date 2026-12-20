@@ -8015,20 +8015,33 @@ mod tests {
                 }
                 done.store(true, Ordering::Relaxed);
             });
-            let mut stale = None;
+            let (mut stale, mut reads, mut last) = (None, 0, 0);
             while !done.load(Ordering::Relaxed) {
                 let (anchor, until) = link.shared.map.read_with_rendered_until();
+                if until == u64::MAX || until <= heard(8) {
+                    continue;
+                }
+                // Blocks read while the render runs: spun only between them, it reads none mid-way.
+                reads += u64::from(until != last);
+                last = until;
                 // Past the first blocks, an anchor a whole block behind its until is a block's
                 // start whose jump is not on the map yet.
-                let behind = until.saturating_sub(anchor.at_nanos);
-                if until != u64::MAX && until > heard(8) && behind >= block_nanos {
+                if until.saturating_sub(anchor.at_nanos) >= block_nanos {
                     stale = Some((anchor, until));
                     done.store(true, Ordering::Relaxed);
                 }
             }
-            stale
+            (stale, reads)
         });
+        let (stale, reads) = stale;
         assert_eq!(stale, None, "told rendered before its jump was on the map");
+        if reads < 1_000 {
+            let test = thread::current().name().unwrap_or("?").to_string();
+            let _ = writeln!(
+                std::io::stderr(),
+                "{test} not checked: the reader barely ran ({reads} blocks read)"
+            );
+        }
     }
 
     #[test]
