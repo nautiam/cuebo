@@ -800,18 +800,22 @@ impl Renderer {
             self.loads = self.pending.take().unwrap_or(self.loads);
         }
         // Each jump inside the buffer has its anchor, read by its time (`TimeMap::read_at`); a
-        // switch's is published as the next buffer's would be, only at its own frame.
-        // One end and one `loads` for all: a buffer has loop jumps or a switch, never both.
+        // switch's or a stop's is published as the next buffer's would be, only at its own frame.
+        // One end and one `loads` for all: a buffer has loop jumps or a switch, never both; a
+        // stop or hold comes last.
         let loop_end = after.loop_span.map(|(_, b)| b);
         for wrap in self.core.wraps() {
             let anchor = Anchor {
                 position: wrap.position,
                 at_nanos: heard_at + wrap.frames as u64 * 1_000_000_000 / rate,
-                playing: true,
+                playing: wrap.playing,
                 generation: wrap.generation,
                 loads: self.loads,
             };
-            if wrap.next_track {
+            if !wrap.playing {
+                // Stopped at the end, past a loop it may have played behind.
+                self.shared.map.publish_in_loop(anchor, None);
+            } else if wrap.next_track {
                 self.shared.map.publish_in_loop(anchor, loop_end);
             } else {
                 self.shared.map.publish_wrap(anchor, loop_end);
@@ -8919,6 +8923,35 @@ mod tests {
         renderer.render(&mut out, 3_000);
         assert_eq!(renderer.core.snapshot().loop_span, behind);
         assert_eq!(renderer.shared.map.in_effect(3_000).loop_end, None);
+    }
+
+    #[test]
+    fn a_stop_at_the_end_past_a_loop_behind_it_holds_no_b() {
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+        let mut out = vec![0.0; 2 * 4_800];
+        let push = |link: &mut Link, command| assert!(link.commands.try_push(command).is_ok());
+        push(
+            &mut link,
+            Command::Load {
+                seq: 1,
+                track: Some(music("x", 7_200)),
+            },
+        );
+        push(&mut link, Command::Play { seq: 2 });
+        renderer.render(&mut out, 0);
+        let behind = Some((0, 2_400));
+        push(
+            &mut link,
+            Command::Loop {
+                loads: 1,
+                span: behind,
+            },
+        );
+        renderer.render(&mut out, 100_000_000);
+        assert_eq!(renderer.core.snapshot().status, Status::Stopped);
+        let stop = renderer.shared.map.in_effect(200_000_000);
+        assert!(!stop.anchor.playing, "{stop:?}");
+        assert_eq!(stop.loop_end, None);
     }
 
     #[test]
