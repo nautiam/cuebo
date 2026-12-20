@@ -2750,6 +2750,9 @@ struct Control {
     /// The number of the track taken as current: its last load, or the next switched to.
     current: u64,
     next: Option<NextTrack>,
+    /// A next track cleared, its number, and the commands sent with its clearing: until the
+    /// audio side takes that, it may still move on to it, so the senders are told it stands.
+    cleared_next: Option<(TrackSpec, u64, u64)>,
     nexts: VecDeque<SentNext>,
     /// The last seek of the current track, as (load number, engine, track) samples.
     seek: Option<(u64, i64, i64)>,
@@ -2893,6 +2896,7 @@ impl Control {
             tracks_sent: 0,
             current: 0,
             next: None,
+            cleared_next: None,
             nexts: VecDeque::new(),
             seek: None,
             loading: None,
@@ -4028,17 +4032,25 @@ impl Control {
             track: self.spec.as_ref().map(&track),
             offset_frames,
             loads: self.current,
-            next: self.next.as_ref().and_then(|next| {
-                let from = next.from?;
-                let spec = &next.spec;
+            next: self.next_fed().map(|(spec, from)| {
                 let pre_roll = to_engine(
                     spec.pre_roll_samples as i64,
                     spec.sample_rate,
                     self.engine_rate,
                 );
-                Some((track(spec), from, -pre_roll))
+                (track(spec), from, -pre_roll)
             }),
             runs_on: self.feeding_run_on,
+        }
+    }
+
+    fn next_fed(&self) -> Option<(&TrackSpec, u64)> {
+        match &self.next {
+            Some(next) => next.from.map(|from| (&next.spec, from)),
+            None => self
+                .cleared_next
+                .as_ref()
+                .map(|(spec, from, _)| (spec, *from)),
         }
     }
 
@@ -4862,6 +4874,7 @@ impl Control {
         self.tracks_sent = 0;
         self.current = 0;
         self.nexts.clear();
+        self.cleared_next = None;
         self.refresh_next();
         self.outstanding = 0;
         self.taps_outstanding = 0;
@@ -5138,6 +5151,8 @@ impl Control {
     }
 
     fn load(&mut self, seq: u64, spec: Option<TrackSpec>, next: Option<(TrackSpec, EndAction)>) {
+        // Its number is older than this load's: the new track's feeds never promise it.
+        self.cleared_next = None;
         self.sent_seq = seq;
         self.waiting_play = None;
         self.media_problem = None;
@@ -5794,6 +5809,10 @@ impl Control {
                 return;
             }
         }
+        let promised = self
+            .next
+            .as_ref()
+            .and_then(|next| Some((next.spec.clone(), next.from?)));
         self.drop_next();
         let wanted = spec.as_ref().and_then(TrackSpec::source);
         self.keep_for_next(source, wanted);
@@ -5804,6 +5823,10 @@ impl Control {
                 end: EndAction::Stop,
                 coming: false,
             });
+            if let Some((spec, from)) = promised {
+                let sent = self.commands_sent + self.backlog.len() as u64;
+                self.cleared_next = Some((spec, from, sent));
+            }
             self.feed_senders();
             return;
         };
@@ -6064,6 +6087,7 @@ impl Control {
         let stale = self.nexts.iter().any(|later| later.number > number);
         self.nexts.clear();
         self.current = number;
+        self.cleared_next = None;
         // The next track does not loop, even one with the same id.
         self.loop_range = None;
         let next = self.next.take();
@@ -7120,6 +7144,15 @@ impl Control {
             return;
         }
         self.follow(applied.loads);
+        // Taken by the audio side, the clearing stands: any switch before it was followed above.
+        if self
+            .cleared_next
+            .as_ref()
+            .is_some_and(|(_, _, sent)| applied.commands >= *sent)
+        {
+            self.cleared_next = None;
+            self.feed_senders();
+        }
         let map = &self.link.shared.map;
         let newest = map.read();
         self.smoother.update(newest);
