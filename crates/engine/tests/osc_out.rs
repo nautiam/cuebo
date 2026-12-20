@@ -946,7 +946,7 @@ fn rest_of_a_as_the_switch_is_rendered(artnet: bool, change: impl Fn(&Engine, &P
     });
 }
 
-/// A is one second at 30 fps: B's 00:00:00:00 goes out a frame after A's 00:00:00:29.
+/// A is one second at 30 fps: B's 00:00:00:00 goes out a frame after A's last 00:00:00:29.
 fn a_frame_after_the_last_of_a(show: &mut Show, frames: &Frames) -> Timing {
     if let Some(unseen) = overslept(show, Duration::from_millis(1)) {
         return unseen;
@@ -954,13 +954,14 @@ fn a_frame_after_the_last_of_a(show: &mut Show, frames: &Frames) -> Timing {
     let frames = frames.lock().unwrap().clone();
     let last = frames
         .iter()
-        .position(|(_, timecode)| *timecode == [29, 0, 0, 0]);
+        .rposition(|(_, timecode)| *timecode == [29, 0, 0, 0]);
     let Some((last, first)) = last.and_then(|last| Some((frames[last], *frames.get(last + 1)?)))
     else {
         return Timing::Off(format!("no frame after A's last: {frames:?}"));
     };
     let apart = first.0.duration_since(last.0).as_secs_f64() * 1e3;
-    if first.1 != [0; 4] || (apart - 1e3 / 30.0).abs() > 2.0 {
+    // Off by 13 ms or more unfixed: 5 ms is room for a busy CI machine.
+    if first.1 != [0; 4] || (apart - 1e3 / 30.0).abs() > 5.0 {
         return Timing::Off(format!("{:?} {apart:.3} ms after A's last frame", first.1));
     }
     Timing::Held

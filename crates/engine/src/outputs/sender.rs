@@ -68,8 +68,8 @@ fn heard_by<T>(feed: &Feed<T>, soon: Duration) -> bool {
     anchor.at_nanos != 0 && anchor.at_nanos <= soon.as_nanos() as u64 && anchor.loads >= feed.loads
 }
 
-/// Run on into, a clock stands until its run on, which may land past where the line before
-/// is: while that line plays, it goes on until the run on is heard, or what it has due is lost.
+/// Not while it stands with its run on rendered but unheard: that run on may land past where the
+/// line before is, and the line before still sends what is due until then.
 fn runs_on_heard<T>(feed: &Feed<T>, soon: Duration, playing: bool) -> bool {
     let stands = || !feed.map.read_at(soon.as_nanos() as u64).playing && feed.map.read().playing;
     heard_by(feed, soon) && !(playing && stands())
@@ -555,6 +555,29 @@ mod tests {
         let mut smoother = Smoother::new(SR);
         smoother.update(anchor);
         (anchor, smoother)
+    }
+
+    #[test]
+    fn a_clock_standing_before_its_run_on_waits_only_while_the_line_before_plays() {
+        let map = Arc::new(TimeMap::default());
+        let stands = Anchor {
+            position: 0,
+            at_nanos: 10_000_000,
+            playing: false,
+            generation: 2,
+            loads: 1,
+        };
+        map.publish(stands);
+        map.publish(Anchor {
+            at_nanos: 50_000_000,
+            playing: true,
+            generation: 3,
+            ..stands
+        });
+        let running_into = feed(&map, 1, None);
+        let soon = Duration::from_millis(20);
+        assert!(!runs_on_heard(&running_into, soon, true));
+        assert!(runs_on_heard(&running_into, soon, false));
     }
 
     fn feed(map: &Arc<TimeMap>, loads: u64, next: Option<(u64, i64)>) -> Feed {
