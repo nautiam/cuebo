@@ -93,7 +93,9 @@ sections below say how to get past the warning.
 - **First start.** Cuebo is in the Start menu. The firewall asks once Cuebo listens on the
   network, for Art-Net timecode or OSC commands; see
   [What the system asks the first time](docs/user-guide.md#what-the-system-asks-the-first-time).
-- **Uninstall.** *Settings > Apps > Installed apps*, then *Uninstall* next to Cuebo.
+- **Uninstall.** On Windows 11, *Settings > Apps > Installed apps*, then *Uninstall* next to
+  Cuebo; on Windows 10, *Settings > Apps > Apps & features*. Both the `.exe` and the `.msi`
+  are removed this way.
 
 ### macOS
 
