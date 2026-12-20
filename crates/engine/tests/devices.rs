@@ -539,8 +539,11 @@ fn a_load_with_its_next_during_a_stall_is_not_run_on_and_keeps_the_next() {
 /// A cue loaded and played while the sound was dead runs from its start once the loss is known.
 #[test]
 fn a_go_during_a_stall_runs_the_new_cue_from_its_start() {
-    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
-    let engine = playing_long(&fake, &rates);
+    on_time(a_go_during_a_stall);
+}
+
+fn a_go_during_a_stall(fake: &Arc<Fake>) {
+    let engine = playing_long(fake, &Arc::default());
     sleep(Duration::from_millis(1_000));
     fake.stalled.store(true, Ordering::SeqCst);
     sleep(Duration::from_millis(500));
@@ -624,8 +627,11 @@ fn a_go_waiting_for_its_music_during_a_stall(fake: &Arc<Fake>) {
 /// once its music decoded and was loaded again.
 #[test]
 fn a_seek_in_a_cue_loaded_during_a_stall_is_where_it_runs_on() {
-    let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
-    let engine = playing_long(&fake, &rates);
+    on_time(a_seek_in_a_cue_loaded_during_a_stall);
+}
+
+fn a_seek_in_a_cue_loaded_during_a_stall(fake: &Arc<Fake>) {
+    let engine = playing_long(fake, &Arc::default());
     sleep(Duration::from_millis(500));
     fake.stalled.store(true, Ordering::SeqCst);
     sleep(Duration::from_millis(500));
