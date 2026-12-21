@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type BackendError, type CueType, errorText, type Table } from "../backend/port";
+import { type BackendError, type CueType, errorText, type Table, toError } from "../backend/port";
 import { Modal } from "../components/Modal";
 import { selectedTrackBounds } from "../cues/bounds";
 import { useCueSession } from "../cues/session";
@@ -24,13 +24,6 @@ const PREVIEW_ROWS = 8;
 const GUESS_ROWS = 50;
 const MAX_COLUMNS = 64;
 const FIELDS: ImportField[] = ["time", "number", "type", "label", "fade", "note", "osc", "command"];
-
-function asError(reason: unknown): BackendError {
-  if (typeof reason === "object" && reason !== null && "code" in reason) {
-    return reason as BackendError;
-  }
-  return { code: "io", message: String(reason) };
-}
 
 export function ImportDialog() {
   const open = useUi((state) => state.importOpen);
@@ -65,7 +58,7 @@ function ImportFlow() {
           table.rows.length === 0 ? { state: "failed", error: "empty" } : { state: "ready", table },
         );
       } catch (reason) {
-        setLoaded({ state: "failed", error: asError(reason) });
+        setLoaded({ state: "failed", error: toError(reason) });
       }
     })();
   }, [backend]);

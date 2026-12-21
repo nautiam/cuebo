@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type BackendError, errorText, fileNameOf, joinPath } from "../backend/port";
+import { type BackendError, errorText, fileNameOf, joinPath, toError } from "../backend/port";
 import { Modal } from "../components/Modal";
 import { useCueSession } from "../cues/session";
 import { isShown, shownOnAny } from "../document/cueQueries";
@@ -17,13 +17,6 @@ type File = ReturnType<typeof exportFiles>[number];
 const close = () => useUi.setState({ exportOpen: false });
 const cuesIn = (files: readonly File[]) =>
   files.reduce((sum, file) => sum + file.table.rows.length - 1, 0);
-
-function asError(reason: unknown): BackendError {
-  if (typeof reason === "object" && reason !== null && "code" in reason) {
-    return reason as BackendError;
-  }
-  return { code: "io", message: reason instanceof Error ? reason.message : String(reason) };
-}
 
 export function ExportDialog() {
   const open = useUi((state) => state.exportOpen);
@@ -142,7 +135,7 @@ function ExportForm() {
     try {
       chosen = await backend.pickTableSavePath(file.fileName, format === "tab" ? "tab" : "csv");
     } catch (reasonGiven) {
-      setError(t("export.pickFailed", { reason: reason(asError(reasonGiven)) }));
+      setError(t("export.pickFailed", { reason: reason(toError(reasonGiven)) }));
       return;
     }
     if (chosen === null) return;
@@ -153,7 +146,7 @@ function ExportForm() {
       // The system dialog asked about the name as typed, so a name given an ending is checked here.
       await backend.writeTable(path, file.table, named ? "replace" : "create", ...tableOptions);
     } catch (reasonGiven) {
-      const failure = asError(reasonGiven);
+      const failure = toError(reasonGiven);
       if (!named && failure.code === "exists") {
         const there = { ...file, fileName: fileNameOf(path) };
         setAsking({ folder: "", written: [], clash: [there], single: { path, file } });
@@ -183,7 +176,7 @@ function ExportForm() {
         );
         written.push(file);
       } catch (reasonGiven) {
-        const failure = asError(reasonGiven);
+        const failure = toError(reasonGiven);
         if (mode === "create" && failure.code === "exists") clash.push(file);
         else {
           fail(file.fileName, failure, written.length);
@@ -199,7 +192,7 @@ function ExportForm() {
     try {
       folder = await backend.pickFolder();
     } catch (reasonGiven) {
-      setError(t("export.pickFailed", { reason: reason(asError(reasonGiven)) }));
+      setError(t("export.pickFailed", { reason: reason(toError(reasonGiven)) }));
       return;
     }
     if (folder === null) return;
@@ -235,7 +228,7 @@ function ExportForm() {
             ...tableOptions,
           );
         } catch (reasonGiven) {
-          fail(fileNameOf(answer.single.path), asError(reasonGiven), 0);
+          fail(fileNameOf(answer.single.path), toError(reasonGiven), 0);
           return;
         }
         finishedFile(answer.single.file, answer.single.path);

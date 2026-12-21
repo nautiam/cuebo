@@ -1,19 +1,12 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type BackendError, errorText } from "../backend/port";
+import { type BackendError, errorText, toError } from "../backend/port";
 import { Modal } from "../components/Modal";
 import { useDocument } from "../document/store";
 import { useSession } from "../project/session";
 import { useServices } from "../services";
 import "./settings.css";
 import { useUi } from "./ui";
-
-function asError(reason: unknown): BackendError {
-  if (typeof reason === "object" && reason !== null && "code" in reason) {
-    return reason as BackendError;
-  }
-  return { code: "io", message: String(reason) };
-}
 
 function ErrorText({ error }: { error: BackendError }) {
   const { t } = useTranslation();
@@ -48,7 +41,7 @@ function SaveTemplateForm() {
     try {
       await backend.saveTemplate(name, types, mode);
     } catch (reason) {
-      const failure = asError(reason);
+      const failure = toError(reason);
       setReplacing(false);
       if (failure.code === "exists" && mode === "create") setReplacing(true);
       else setError(failure);
@@ -163,7 +156,7 @@ function LoadTemplateForm() {
     try {
       types = await backend.loadTemplate(chosen);
     } catch (reason) {
-      setError(asError(reason));
+      setError(toError(reason));
       return;
     }
     const count = useDocument.getState().addTemplateTypes(types);

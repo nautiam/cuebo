@@ -3,7 +3,6 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  type BackendError,
   DEFAULT_SETTINGS,
   errorText,
   type FrameRate,
@@ -11,6 +10,7 @@ import {
   type RowHeight,
   type Settings,
   type TrackNumbering,
+  toError,
 } from "../backend/port";
 import { Modal } from "../components/Modal";
 import { formatSeconds, parseSeconds } from "../document/cueText";
@@ -155,13 +155,6 @@ function RestoreDefaults({ onClick }: { onClick: () => void }) {
       {t("settings.restore")}
     </button>
   );
-}
-
-function asError(reason: unknown): BackendError {
-  if (typeof reason === "object" && reason !== null && "code" in reason) {
-    return reason as BackendError;
-  }
-  return { code: "io", message: reason instanceof Error ? reason.message : String(reason) };
 }
 
 function Check(props: { label: string; checked: boolean; onChange(checked: boolean): void }) {
@@ -520,7 +513,7 @@ function BackupSettings() {
     try {
       picked = await backend.pickFolder();
     } catch (reason) {
-      const failure = asError(reason);
+      const failure = toError(reason);
       setPickFailure(errorText(failure, t(`errors.${failure.code}`)));
       return;
     }

@@ -1,5 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import type { BackendError, MediaAnalysis, Table } from "../backend/port";
 import { useDocument } from "../document/store";
@@ -388,4 +388,16 @@ test("an unreadable file still shows the backend detail after the sentence", asy
   const dialog = await start(app);
   const alert = await dialog.findByRole("alert");
   expect(alert.textContent).toBe(`The file could not be read or written. ${message}`);
+});
+
+test("a failure without a code shows its message after the sentence, as one with a code does", async () => {
+  for (const thrown of [new Error("disk gone"), "disk gone"]) {
+    const app = await open(csv([["00:00:01:00", "1"]]));
+    vi.spyOn(app.backend, "readTable").mockRejectedValueOnce(thrown);
+    const dialog = await start(app);
+    const alert = await dialog.findByRole("alert");
+    expect(alert.textContent).toBe("The file could not be read or written. disk gone");
+    act(() => useUi.setState({ importOpen: false }));
+    app.view.unmount();
+  }
 });

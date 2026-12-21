@@ -7,6 +7,7 @@ import {
   errorText,
   fileNameOf,
   type Track,
+  toError,
 } from "../backend/port";
 import { Modal } from "../components/Modal";
 import { safeFileName } from "../exchange/exportRows";
@@ -19,13 +20,6 @@ export const SUFFIXES: Record<AudioExportLayout, string> = {
   ltcLeft: "LTC left",
   ltcRight: "LTC right",
 };
-
-function asError(reason: unknown): BackendError {
-  if (typeof reason === "object" && reason !== null && "code" in reason) {
-    return reason as BackendError;
-  }
-  return { code: "io", message: reason instanceof Error ? reason.message : String(reason) };
-}
 
 interface Props {
   layout: AudioExportLayout;
@@ -87,7 +81,7 @@ export function AudioExportDialog({ layout, track, engineTrack, onClose }: Props
         close.current();
       } catch (reason) {
         phase.current = "over";
-        const failure = asError(reason);
+        const failure = toError(reason);
         if (failure.code === "cancelled" || !alive.current) return close.current();
         setError(failure);
       }

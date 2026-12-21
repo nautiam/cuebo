@@ -1053,7 +1053,8 @@ export function toError(reason: unknown): BackendError {
   if (typeof reason === "object" && reason !== null && "code" in reason && "message" in reason) {
     return reason as BackendError;
   }
-  return { code: "io", message: String(reason) };
+  // As the desktop backend reads one: the message alone, not "Error: …".
+  return { code: "io", message: reason instanceof Error ? reason.message : String(reason) };
 }
 
 /** Translated sentence plus detail, joined by one space. */
