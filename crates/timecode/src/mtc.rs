@@ -9,12 +9,7 @@ const PIECES_PER_CYCLE: u64 = 8;
 const FRAMES_PER_CYCLE: u64 = 2;
 
 pub fn mtc_rate_code(rate: FrameRate) -> u8 {
-    match rate {
-        FrameRate::F24 => 0,
-        FrameRate::F25 => 1,
-        FrameRate::F2997Df => 2,
-        FrameRate::F30 => 3,
-    }
+    rate.smpte_code()
 }
 
 /// Quarter-frame message number `piece` (0..=7) for `tc`: `[0xF1, (piece << 4) | nibble]`.

@@ -20,13 +20,7 @@ pub fn parse_artnet_timecode(packet: &[u8]) -> Option<ArtnetTimecode> {
     {
         return None;
     }
-    let rate = match packet[18] {
-        0 => FrameRate::F24,
-        1 => FrameRate::F25,
-        2 => FrameRate::F2997Df,
-        3 => FrameRate::F30,
-        _ => return None,
-    };
+    let rate = FrameRate::from_smpte_code(packet[18])?;
     let timecode = Timecode {
         frames: packet[14],
         seconds: packet[15],

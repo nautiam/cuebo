@@ -82,12 +82,7 @@ impl MtcReader {
 }
 
 fn rate_from_code(code: u8) -> FrameRate {
-    match code {
-        0 => FrameRate::F24,
-        1 => FrameRate::F25,
-        2 => FrameRate::F2997Df,
-        _ => FrameRate::F30,
-    }
+    FrameRate::from_smpte_code(code).unwrap_or(FrameRate::F30)
 }
 
 /// In range for the rate, and not a label drop-frame skips.
