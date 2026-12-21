@@ -1,4 +1,4 @@
-import { type PointerEvent as ReactPointerEvent, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Track } from "../backend/port";
 import { useShowMode } from "../show/showMode";
@@ -25,6 +25,12 @@ export function LoopBand(props: { view: View; track: Track; sampleRate: number; 
   const chasing = useLoops((state) => state.chasing);
   const plays = useLoops((state) => loopPlays(state, track.id));
   const [dragging, setDragging] = useState(false);
+  // A page turn, a zoom or another track during a drag: the move reads them as they are now.
+  const latest = useRef({ view, track, sampleRate, extent });
+  latest.current = { view, track, sampleRate, extent };
+  // Ends a drag under way and writes nothing.
+  const cancel = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancel.current?.(), []);
   if (!loop || (loop.a === null && loop.b === null && !loop.on)) return null;
   const fitted = fitLoop(loop, {
     sampleRate,
@@ -43,25 +49,42 @@ export function LoopBand(props: { view: View; track: Track; sampleRate: number; 
   const drag = (start: "a" | "b") => (event: ReactPointerEvent) => {
     if (event.button !== 0 || locked) return;
     event.preventDefault();
-    const box = event.currentTarget.parentElement?.getBoundingClientRect().left ?? 0;
+    cancel.current?.();
+    // The ruler, not the band: the band moves with the view and may go out of it mid-drag.
+    const ruler = event.currentTarget.parentElement?.parentElement;
+    const box = ruler?.getBoundingClientRect().left ?? 0;
+    const trackId = track.id;
     let which = start;
     const moveTo = (clientX: number) => {
+      const { view, track, sampleRate, extent } = latest.current;
+      if (track.id !== trackId) {
+        cancel.current?.();
+        return;
+      }
       if (loopsLocked()) return;
       const sample = Math.min(Math.max(sampleAtX(view, clientX - box), 0), extent.lastSample);
       const seconds = nearestFrameSample(Math.round(sample), sampleRate, track.frameRate);
       const at = Math.min(Math.max(seconds, 0), extent.lastSample) / sampleRate;
-      const now = loopFor(track.id);
+      const now = loopFor(trackId);
       // Dragged past the other edge, this edge becomes the other point.
       if (which === "a" && now.b !== null && at > now.b) which = "b";
       else if (which === "b" && now.a !== null && at < now.a) which = "a";
-      setLoopPoint(track.id, which, at);
+      setLoopPoint(trackId, which, at);
     };
     setDragging(true);
-    moveTo(event.clientX);
-    trackPointer(
+    const stop = trackPointer(
       (moved) => moveTo(moved.clientX),
-      () => setDragging(false),
+      () => {
+        cancel.current = null;
+        setDragging(false);
+      },
     );
+    cancel.current = () => {
+      cancel.current = null;
+      stop();
+      setDragging(false);
+    };
+    moveTo(event.clientX);
   };
 
   return (
