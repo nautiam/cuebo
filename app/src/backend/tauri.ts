@@ -17,6 +17,8 @@ import {
   type CacheCleared,
   DEFAULT_SETTINGS,
   type EngineStatus,
+  type EosMessage,
+  type EosReport,
   fileNameOf,
   type LtcHint,
   type LtcReport,
@@ -448,6 +450,10 @@ export class TauriBackend implements Backend {
 
   async cancelAudioExport(): Promise<void> {
     await call("audio_export_cancel", {});
+  }
+
+  eosSend(host: string, port: number, messages: EosMessage[]): Promise<EosReport> {
+    return call("eos_send", { host, port, messages });
   }
 
   onFilesDropped(handler: (paths: string[]) => void): () => void {

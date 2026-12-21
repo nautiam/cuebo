@@ -457,10 +457,10 @@ const filledByTauri = /^(?:AppHandle|State<|Window|WebviewWindow|Request<)/;
 function commands(): Map<string, string[]> {
   const handler = /generate_handler!\[([^\]]*)\]/.exec(source("../../src-tauri/src/lib.rs"));
   const registered = [
-    ...(handler?.[1] ?? "").matchAll(/\b(commands|audio|export|video|meter|menu|log)::(\w+)/g),
+    ...(handler?.[1] ?? "").matchAll(/\b(commands|audio|export|eos|video|meter|menu|log)::(\w+)/g),
   ].map(([, module, name]) => `${module}::${name}`);
   const found = new Map<string, string[]>();
-  for (const module of ["commands", "audio", "export", "video", "meter", "menu", "log"]) {
+  for (const module of ["commands", "audio", "export", "eos", "video", "meter", "menu", "log"]) {
     const rust = source(`../../src-tauri/src/${module}.rs`);
     for (const [, name, params] of rust.matchAll(/pub (?:async )?fn (\w+)\(([^)]*)\)/g)) {
       if (!registered.includes(`${module}::${name}`)) continue;
@@ -513,6 +513,7 @@ test("every new command is called with the argument names the shell expects", ()
   expect(sent.get("media_window_cancel")).toEqual(["windowId"]);
   expect(sent.get("audio_export")).toEqual(["onProgress", "request"]);
   expect(sent.get("audio_export_cancel")).toEqual([]);
+  expect(sent.get("eos_send")).toEqual(["host", "messages", "port"]);
   expect(sent.get("table_write")).toEqual(["bom", "createNew", "path", "table"]);
   expect(sent.get("project_backup")).toEqual([]);
   expect(sent.get("project_save")).toEqual([]);

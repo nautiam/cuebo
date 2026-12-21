@@ -48,6 +48,18 @@ export interface CueType {
   osc: string;
 }
 
+/** One OSC message with one string argument, for ETC Eos. */
+export interface EosMessage {
+  address: string;
+  text: string;
+}
+
+/** `errors`: the command-line replies from Eos that say "Error" or carry a code other than 0. */
+export interface EosReport {
+  sent: number;
+  errors: string[];
+}
+
 export interface Cue {
   id: string;
   trackId: string;
@@ -535,7 +547,9 @@ export type BackendErrorCode =
   | "tooLarge"
   | "notText"
   | "busy"
-  | "notFound";
+  | "notFound"
+  | "unreachable"
+  | "notLive";
 
 export interface TableWriteOptions {
   /** A UTF-8 byte-order mark at the start. Not given: yes for commas (for spreadsheets), no for tabs. */
@@ -981,6 +995,8 @@ export interface Backend {
     onProgress: (fraction: number) => void,
   ): Promise<AudioExportDone>;
   cancelAudioExport(): Promise<void>;
+  /** Sends to the Eos at `host` over TCP; rejects with "unreachable" when it cannot connect. */
+  eosSend(host: string, port: number, messages: EosMessage[]): Promise<EosReport>;
   onFilesDropped(handler: (paths: string[]) => void): () => void;
   /** An item of the macOS menu that the page carries out, by its id. */
   onMenuItem(handler: (id: string) => void): () => void;

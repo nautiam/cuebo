@@ -16,6 +16,8 @@ import {
   type EngineStatus,
   type EngineTrack,
   type EngineTransportState,
+  type EosMessage,
+  type EosReport,
   fileNameOf,
   isVideoFile,
   joinPath,
@@ -581,6 +583,14 @@ export class MemoryBackend implements Backend {
 
   async cancelAudioExport(): Promise<void> {
     this.exportCancelled = true;
+  }
+
+  /** What `eosSend` was given, in order. */
+  readonly eosSent: { host: string; port: number; messages: EosMessage[] }[] = [];
+
+  async eosSend(host: string, port: number, messages: EosMessage[]): Promise<EosReport> {
+    this.eosSent.push({ host, port, messages });
+    return { sent: messages.length, errors: [] };
   }
 
   onFilesDropped(handler: (paths: string[]) => void): () => void {
