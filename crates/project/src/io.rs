@@ -179,49 +179,58 @@ fn write_project(path: &Path, project: &Project, pretty: bool) -> Result<(), Pro
     let mut text = text.map_err(|error| ProjectError::Invalid(error.to_string()))?;
     text.push('\n');
 
-    write_atomic(path, text.as_bytes(), false)
+    write_atomic(path, text.as_bytes(), false, true).map_err(write_error)
+}
+
+pub(crate) fn write_error(error: std::io::Error) -> ProjectError {
+    if error.kind() == std::io::ErrorKind::AlreadyExists {
+        ProjectError::Exists
+    } else {
+        io_error(error)
+    }
 }
 
 /// Writes beside the target and renames over it, so a failed write never damages the old file.
-/// With `create_new` a file already at `path` is left alone and the call fails with `Exists`.
-pub(crate) fn write_atomic(
+/// With `create_new` a file already at `path` is left alone and the call fails with
+/// `AlreadyExists`. Without `keep_mode` the file is private to its owner, as the temp file is.
+pub fn write_atomic(
     path: &Path,
     bytes: &[u8],
     create_new: bool,
-) -> Result<(), ProjectError> {
-    let dir = project_dir(path)?;
-    let mut temp = NamedTempFile::new_in(&dir).map_err(io_error)?;
-    temp.write_all(bytes).map_err(io_error)?;
-    temp.as_file().sync_all().map_err(io_error)?;
-    keep_mode(temp.path(), path)?;
+    keep_mode: bool,
+) -> std::io::Result<()> {
+    let absolute = std::path::absolute(path)?;
+    let dir = absolute
+        .parent()
+        .ok_or_else(|| std::io::Error::other(format!("{} has no folder", path.display())))?;
+    let mut temp = NamedTempFile::new_in(dir)?;
+    temp.write_all(bytes)?;
+    temp.as_file().sync_all()?;
+    if keep_mode {
+        self::keep_mode(temp.path(), path)?;
+    }
     if create_new {
-        temp.persist_noclobber(path).map_err(|error| {
-            if error.error.kind() == std::io::ErrorKind::AlreadyExists {
-                ProjectError::Exists
-            } else {
-                io_error(error.error)
-            }
-        })?;
+        temp.persist_noclobber(path).map_err(|error| error.error)?;
     } else {
-        temp.persist(path).map_err(|error| io_error(error.error))?;
+        temp.persist(path).map_err(|error| error.error)?;
     }
     Ok(())
 }
 
-// Temp files are created private (0600); a project file should be as readable as any document.
+// Temp files are created private (0600); a saved file should be as readable as any document.
 #[cfg(unix)]
-fn keep_mode(temp: &Path, target: &Path) -> Result<(), ProjectError> {
+fn keep_mode(temp: &Path, target: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
 
     let permissions = match fs::metadata(target) {
-        Ok(metadata) => metadata.permissions(),
-        Err(_) => fs::Permissions::from_mode(0o644),
+        Ok(metadata) if metadata.is_file() => metadata.permissions(),
+        _ => fs::Permissions::from_mode(0o644),
     };
-    fs::set_permissions(temp, permissions).map_err(io_error)
+    fs::set_permissions(temp, permissions)
 }
 
 #[cfg(not(unix))]
-fn keep_mode(_temp: &Path, _target: &Path) -> Result<(), ProjectError> {
+fn keep_mode(_temp: &Path, _target: &Path) -> std::io::Result<()> {
     Ok(())
 }
 

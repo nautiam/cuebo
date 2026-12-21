@@ -908,6 +908,7 @@ name = "cuebo-exchange"
 version = "0.1.0"
 dependencies = [
  "csv",
+ "cuebo-project",
  "serde",
  "tempfile",
 ]
