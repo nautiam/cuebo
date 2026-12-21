@@ -179,7 +179,7 @@ fn write_project(path: &Path, project: &Project, pretty: bool) -> Result<(), Pro
     let mut text = text.map_err(|error| ProjectError::Invalid(error.to_string()))?;
     text.push('\n');
 
-    write_atomic(path, text.as_bytes(), false).map_err(write_error)
+    write_atomic(path, text.as_bytes(), false, true).map_err(write_error)
 }
 
 pub(crate) fn write_error(error: std::io::Error) -> ProjectError {
@@ -192,8 +192,13 @@ pub(crate) fn write_error(error: std::io::Error) -> ProjectError {
 
 /// Writes beside the target and renames over it, so a failed write never damages the old file.
 /// With `create_new` a file already at `path` is left alone and the call fails with
-/// `AlreadyExists`.
-pub fn write_atomic(path: &Path, bytes: &[u8], create_new: bool) -> std::io::Result<()> {
+/// `AlreadyExists`. Without `keep_mode` the file is private to its owner, as the temp file is.
+pub fn write_atomic(
+    path: &Path,
+    bytes: &[u8],
+    create_new: bool,
+    keep_mode: bool,
+) -> std::io::Result<()> {
     let absolute = std::path::absolute(path)?;
     let dir = absolute
         .parent()
@@ -201,7 +206,9 @@ pub fn write_atomic(path: &Path, bytes: &[u8], create_new: bool) -> std::io::Res
     let mut temp = NamedTempFile::new_in(dir)?;
     temp.write_all(bytes)?;
     temp.as_file().sync_all()?;
-    keep_mode(temp.path(), path)?;
+    if keep_mode {
+        self::keep_mode(temp.path(), path)?;
+    }
     if create_new {
         temp.persist_noclobber(path).map_err(|error| error.error)?;
     } else {

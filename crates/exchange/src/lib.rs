@@ -265,7 +265,7 @@ pub fn write_table(
     if bom {
         body.splice(0..0, UTF8_BOM);
     }
-    cuebo_project::write_atomic(path, &body, create_new).map_err(|error| {
+    cuebo_project::write_atomic(path, &body, create_new, true).map_err(|error| {
         if error.kind() == std::io::ErrorKind::AlreadyExists {
             ExchangeError::Exists
         } else {

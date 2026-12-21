@@ -137,5 +137,5 @@ pub fn save_template(
         .map_err(|error| ProjectError::Invalid(error.to_string()))?;
     text.push('\n');
     fs::create_dir_all(dir).map_err(io_error)?;
-    write_atomic(&path, text.as_bytes(), create_new).map_err(write_error)
+    write_atomic(&path, text.as_bytes(), create_new, true).map_err(write_error)
 }
