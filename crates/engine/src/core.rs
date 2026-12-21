@@ -62,7 +62,7 @@ pub struct SlotMix {
 impl SlotMix {
     /// Silent at the bottom of the slider, as the volume is. The main slot is never muted.
     fn amplitude(&self, main: bool) -> f32 {
-        if (self.muted && !main) || self.gain_db.is_nan() || self.gain_db <= SILENT_SLOT_DB {
+        if (self.muted && !main) || self.gain_db.is_nan() || self.gain_db <= SILENT_DB {
             0.0
         } else {
             10f64.powf(self.gain_db.min(0.0) / 20.0) as f32
@@ -70,7 +70,8 @@ impl SlotMix {
     }
 }
 
-const SILENT_SLOT_DB: f64 = -60.0;
+/// The bottom of a fader: the music volume and every slot are off at or below it.
+pub(crate) const SILENT_DB: f64 = -60.0;
 
 /// A slot's gain on its way to its target, a straight line over a ramp; and for slots 2 and
 /// 3 where their music starts, changed in silence so that the jump is not heard.
