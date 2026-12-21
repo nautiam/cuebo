@@ -107,3 +107,22 @@ test("choosing one cue draws only a few marks again", async () => {
   expect(breakdown.querySelector('[data-cue-id="m10"]')?.getAttribute("aria-pressed")).toBe("true");
   expect(format.mock.calls.length).toBeLessThan(10);
 });
+
+test("a long fade at a deep zoom is cut a page past the view, its slope kept", async () => {
+  const base = songProject();
+  // A frame is 1600 samples, so the cue is 160 px in and its hour of fade 172.8M px long.
+  const deep: View = { startSample: 39_999_840, samplesPerPixel: 1, widthPx: 800 };
+  const doc: ProjectDocument = { ...base, cues: [cueOf(base, "a", 25_000, 0, { fadeUp: 3600 })] };
+  const transport = createMockTransport(() => 0);
+  await openApp(doc, new MemoryBackend(), transport);
+  await waitFor(() => expect(transport.getState().sampleRate).toBe(48000));
+  await act(() => updateSection("layout", { breakdown: true }));
+  act(() => useTimelineView.setState({ view: deep, sampleRate: 48000 }));
+  const breakdown = screen.getByRole("region", { name: "Timeline breakdown" });
+  const fade = breakdown.querySelector<HTMLElement>('[data-cue-id="a"] .breakdown-fade');
+  expect(fade?.style.width).toBe("1440px");
+  const right = (100 * 1440) / 172_800_000;
+  // Where the slope meets the cut: as far down as it is along the whole fade.
+  const [, at] = /100% ([\d.e-]+)%, 100% 100%/.exec(fade?.style.clipPath ?? "") ?? [];
+  expect(Number(at)).toBeCloseTo(right, 8);
+});

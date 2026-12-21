@@ -36,6 +36,7 @@ interface MarkProps {
   typeName: string;
   x: number;
   fadeWidthPx: number;
+  widthPx: number;
   selected: boolean;
   onGo(cue: Cue): void;
 }
@@ -46,9 +47,17 @@ const Mark = memo(function Mark({
   typeName,
   x,
   fadeWidthPx,
+  widthPx,
   selected,
   onGo,
 }: MarkProps) {
+  // Held a page past the view, as xNearView holds an x: a deep zoom makes a long fade wider than
+  // the ~33.5M px a browser lays out. The cut triangle keeps the slope.
+  const width = Math.min(fadeWidthPx, 2 * widthPx - x);
+  const cut =
+    width < fadeWidthPx
+      ? { clipPath: `polygon(0 0, 100% ${(100 * width) / fadeWidthPx}%, 100% 100%, 0 100%)` }
+      : null;
   return (
     <button
       type="button"
@@ -60,7 +69,7 @@ const Mark = memo(function Mark({
       style={{ transform: `translateX(${x}px)` }}
       onClick={() => onGo(cue)}
     >
-      {fadeWidthPx > 0 ? <span className="breakdown-fade" style={{ width: fadeWidthPx }} /> : null}
+      {fadeWidthPx > 0 ? <span className="breakdown-fade" style={{ width, ...cut }} /> : null}
     </button>
   );
 });
@@ -184,6 +193,7 @@ export function Breakdown() {
                     typeName={type.name}
                     x={mark.x}
                     fadeWidthPx={mark.fadeWidthPx}
+                    widthPx={view?.widthPx ?? 0}
                     selected={mark.selected}
                     onGo={goTo}
                   />
