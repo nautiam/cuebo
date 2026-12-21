@@ -78,6 +78,22 @@ test("an edge dragged on while the band is out of view lands under the pointer",
   expect(loopFor(one.id)).toMatchObject({ a: 2, b: 16 });
 });
 
+test("a loop from far left of a deep zoom stays within what a browser draws", () => {
+  // Browsers clamp a CSS length near 33.5M px: one sample a pixel, 14 min into the track.
+  const long = { firstSample: 0, lastSample: 900 * RATE };
+  const deep = { startSample: 834 * RATE - 500, samplesPerPixel: 1, widthPx: 800 };
+  loop(one, 1, 834);
+  render(
+    <div>
+      <LoopBand view={deep} track={one} sampleRate={RATE} extent={long} />
+    </div>,
+  );
+  const style = screen.getByTestId("timeline-loop").style;
+  const left = Number.parseFloat(style.left);
+  expect(left).toBeGreaterThan(-30_000_000);
+  expect(left + Number.parseFloat(style.width)).toBeCloseTo(500, 6);
+});
+
 test("a band gone mid-drag writes nothing more", () => {
   loop(one, 2, 30);
   const { unmount } = render(band(view(0), one));
