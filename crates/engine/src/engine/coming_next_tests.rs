@@ -27,10 +27,9 @@ fn media(frames: u64) -> Music {
     .into()
 }
 
-/// The core runs on into "b" in silence; music decoded before that switch is followed must join
-/// it where it is, not load "b" again from its start.
-#[test]
-fn music_ready_before_a_coming_next_is_followed_joins_the_core_where_it_is() {
+/// "a" plays into "b", sent as a Next whose music comes, with `end`; the music is decoded once
+/// the Next went, and the core switches into "b" before its music is sent again.
+fn switched_into_coming_b(end: EndAction) -> (Control, Renderer) {
     let (mut control, mut renderer, _) = control_on_hand();
     let mut out = vec![0.0; 2 * 480];
     let a = spec("a", 24_000);
@@ -42,7 +41,7 @@ fn music_ready_before_a_coming_next_is_followed_joins_the_core_where_it_is() {
     let b = spec("b", 96_000);
     control.next = Some(NextTrack {
         spec: b.clone(),
-        end: EndAction::PlayNext,
+        end,
         kept: None,
         cached: None,
         loading: None,
@@ -75,17 +74,72 @@ fn music_ready_before_a_coming_next_is_followed_joins_the_core_where_it_is() {
         }
     }
     render(&mut renderer);
-    let applied = control.link.shared.read();
-    assert_eq!(applied.loads, number, "never ran on into b");
-    assert!(applied.snapshot.position > 0, "b at its start");
-    control.report();
-    let (mut loads, mut attaches) = (0, 0);
+    assert_eq!(
+        control.link.shared.read().loads,
+        number,
+        "never moved on to b"
+    );
+    // As the decode's end does: the Next goes again, now with its music.
+    control.send_next();
+    assert!(control
+        .nexts
+        .back()
+        .is_some_and(|sent| sent.number > number && !sent.coming));
+    (control, renderer)
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct Sent {
+    loads: usize,
+    plays: usize,
+    attaches: usize,
+    cleared_nexts: usize,
+}
+
+fn sent(renderer: &mut Renderer) -> Sent {
+    let mut sent = Sent::default();
     while let Some(command) = renderer.commands.try_pop() {
         match command {
-            Command::Load { .. } => loads += 1,
-            Command::Attach { .. } => attaches += 1,
+            Command::Load { .. } => sent.loads += 1,
+            Command::Play { .. } => sent.plays += 1,
+            Command::Attach { .. } => sent.attaches += 1,
+            Command::Next { track: None, .. } => sent.cleared_nexts += 1,
             _ => {}
         }
     }
-    assert_eq!((loads, attaches), (0, 1), "loads and attaches sent");
+    sent
+}
+
+/// The core runs on into "b" in silence; music decoded before that switch is followed must join
+/// it where it is, not load "b" again from its start.
+#[test]
+fn music_ready_before_a_coming_next_is_followed_joins_the_core_where_it_is() {
+    let (mut control, mut renderer) = switched_into_coming_b(EndAction::PlayNext);
+    assert!(
+        control.link.shared.read().snapshot.position > 0,
+        "b at its start"
+    );
+    let _ = sent(&mut renderer);
+    control.report();
+    let expected = Sent {
+        attaches: 1,
+        cleared_nexts: 1,
+        ..Sent::default()
+    };
+    assert_eq!(sent(&mut renderer), expected);
+}
+
+/// Advanced to, "b" stands at its start: its music is loaded there, and nothing plays it.
+#[test]
+fn music_ready_before_a_coming_next_that_stands_is_followed_is_loaded_without_a_play() {
+    let (mut control, mut renderer) = switched_into_coming_b(EndAction::Advance);
+    let applied = control.link.shared.read();
+    assert_eq!(
+        (applied.snapshot.status, applied.snapshot.position),
+        (Status::Stopped, 0)
+    );
+    let _ = sent(&mut renderer);
+    control.report();
+    let got = sent(&mut renderer);
+    assert_eq!((got.loads, got.plays, got.attaches), (1, 0, 0), "{got:?}");
 }
