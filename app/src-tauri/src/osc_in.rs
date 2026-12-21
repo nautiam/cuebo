@@ -1541,6 +1541,17 @@ mod tests {
         assert_eq!(status.state, "failed");
         assert_eq!(status.problem, Some("allowedSenders"));
         assert!(UdpSocket::bind(("127.0.0.1", port)).is_ok());
+        // Blank entries typed into the file are not an empty list either.
+        let (blank, _rx, _port) = connected(&["", " "]);
+        assert_eq!(blank.status().problem, Some("allowedSenders"));
+        // Once an address is there, applying the settings opens the port.
+        let fixed = OscListen {
+            allowed: vec!["127.0.0.1".into()],
+            ..loopback(port)
+        };
+        osc.apply(&fixed, &no_interfaces);
+        assert_eq!(osc.status().state, "listening");
+        osc.stop();
     }
 
     #[test]

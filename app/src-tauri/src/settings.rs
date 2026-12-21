@@ -2456,6 +2456,7 @@ mod tests {
         assert_eq!(allowed(r#"["10.0.0.7", 5]"#), ["10.0.0.7"]);
         assert_eq!(allowed(r#"[5, true]"#), ["5", "true"]);
         assert!(allowed("null").is_empty());
+        assert_eq!(allowed(r#"["", " "]"#), ["", " "]);
     }
 
     #[test]
