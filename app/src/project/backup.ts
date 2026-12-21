@@ -50,6 +50,7 @@ export function createBackups(backend: Backend, now: () => Date = () => new Date
           projectName(backend),
           backupStamp(now()),
           document,
+          useSession.getState().path,
         );
         lastBackedUp = document;
         return { ok: true, path };

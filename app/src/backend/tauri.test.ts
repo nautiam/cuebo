@@ -190,9 +190,10 @@ test("a project goes over as bytes, with a Unicode path or name in ASCII headers
     "Cuebo-Create-New": "false",
   });
   vi.mocked(invoke).mockResolvedValueOnce("/b/Đêm diễn 2026-12-15 21.30.05.cuebo");
-  await backend.backupProject("Đêm diễn", "2026-12-15 21.30.05", project);
+  await backend.backupProject("Đêm diễn", "2026-12-15 21.30.05", project, "/Tú/Đêm diễn.cuebo");
   expect(sent("project_backup").headers).toEqual({
     "Cuebo-Name": "%C4%90%C3%AAm%20di%E1%BB%85n",
+    "Cuebo-Key": "%2FT%C3%BA%2F%C4%90%C3%AAm%20di%E1%BB%85n.cuebo",
     "Cuebo-Stamp": "2026-12-15%2021.30.05",
   });
 });
@@ -202,7 +203,7 @@ test("a name that cannot be encoded is refused like any failed call, never throw
   const project = { tracks: [], cueTypes: [], cues: [], cueTypeVisibility: "perTrack" as const };
   vi.mocked(invoke).mockClear();
   // A lone surrogate, which a Windows file name can hold, has no UTF-8 form.
-  const backup = backend.backupProject("\uD800", "2026-12-15 21.30.05", project);
+  const backup = backend.backupProject("\uD800", "2026-12-15 21.30.05", project, null);
   await expect(backup).rejects.toMatchObject({ code: "io" });
   await expect(backend.saveProject("/a\uDC00.cuebo", project)).rejects.toMatchObject({
     code: "io",
@@ -219,10 +220,11 @@ test("commands carry their arguments", async () => {
   expect(invoke).toHaveBeenLastCalledWith("project_open", { path: "/a.cuebo" });
 
   vi.mocked(invoke).mockResolvedValueOnce("/data/Backups/a 2026-12-15 21.30.05.cuebo");
-  expect(await backend.backupProject("a", "2026-12-15 21.30.05", project)).toBe(
+  expect(await backend.backupProject("a", "2026-12-15 21.30.05", project, null)).toBe(
     "/data/Backups/a 2026-12-15 21.30.05.cuebo",
   );
-  // The folder is the shell's to choose: only the name, the time and the project go over.
+  // The folder is the shell's to choose: only the name, the time, the project and its file go
+  // over, and an untitled project has no file.
   expect(sent("project_backup")).toEqual({
     project,
     headers: { "Cuebo-Name": "a", "Cuebo-Stamp": "2026-12-15%2021.30.05" },
@@ -473,6 +475,7 @@ test("the page sends the headers the shell reads", () => {
   ].map(([, name]) => name);
   expect([...new Set(page)].sort()).toEqual([
     "cuebo-create-new",
+    "cuebo-key",
     "cuebo-name",
     "cuebo-path",
     "cuebo-stamp",

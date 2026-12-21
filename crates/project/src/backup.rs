@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::io::save_compact;
-use crate::names::safe_file_stem;
+use crate::names::{safe_file_stem, MAX_NAME_CHARS};
 use crate::{Project, ProjectError};
 
 const EXTENSION: &str = "cuebo";
@@ -37,7 +37,42 @@ pub fn backup_origin(file_stem: &str) -> Option<&str> {
     let split = file_stem.len().checked_sub(STAMP_LEN + 1)?;
     let stamp = file_stem.get(split..)?.strip_prefix(' ')?;
     let origin = file_stem.get(..split)?;
-    (is_stamp(stamp) && !origin.is_empty()).then_some(origin)
+    (is_stamp(stamp) && !origin.is_empty()).then(|| without_path_digits(origin))
+}
+
+const PATH_DIGITS: usize = 8;
+const NAME_CHARS: usize = MAX_NAME_CHARS - PATH_DIGITS - 1;
+
+/// FNV-1a 64: fixed, unlike the standard library's hasher, so a project keeps its backup name.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The name a project's backups go by: `name`, cut to leave room, and 8 hex digits of `path`,
+/// so that projects of one file name in two folders do not delete each other's backups.
+pub fn backup_name(name: &str, path: &str) -> String {
+    let cut: String = name.chars().take(NAME_CHARS).collect();
+    let cut = cut.trim_end_matches(|c: char| c.is_whitespace() || c == '.');
+    format!("{cut} {:08x}", fnv1a(path.as_bytes()) as u32)
+}
+
+fn without_path_digits(origin: &str) -> &str {
+    let Some(split) = origin.len().checked_sub(PATH_DIGITS + 1) else {
+        return origin;
+    };
+    let digits = origin.get(split + 1..).unwrap_or_default();
+    let named = origin.get(..split).unwrap_or_default();
+    let hex = digits.len() == PATH_DIGITS
+        && digits
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    if hex && !named.is_empty() && origin.as_bytes()[split] == b' ' {
+        named
+    } else {
+        origin
+    }
 }
 
 /// A backup is a file directly in `dir` that is named like one.

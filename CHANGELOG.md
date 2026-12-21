@@ -9,6 +9,9 @@ builds of `main` come from CI.
 
 ### Fixed
 
+- Backups of two projects with the same file name in different folders no longer delete each
+  other: a backup's name now has eight letters and digits from where the project file is.
+  Backups named before are left alone (see the user guide's *Backups*).
 - When timecode chase stops at the end of a section, the playhead stays on the frame it stops
   at. Before, it could run past that frame and then step back a little. Pause and Seek while
   chasing are sent once (#65).

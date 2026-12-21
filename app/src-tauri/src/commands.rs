@@ -124,16 +124,34 @@ fn keep_count(keep: u32) -> usize {
     usize::try_from(keep).unwrap_or(usize::MAX).max(1)
 }
 
+/// `path` is the project's file, if it has one: its backups are kept apart from another of the
+/// same name.
 fn run_backup(
     settings: &Settings,
     data_dir: &Path,
     name: &str,
+    path: Option<&str>,
     stamp: &str,
     project: &Project,
 ) -> Result<String, CommandError> {
     let dir = backup_dir(settings, data_dir);
-    let written =
-        cuebo_project::write_backup(&dir, name, stamp, project, keep_count(settings.backup.keep))?;
+    let name = match path {
+        Some(path) => {
+            let real = std::fs::canonicalize(path).map_or_else(
+                |_| path.to_owned(),
+                |real| real.to_string_lossy().into_owned(),
+            );
+            cuebo_project::backup_name(name, &real)
+        }
+        None => name.to_owned(),
+    };
+    let written = cuebo_project::write_backup(
+        &dir,
+        &name,
+        stamp,
+        project,
+        keep_count(settings.backup.keep),
+    )?;
     Ok(written.to_string_lossy().into_owned())
 }
 
@@ -337,6 +355,7 @@ const PATH_HEADER: &str = "cuebo-path";
 const CREATE_NEW_HEADER: &str = "cuebo-create-new";
 const NAME_HEADER: &str = "cuebo-name";
 const STAMP_HEADER: &str = "cuebo-stamp";
+const KEY_HEADER: &str = "cuebo-key";
 
 /// The bytes of `encodeURIComponent`'s output, or None when it is not that.
 fn percent_decode(text: &str) -> Option<String> {
@@ -407,20 +426,25 @@ fn save_request(
 fn backup_request(
     headers: &HeaderMap,
     body: &InvokeBody,
-) -> Result<(String, String, Project), CommandError> {
+) -> Result<(String, Option<String>, String, Project), CommandError> {
     const COMMAND: &str = "project_backup";
     let name = header(COMMAND, headers, NAME_HEADER)?;
+    let key = headers
+        .contains_key(KEY_HEADER)
+        .then(|| header(COMMAND, headers, KEY_HEADER))
+        .transpose()?;
     let stamp = header(COMMAND, headers, STAMP_HEADER)?;
-    Ok((name, stamp, project_from(COMMAND, body)?))
+    Ok((name, key, stamp, project_from(COMMAND, body)?))
 }
 
 #[tauri::command(async)]
 pub fn project_backup(app: AppHandle, request: Request<'_>) -> Result<String, CommandError> {
-    let (name, stamp, project) = backup_request(request.headers(), request.body())?;
+    let (name, key, stamp, project) = backup_request(request.headers(), request.body())?;
     run_backup(
         &current_settings(&app),
         &data_dir(&app)?,
         &name,
+        key.as_deref(),
         &stamp,
         &project,
     )
@@ -1284,12 +1308,19 @@ mod tests {
             ("cuebo-name", &encode("Đêm diễn")),
             ("cuebo-stamp", &encode("2026-12-15 21.30.05")),
         ]);
-        let (name, stamp, got) = backup_request(&sent, &bytes(&project)).unwrap();
+        let (name, key, stamp, got) = backup_request(&sent, &bytes(&project)).unwrap();
         assert_eq!(
-            (name.as_str(), stamp.as_str()),
-            ("Đêm diễn", "2026-12-15 21.30.05")
+            (name.as_str(), key, stamp.as_str()),
+            ("Đêm diễn", None, "2026-12-15 21.30.05")
         );
         assert_eq!(got, project);
+        let with_key = headers(&[
+            ("cuebo-name", "a"),
+            ("cuebo-key", &encode("/Đêm/a.cuebo")),
+            ("cuebo-stamp", &encode("2026-12-15 21.30.05")),
+        ]);
+        let (_, key, ..) = backup_request(&with_key, &bytes(&project)).unwrap();
+        assert_eq!(key.as_deref(), Some("/Đêm/a.cuebo"));
         let error = backup_request(&headers(&[("cuebo-name", "a")]), &bytes(&project)).unwrap_err();
         assert_eq!(error.code, "io");
         assert!(error.message.contains("stamp"), "{}", error.message);
@@ -1478,7 +1509,8 @@ mod tests {
         let settings = settings_with(Some(chosen.path().to_str().unwrap()), 2);
         for second in ["01", "02", "03"] {
             let stamp = format!("2026-12-15 21.30.{second}");
-            let path = run_backup(&settings, data.path(), "Tour", &stamp, &project()).unwrap();
+            let path =
+                run_backup(&settings, data.path(), "Tour", None, &stamp, &project()).unwrap();
             assert_eq!(
                 Path::new(&path),
                 chosen.path().join(format!("Tour {stamp}.cuebo"))
@@ -1500,12 +1532,60 @@ mod tests {
     }
 
     #[test]
+    fn backups_of_two_projects_of_one_file_name_are_kept_apart() {
+        let data = tempfile::tempdir().unwrap();
+        let shows = tempfile::tempdir().unwrap();
+        let settings = settings_with(None, 1);
+        let mut written = Vec::new();
+        for tour in ["tourA", "tourB"] {
+            std::fs::create_dir(shows.path().join(tour)).unwrap();
+            let file = shows.path().join(tour).join("Show.cuebo");
+            std::fs::write(&file, b"{}").unwrap();
+            // Opened by a path that is not the file's own spelling, the project is the same.
+            let opened = shows
+                .path()
+                .join(tour)
+                .join("..")
+                .join(tour)
+                .join("Show.cuebo");
+            for stamp in ["2026-12-15 21.30.01", "2026-12-15 21.30.02"] {
+                let path = run_backup(
+                    &settings,
+                    data.path(),
+                    "Show",
+                    Some(opened.to_str().unwrap()),
+                    stamp,
+                    &project(),
+                )
+                .unwrap();
+                written.push(path);
+            }
+            let real = std::fs::canonicalize(&file).unwrap();
+            let name = cuebo_project::backup_name("Show", real.to_str().unwrap());
+            assert!(written
+                .last()
+                .unwrap()
+                .ends_with(&format!("{name} 2026-12-15 21.30.02.cuebo")));
+        }
+        assert_eq!(
+            std::fs::read_dir(data.path().join("Backups"))
+                .unwrap()
+                .count(),
+            2
+        );
+        let opened = Path::new(written.last().unwrap());
+        let dir = data.path().join("Backups");
+        assert_eq!(backup_of(&dir, opened).as_deref(), Some("Show"));
+    }
+
+    #[test]
     fn with_no_chosen_folder_a_backup_goes_to_backups_in_the_data_folder() {
         let data = tempfile::tempdir().unwrap();
         let path = run_backup(
             &settings_with(None, 20),
             data.path(),
             "Tour",
+            None,
             "2026-12-15 21.30.05",
             &project(),
         )
@@ -1529,11 +1609,12 @@ mod tests {
             &settings,
             data.path(),
             "a/b",
+            None,
             "2026-12-15 21.30.05",
             &project(),
         );
         assert_eq!(bad_name.unwrap_err().code, "invalidName");
-        let bad_stamp = run_backup(&settings, data.path(), "Tour", "../x", &project());
+        let bad_stamp = run_backup(&settings, data.path(), "Tour", None, "../x", &project());
         assert_eq!(bad_stamp.unwrap_err().code, "invalidName");
         // The folder is a file, so it cannot be made.
         let blocker = data.path().join("blocked");
@@ -1543,6 +1624,7 @@ mod tests {
             &settings,
             data.path(),
             "Tour",
+            None,
             "2026-12-15 21.30.05",
             &project(),
         );

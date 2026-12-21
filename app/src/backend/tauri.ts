@@ -248,8 +248,18 @@ export class TauriBackend implements Backend {
     });
   }
 
-  backupProject(name: string, stamp: string, project: ProjectDocument): Promise<string> {
-    return sendProject("project_backup", project, { "Cuebo-Name": name, "Cuebo-Stamp": stamp });
+  backupProject(
+    name: string,
+    stamp: string,
+    project: ProjectDocument,
+    path: string | null,
+  ): Promise<string> {
+    const key: Record<string, string> = path === null ? {} : { "Cuebo-Key": path };
+    return sendProject("project_backup", project, {
+      "Cuebo-Name": name,
+      ...key,
+      "Cuebo-Stamp": stamp,
+    });
   }
 
   backupFolder(): Promise<string> {

@@ -2082,14 +2082,17 @@ nhầm chỉ làm mất vài phút chứ không mất cả chương trình.
   trên Windows, `~/Library/Application Support/io.github.nautiam.cuebo/` trên macOS,
   `~/.local/share/io.github.nautiam.cuebo/` trên Linux), hoặc thư mục bạn chọn trong Cài
   đặt; thư mục đang dùng hiện ở đó. Mỗi bản sao lưu là một file dự án tên
-  `<dự án> 2026-12-15 21.30.05.cuebo`, theo ngày giờ địa phương, ghi gọn hơn một dự án đã
-  lưu nhưng mở như mọi dự án. Dự án chưa đặt tên dùng
-  tên *Chưa đặt tên* (*Untitled* khi giao diện bằng tiếng Anh). Tên dự án mà tên file không chứa được thì được sửa trong tên bản sao lưu:
+  `<dự án> 1a2b3c4d 2026-12-15 21.30.05.cuebo`: tám chữ và số lấy từ chỗ đặt file dự án,
+  rồi ngày giờ địa phương. Bản sao lưu ghi gọn hơn một dự án đã lưu nhưng mở như mọi dự án.
+  Dự án chưa đặt tên dùng
+  tên *Chưa đặt tên* (*Untitled* khi giao diện bằng tiếng Anh), không có tám chữ và số đó. Tên dự án mà tên file không chứa được thì được sửa trong tên bản sao lưu:
   `/ \ : * ? " < > |` và ký tự điều khiển thành `_`, dấu cách và dấu chấm ở hai đầu bị bỏ,
   tên bị cắt còn 80 ký tự, và tên thiết bị của Windows như `CON` được thêm `_` đằng trước.
-- **Giữ bao nhiêu:** 20 bản mới nhất cho mỗi tên dự án (từ 1 đến 200 trong Cài đặt). Bản cũ
+- **Giữ bao nhiêu:** 20 bản mới nhất cho mỗi dự án (từ 1 đến 200 trong Cài đặt). Bản cũ
   hơn bị xóa. Chỉ file có đúng tên đó kèm ngày giờ mới bị xóa; file khác trong thư mục để
-  nguyên. Bản sao lưu của dự án tên khác được đếm riêng.
+  nguyên. Bản sao lưu của dự án khác được đếm riêng, kể cả dự án cùng tên file ở thư mục
+  khác; mọi dự án chưa đặt tên được đếm chung. Bản sao lưu đặt tên từ trước khi Cuebo thêm
+  tám chữ và số đó thì không bao giờ bị xóa.
 - **Sao lưu ngay** trong Cài đặt > Sao lưu ghi một bản ngay, kể cả khi tự sao lưu đang tắt
   hoặc chưa có gì đổi, và cho biết bản ghi ở đâu hoặc vì sao không ghi được. Nút này tắt ở
   màn hình bắt đầu, khi chưa mở dự án nào, và trong lúc bản sao lưu nó vừa bắt đầu đang được
