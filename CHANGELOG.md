@@ -179,6 +179,9 @@ page.
 - On Linux, two identical interfaces can swap names after the computer restarts, since the
   name follows the order in which the system finds them. Cuebo then goes by the name and
   takes the other one. Choose the right interface again in Settings.
+- Opening Cuebo a second time starts a second copy instead of bringing the open window to
+  the front. The two then share the OSC and Art-Net ports and the audio devices, and one of
+  them may fail to listen or to play: run one copy at a time.
 
 Everything that changed while Cuebo was built, before this release, is listed at the end of
 the [changelog](https://github.com/nautiam/cuebo/blob/main/CHANGELOG.md), under *Before 0.1.0
