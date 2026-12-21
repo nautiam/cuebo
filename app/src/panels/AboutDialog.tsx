@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import mark from "../assets/brand/cuebo-mark_nen-toi.svg";
+import logo from "../assets/brand/cuebo-logo_ngang_nen-toi.svg";
 import { Modal } from "../components/Modal";
 import "./about.css";
 
@@ -21,10 +21,7 @@ export function AboutDialog({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      <div className="about-name">
-        <img className="about-mark" src={mark} alt="" />
-        <span>Cuebo</span>
-      </div>
+      <img className="about-logo" src={logo} alt="Cuebo" />
       <p className="about-version">{t("about.version", { version: __APP_VERSION__ })}</p>
       <p className="about-copyright">{COPYRIGHT}</p>
       <p>{t("about.license")}</p>

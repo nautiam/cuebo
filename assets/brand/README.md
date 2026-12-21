@@ -9,6 +9,8 @@ The HM block, five rounded upright strokes, is the mark of Cuebo.
 | `cuebo-mark_nen-toi.svg` | A dark background (black, dark grey) |
 | `cuebo-mark_nen-sang.svg` | A light background (white, off-white, paper) |
 | `cuebo-mark_nen-cam.svg` | The orange-red of the palette (#F04E23) |
+| `cuebo-logo_ngang_nen-toi.svg` | The full logo, mark and CUEBO side by side, on a dark background |
+| `cuebo-logo_ngang_nen-sang.svg` | The full logo, mark and CUEBO side by side, on a light background |
 
 In the file names, `nen-toi` means dark background, `nen-sang` light background and
 `nen-cam` orange-red background.

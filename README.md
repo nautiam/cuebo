@@ -1,7 +1,7 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/cuebo-mark_nen-toi.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/brand/cuebo-mark_nen-sang.svg">
-  <img alt="Cuebo" src="assets/brand/cuebo-mark_nen-sang.svg" width="64">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/cuebo-logo_ngang_nen-toi.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/brand/cuebo-logo_ngang_nen-sang.svg">
+  <img alt="Cuebo" src="assets/brand/cuebo-logo_ngang_nen-sang.svg" width="320">
 </picture>
 
 # Cuebo
