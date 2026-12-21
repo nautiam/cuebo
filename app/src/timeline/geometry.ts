@@ -21,6 +21,11 @@ export function xAtSample(view: View, sample: number): number {
   return (sample - view.startSample) / view.samplesPerPixel;
 }
 
+/** As xAtSample, held a page from the view: a deep zoom passes the ~33.5M px a browser draws. */
+export function xNearView(view: View, sample: number): number {
+  return Math.min(2 * view.widthPx, Math.max(-view.widthPx, xAtSample(view, sample)));
+}
+
 function widestScale(extent: Extent, widthPx: number): number {
   const span = extent.lastSample - extent.firstSample;
   return Math.max(MIN_SAMPLES_PER_PIXEL, span / Math.max(widthPx, 1));

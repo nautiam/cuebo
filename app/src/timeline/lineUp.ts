@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { FrameRate } from "../backend/port";
 import { MAX_VIDEO_OFFSET_SECONDS } from "../document/model";
 import { exactFps } from "../timecode/timecode";
-import { type View, xAtSample } from "./geometry";
+import { type View, xNearView } from "./geometry";
 
 /** Media Line-Up: lanes under the waveform to line Media 2 and 3 up with the music. Not saved. */
 export const useLineUp = create<{ on: boolean }>(() => ({ on: false }));
@@ -49,14 +49,11 @@ export function barSpan(
   durationSeconds: number | null,
   lastSample: number,
 ): { left: number; width: number } {
-  // Browsers clamp a CSS length near 33.5M px, which a deep zoom passes: cut off out of sight.
-  const inReach = (x: number) => Math.min(2 * view.widthPx, Math.max(-view.widthPx, x));
-  const left = inReach(xAtSample(view, offsetSeconds * sampleRate));
-  const end = inReach(
+  const left = xNearView(view, offsetSeconds * sampleRate);
+  const end =
     durationSeconds === null
-      ? xAtSample(view, lastSample)
-      : xAtSample(view, (offsetSeconds + durationSeconds) * sampleRate),
-  );
+      ? xNearView(view, lastSample)
+      : xNearView(view, (offsetSeconds + durationSeconds) * sampleRate);
   return { left, width: Math.max(end - left, MIN_BAR_PX) };
 }
 

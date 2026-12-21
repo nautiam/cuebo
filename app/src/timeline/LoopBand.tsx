@@ -11,7 +11,7 @@ import {
   setLoopPoint,
   useLoops,
 } from "../transport/loop";
-import { type Extent, sampleAtX, type View, xAtSample } from "./geometry";
+import { type Extent, sampleAtX, type View, xNearView } from "./geometry";
 import { trackPointer } from "./hooks";
 import "./loop.css";
 
@@ -41,8 +41,8 @@ export function LoopBand(props: { view: View; track: Track; sampleRate: number; 
   const span =
     plays && heard && !dragging ? { start: heard.startSeconds, end: heard.endSeconds } : fitted;
   if (!span) return null;
-  const left = xAtSample(view, span.start * sampleRate);
-  const right = xAtSample(view, span.end * sampleRate);
+  const left = xNearView(view, span.start * sampleRate);
+  const right = xNearView(view, span.end * sampleRate);
   if (right < 0 || left > view.widthPx) return null;
   const locked = showMode || chasing;
 
