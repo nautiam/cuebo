@@ -51,7 +51,7 @@ export function Menu({
     };
   }, [open]);
 
-  // Stopped here, so the page's own keys (the arrows, Space) wait while the menu is open.
+  // Every key stops here, so the page's own keys (arrows, Space, Delete) wait while the menu is open.
   const onMenuKey = (event: KeyboardEvent) => {
     const all = enabled(list.current);
     const at = all.indexOf(document.activeElement as HTMLButtonElement);
@@ -68,7 +68,11 @@ export function Menu({
     const press = event.key === " " || event.key === "Enter";
     if (to) to.focus();
     else if (event.key === "Escape") close();
-    else if (!press) return;
+    // Any other key stays here but keeps its default; a Ctrl, Cmd or Alt combo goes on to the page.
+    else if (!press) {
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) event.stopPropagation();
+      return;
+    }
     if (!press) event.preventDefault();
     event.stopPropagation();
   };

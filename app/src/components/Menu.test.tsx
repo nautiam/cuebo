@@ -102,6 +102,45 @@ test("an item takes Space as a press, not as the page's Play", async () => {
   expect(page).not.toHaveBeenCalledWith(expect.objectContaining({ key: " " }));
 });
 
+test("any other key in an open menu stays in the menu, Delete and Backspace included", async () => {
+  const { user, button } = setup();
+  const page = vi.fn();
+  window.addEventListener("keydown", page);
+  try {
+    button.focus();
+    await user.keyboard("{Enter}{ArrowDown}");
+    page.mockClear();
+    await user.keyboard("{Delete}{Backspace}");
+    expect(page).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener("keydown", page);
+  }
+});
+
+test("a modifier combo in an open menu still reaches the page's shortcuts", async () => {
+  const { user, button } = setup();
+  const page = vi.fn();
+  window.addEventListener("keydown", page);
+  try {
+    button.focus();
+    await user.keyboard("{Enter}{ArrowDown}");
+    page.mockClear();
+    await user.keyboard("{Control>}s{/Control}");
+    expect(page).toHaveBeenCalledWith(expect.objectContaining({ key: "s", ctrlKey: true }));
+  } finally {
+    window.removeEventListener("keydown", page);
+  }
+});
+
+test("Tab in an open menu still moves the focus on and closes the menu", async () => {
+  const { user, button } = setup();
+  button.focus();
+  await user.keyboard("{Enter}");
+  await user.tab();
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "After" }));
+});
+
 // WebKit does not focus a clicked button, so the click alone must hand focus back.
 test("clicking the menu button again closes it and leaves the keyboard on the button", async () => {
   const { user, button } = setup();
