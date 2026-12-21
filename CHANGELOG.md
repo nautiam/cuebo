@@ -7,6 +7,12 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
+### Added
+
+- **Save** no longer writes over a project file that another program or computer changed
+  since Cuebo opened or last saved it. Cuebo asks first: **Overwrite**, **Save As…** or
+  **Cancel**. A save over OSC writes nothing then and shows the message instead.
+
 ## [0.2.0] - 2026-12-22
 
 Still early and not yet ready for a show: read *Not yet tried* and *Known limits* in the

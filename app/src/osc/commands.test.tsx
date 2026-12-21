@@ -320,13 +320,22 @@ test("projectSave with no file, as for a backup just opened, writes nothing and 
   expect(notice()).toMatchObject({ key: "osc.saveNoFile" });
 });
 
+test("projectSave over a file changed outside Cuebo writes nothing and says so", async () => {
+  const { backend, send } = await open();
+  backend.seedProject("/shows/a.cuebo", sampleProject([]));
+  await act(async () => send({ command: "projectSave" }));
+  await waitFor(() => expect(notice()).toMatchObject({ kind: "save", error: { code: "changed" } }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect((await backend.openProject("/shows/a.cuebo")).project.tracks).toHaveLength(0);
+});
+
 test("projectSave while a save is being written writes nothing more and says so", async () => {
   const { backend, services, send } = await open();
   let finish = () => {};
   const save = vi.spyOn(backend, "saveProject").mockImplementationOnce(
     () =>
-      new Promise<void>((resolve) => {
-        finish = resolve;
+      new Promise<string>((resolve) => {
+        finish = () => resolve("1");
       }),
   );
   let first: Promise<boolean> | undefined;

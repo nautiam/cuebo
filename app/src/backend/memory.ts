@@ -132,6 +132,9 @@ export class MemoryBackend implements Backend {
   title = "";
   private projects = new Map<string, ProjectDocument | BackendError>();
   private origins = new Map<string, string>();
+  // As the shell's stamps: a new one each time a file is written, by Cuebo or by another program.
+  private stamps = new Map<string, string>();
+  private writes = 0;
   private backupList: {
     path: string;
     name: string;
@@ -169,6 +172,7 @@ export class MemoryBackend implements Backend {
   /** `backupOf` makes the file open as an automatic backup of that project. */
   seedProject(path: string, project: ProjectDocument, backupOf: string | null = null): void {
     this.projects.set(path, structuredClone(project));
+    this.stamps.set(path, String(++this.writes));
     if (backupOf !== null) this.origins.set(path, backupOf);
   }
 
@@ -345,7 +349,13 @@ export class MemoryBackend implements Backend {
         media.push({ trackId: track.id, slot, resolvedPath });
       }
     }
-    return { path, project, media, backupOf: this.origins.get(path) ?? null };
+    return {
+      path,
+      project,
+      media,
+      backupOf: this.origins.get(path) ?? null,
+      stamp: this.stamps.get(path) ?? null,
+    };
   }
 
   async backupFolder(): Promise<string> {
@@ -378,14 +388,20 @@ export class MemoryBackend implements Backend {
     path: string,
     project: ProjectDocument,
     mode: "replace" | "create" = "replace",
-  ): Promise<void> {
+    expectedStamp?: string,
+  ): Promise<string | null> {
     const failure = this.saveFailure;
     this.saveFailure = null;
     if (failure) throw failure;
     if (mode === "create" && this.projects.has(path)) {
       throw { code: "exists", message: `Already there: ${path}` } satisfies BackendError;
     }
-    this.projects.set(path, structuredClone(project));
+    const stamp = this.stamps.get(path);
+    if (expectedStamp !== undefined && stamp !== undefined && stamp !== expectedStamp) {
+      throw { code: "changed", message: `Changed since: ${path}` } satisfies BackendError;
+    }
+    this.seedProject(path, project);
+    return this.stamps.get(path) ?? null;
   }
 
   async readTable(path: string): Promise<Table> {

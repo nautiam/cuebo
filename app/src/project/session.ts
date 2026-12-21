@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type { BackendError, ProjectDocument } from "../backend/port";
 
 export type UnsavedAnswer = "save" | "discard" | "cancel";
+export type ChangedAnswer = "overwrite" | "saveAs" | "cancel";
 
 export type Notice =
   | { kind: "open" | "save"; name: string; path: string; error: BackendError }
@@ -12,6 +13,8 @@ export type Notice =
 interface SessionState {
   screen: "start" | "project";
   path: string | null;
+  /** The file's stamp as last opened or saved, to tell if another program wrote it since. */
+  stamp: string | null;
   /** The project's name while the open document is an unsaved copy of one of its backups. */
   backupOf: string | null;
   /** The backup file that copy was opened from, while `backupOf` is set. */
@@ -25,12 +28,14 @@ interface SessionState {
   unverifiedPaths: string[];
   notice: Notice | null;
   unsaved: { name: string; answer: (answer: UnsavedAnswer) => void } | null;
+  changed: { name: string; answer: (answer: ChangedAnswer) => void } | null;
   trustPath(path: string): void;
 }
 
 export const useSession = create<SessionState>((set, get) => ({
   screen: "start",
   path: null,
+  stamp: null,
   backupOf: null,
   backupFile: null,
   backupBase: null,
@@ -38,6 +43,7 @@ export const useSession = create<SessionState>((set, get) => ({
   unverifiedPaths: [],
   notice: null,
   unsaved: null,
+  changed: null,
   trustPath: (path) =>
     set({ unverifiedPaths: get().unverifiedPaths.filter((other) => other !== path) }),
 }));

@@ -1,4 +1,4 @@
-import { act, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import { type BackendErrorCode, DEFAULT_SETTINGS } from "../backend/port";
@@ -227,6 +227,130 @@ test("a save that fails keeps the document dirty and shows the error", async () 
 
   await user.click(screen.getByRole("button", { name: "Dismiss" }));
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+async function saveOverChangedFile() {
+  const backend = await withRecents(["/shows/a.cuebo"]);
+  const app = await startApp(backend);
+  await app.user.click(screen.getByRole("button", { name: /a\.cuebo/ }));
+  await screen.findByTestId("track-panel");
+  edit();
+  // Another machine saves the same file meanwhile.
+  backend.seedProject("/shows/a.cuebo", sampleProject(["/m/x.wav", "/m/y.wav"]));
+  await chooseFromMenu(app.user, "Save");
+  const dialog = await screen.findByRole("dialog", { name: "a.cuebo was changed outside Cuebo" });
+  expect(dialog.textContent).toContain(
+    "The file was changed outside Cuebo since it was last opened or saved.",
+  );
+  const press = (name: string) => app.user.click(within(dialog).getByRole("button", { name }));
+  return { ...app, press };
+}
+
+const tracksIn = async (backend: MemoryBackend, path: string) =>
+  (await backend.openProject(path)).project.tracks.length;
+
+test("saving over a file changed outside Cuebo asks first; Cancel keeps the changes", async () => {
+  const { backend, press } = await saveOverChangedFile();
+  await press("Cancel");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(useDocument.getState().dirty).toBe(true);
+  expect(await tracksIn(backend, "/shows/a.cuebo")).toBe(2);
+});
+
+test("Overwrite saves over the changed file and takes its new stamp", async () => {
+  const { backend, user, press } = await saveOverChangedFile();
+  await press("Overwrite");
+  await waitFor(() => expect(useDocument.getState().dirty).toBe(false));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(await tracksIn(backend, "/shows/a.cuebo")).toBe(1);
+
+  edit();
+  await chooseFromMenu(user, "Save");
+  await waitFor(() => expect(useDocument.getState().dirty).toBe(false));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(await tracksIn(backend, "/shows/a.cuebo")).toBe(2);
+});
+
+test("Save As… from the changed-file question saves elsewhere and leaves that file alone", async () => {
+  const { backend, press } = await saveOverChangedFile();
+  backend.queuePick("/shows/copy.cuebo");
+  await press("Save As…");
+  await waitFor(() => expect(useSession.getState().path).toBe("/shows/copy.cuebo"));
+  expect(useDocument.getState().dirty).toBe(false);
+  expect(await tracksIn(backend, "/shows/copy.cuebo")).toBe(1);
+  expect(await tracksIn(backend, "/shows/a.cuebo")).toBe(2);
+});
+
+test("a second save while the changed-file question is open is cancelled at once", async () => {
+  const { backend, services, press } = await saveOverChangedFile();
+  let second: Promise<boolean> | undefined;
+  act(() => {
+    second = services.lifecycle.save();
+  });
+  const pending = new Promise((resolve) => setTimeout(() => resolve("pending"), 200));
+  expect(await Promise.race([second, pending])).toBe(false);
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  await press("Overwrite");
+  await waitFor(() => expect(useDocument.getState().dirty).toBe(false));
+  expect(useSession.getState().changed).toBeNull();
+  expect(await tracksIn(backend, "/shows/a.cuebo")).toBe(1);
+});
+
+test("after Save As, saving the new file asks nothing: its stamp is fresh", async () => {
+  const backend = await withRecents(["/shows/a.cuebo"]);
+  const { user } = await startApp(backend);
+  await user.click(screen.getByRole("button", { name: /a\.cuebo/ }));
+  await screen.findByTestId("track-panel");
+  edit();
+  backend.queuePick("/shows/copy.cuebo");
+  await chooseFromMenu(user, "Save As…");
+  await waitFor(() => expect(useSession.getState().path).toBe("/shows/copy.cuebo"));
+  expect(useSession.getState().stamp).toBe((await backend.openProject("/shows/copy.cuebo")).stamp);
+
+  edit();
+  await chooseFromMenu(user, "Save");
+  await waitFor(() => expect(useDocument.getState().dirty).toBe(false));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(await tracksIn(backend, "/shows/copy.cuebo")).toBe(2);
+});
+
+test("opening another file takes that file's stamp", async () => {
+  const backend = await withRecents(["/shows/a.cuebo", "/shows/b.cuebo"]);
+  const { services } = await startApp(backend);
+  await act(() => services.lifecycle.openProject("/shows/a.cuebo"));
+  const a = useSession.getState().stamp;
+  await act(() => services.lifecycle.openProject("/shows/b.cuebo"));
+  const b = (await backend.openProject("/shows/b.cuebo")).stamp;
+  expect(b).not.toBeNull();
+  expect(useSession.getState().stamp).toBe(b);
+  expect(b).not.toBe(a);
+});
+
+test("a new project, the start screen and an opened backup have no stamp to check", async () => {
+  const backend = await withRecents(["/shows/a.cuebo"]);
+  const backup = "/Backups/a 2026-12-15 21.30.05.cuebo";
+  backend.seedProject(backup, sampleProject(), "a");
+  const { services } = await startApp(backend);
+  const save = vi.spyOn(backend, "saveProject");
+  const opened = () => act(() => services.lifecycle.openProject("/shows/a.cuebo"));
+
+  await opened();
+  await act(() => services.lifecycle.newProject());
+  expect(useSession.getState().stamp).toBeNull();
+  backend.queuePick("/shows/a.cuebo");
+  await act(() => services.lifecycle.save());
+  expect(save.mock.lastCall?.[3]).toBeUndefined();
+
+  await opened();
+  await act(() => services.lifecycle.closeToStart());
+  expect(useSession.getState().stamp).toBeNull();
+
+  await opened();
+  await act(() => services.lifecycle.openProject(backup));
+  expect(useSession.getState().stamp).toBeNull();
+  backend.queuePick("/shows/a.cuebo");
+  await act(() => services.lifecycle.save());
+  expect(save.mock.lastCall?.[3]).toBeUndefined();
 });
 
 test.each<[BackendErrorCode, string]>([

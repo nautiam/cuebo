@@ -4,6 +4,7 @@ import "./App.css";
 import { beginEdit } from "./cues/session";
 import { useOscCommands } from "./osc/commands";
 import { useOscSync } from "./osc/sync";
+import { ChangedDialog } from "./panels/ChangedDialog";
 import { CueList } from "./panels/CueList";
 import { CueTypeBar } from "./panels/CueTypeBar";
 import { CueTypesDialog } from "./panels/CueTypesDialog";
@@ -143,6 +144,7 @@ export function App({ services }: { services: Services }) {
       <LtcAskDialog />
       <LtcDialog />
       <UnsavedDialog />
+      <ChangedDialog />
       <ShowModeDialog />
     </ServicesProvider>
   );

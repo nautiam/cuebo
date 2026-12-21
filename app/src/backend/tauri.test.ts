@@ -482,6 +482,7 @@ test("the page sends the headers the shell reads", () => {
   ].map(([, name]) => name);
   expect([...new Set(page)].sort()).toEqual([
     "cuebo-create-new",
+    "cuebo-expected-stamp",
     "cuebo-key",
     "cuebo-name",
     "cuebo-path",

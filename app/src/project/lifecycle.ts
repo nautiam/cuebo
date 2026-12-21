@@ -9,7 +9,7 @@ import { askBeforeQuit, editsLocked } from "../show/showMode";
 import { clearVideoSources, replacingVideos } from "../video/sources";
 import { addTracksFromFiles } from "./addFiles";
 import { clearMediaCache } from "./mediaCache";
-import { type Notice, type UnsavedAnswer, useSession } from "./session";
+import { type ChangedAnswer, type Notice, type UnsavedAnswer, useSession } from "./session";
 
 const EXTENSION = ".cuebo";
 const MAX_RECENT = 10;
@@ -62,21 +62,28 @@ export function createLifecycle(backend: Backend) {
     return updateSettings({ recentProjects: [path, ...others].slice(0, MAX_RECENT) });
   };
 
-  async function write(path: string, mode: "replace" | "create" = "replace"): Promise<boolean> {
+  // `changed` is thrown, not shown: only the caller knows if someone is there to answer.
+  async function write(
+    path: string,
+    mode: "replace" | "create" = "replace",
+    expectedStamp?: string,
+  ): Promise<boolean> {
     const document = useDocument.getState().document;
     const written = generation;
     writing += 1;
     try {
+      let stamp: string | null;
       try {
-        await backend.saveProject(path, document, mode);
+        stamp = await backend.saveProject(path, document, mode, expectedStamp);
       } catch (reason) {
-        if (mode === "create" && toError(reason).code === "exists") throw reason;
+        const { code } = toError(reason);
+        if ((mode === "create" && code === "exists") || code === "changed") throw reason;
         return fail("save", path, reason);
       }
       if (written !== generation) return true;
       // Edits made while the file was being written stay unsaved.
       useDocument.getState().markSaved(document);
-      useSession.setState({ path, backupOf: null, backupBase: null, notice: null });
+      useSession.setState({ path, stamp, backupOf: null, backupBase: null, notice: null });
       await addRecent(path);
       return true;
     } finally {
@@ -102,17 +109,37 @@ export function createLifecycle(backend: Backend) {
     }
   }
 
-  function save(): Promise<boolean> {
-    const path = useSession.getState().path;
-    return path ? write(path) : saveAs();
+  async function askChanged(path: string): Promise<boolean> {
+    // One question at a time: a second would leave the first unanswered, and a quit waiting on it.
+    if (useSession.getState().changed) return false;
+    const answer = await new Promise<ChangedAnswer>((resolve) => {
+      useSession.setState({ changed: { name: backend.fileName(path), answer: resolve } });
+    });
+    useSession.setState({ changed: null });
+    if (answer === "overwrite") return write(path);
+    return answer === "saveAs" ? saveAs() : false;
   }
 
-  /** Never asks where: a save from another program has nobody at the screen to answer. */
+  async function save(): Promise<boolean> {
+    const { path, stamp } = useSession.getState();
+    if (!path) return saveAs();
+    try {
+      return await write(path, "replace", stamp ?? undefined);
+    } catch (reason) {
+      if (toError(reason).code !== "changed") throw reason;
+      return askChanged(path);
+    }
+  }
+
+  /** Never asks: a save from another program has nobody at the screen to answer. */
   function saveInPlace(): Promise<boolean> | "noFile" | "busy" {
-    const path = useSession.getState().path;
+    const { path, stamp } = useSession.getState();
     if (!path) return "noFile";
     if (writing > 0) return "busy";
-    return write(path);
+    return write(path, "replace", stamp ?? undefined).catch((reason: unknown) => {
+      if (toError(reason).code !== "changed") throw reason;
+      return fail("save", path, reason);
+    });
   }
 
   /** Resolves to true when the current document may be thrown away. */
@@ -168,6 +195,7 @@ export function createLifecycle(backend: Backend) {
     useSession.setState({
       screen: "project",
       path: null,
+      stamp: null,
       backupOf: null,
       backupBase: null,
       unverifiedPaths: [],
@@ -196,6 +224,7 @@ export function createLifecycle(backend: Backend) {
     useSession.setState({
       screen: "project",
       path: isBackup ? null : opened.path,
+      stamp: isBackup ? null : opened.stamp,
       backupOf: opened.backupOf,
       backupFile: isBackup ? opened.path : null,
       backupBase: isBackup ? useDocument.getState().document : null,
@@ -219,6 +248,7 @@ export function createLifecycle(backend: Backend) {
     useSession.setState({
       screen: "start",
       path: null,
+      stamp: null,
       backupOf: null,
       backupBase: null,
       unverifiedPaths: [],
