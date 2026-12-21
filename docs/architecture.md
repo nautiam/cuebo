@@ -673,7 +673,9 @@ the start on stop, the Cues, Tracks, Backup and Shortcuts sections, the layout
 (Timeline Breakdown on or off, the waveform's share of the height), Audio Output, the
 timecode out and in, OSC, and Video (the Notes Overlay, what the video window shows, and the
 video window's place). The shell reads and writes it
-(`src-tauri/src/settings.rs`); loading never fails. Values out of range are put back to
+(`src-tauri/src/settings.rs`). A missing file loads as the defaults; a file that is there but
+cannot be read makes `settings_load` return an error, and Cuebo then does not write over
+it. Values out of range are put back to
 their defaults, and a file that cannot be parsed is moved aside as `settings.bad.json`
 so that the next save does not destroy it.
 

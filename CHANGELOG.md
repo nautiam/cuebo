@@ -49,6 +49,11 @@ builds of `main` come from CI.
   if the engine is busy for a moment at the switch. Once its music is ready the next track is
   sent again under a new number; slot 2 kept the first one, and fell silent from the start of
   that track until the engine caught up (#88).
+- LTC in at 29.97 fps non-drop or at 23.976 fps is read as 30 and 24 fps, as MTC in already
+  was. Before, Cuebo showed *No signal* and gave no reason.
+- When an LTC sender changes rate, say from 25 to 30 fps, Cuebo measures the rate again.
+  Frames more than 2 % off the rate it follows are dropped until the new rate is measured,
+  about one second. Before, frames were read at the old rate for about a second.
 
 ### Documentation
 
