@@ -228,8 +228,10 @@ impl Default for Backup {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum NudgeUnit {
-    Frames,
     Seconds,
+    // A unit from a newer Cuebo: without it the whole shortcuts section is lost, then saved over.
+    #[serde(other)]
+    Frames,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -268,11 +270,13 @@ pub struct Shortcuts {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ChannelSource {
-    Mute,
     Left,
     Right,
     Mono,
     Ltc,
+    // A kind from a newer Cuebo plays nothing, rather than the whole audio output section lost.
+    #[serde(other)]
+    Mute,
 }
 
 pub const DEFAULT_CACHE_CAP_GB: f64 = 20.0;
@@ -388,9 +392,10 @@ pub struct Mtc {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ArtnetMode {
-    #[default]
-    Broadcast,
     Unicast,
+    #[default]
+    #[serde(other)]
+    Broadcast,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1953,7 +1958,7 @@ mod tests {
         assert!(!dir.path().join("settings.bad.json").exists());
         // And the other way round.
         let (settings, _dir) = load_text(
-            r#"{ "audioOutput": { "routes": { "A": ["loud"] } },
+            r#"{ "audioOutput": { "routes": { "A": [5] } },
                  "timecode": { "ltc": { "muted": true } } }"#,
         );
         assert_eq!(settings.audio_output, AudioOutput::default());
@@ -2044,6 +2049,34 @@ mod tests {
             settings.audio_output.ltc_slots,
             vec![LtcSlotSetting::default(); 2]
         );
+    }
+
+    #[test]
+    fn a_kind_from_a_newer_cuebo_costs_only_itself() {
+        let (settings, _dir) = load_text(
+            r#"{ "audioOutput": { "device": "Speakers", "volumeDb": -6,
+                   "routes": { "A": ["left", "surround"], "B": ["right"] } },
+                 "shortcuts": { "nudge": { "small": { "amount": 2, "unit": "beats" } },
+                   "bindings": { "play": "Space" } },
+                 "timecode": { "ltc": { "levelDb": -12 }, "artnet": { "enabled": true, "mode": "multicast" } } }"#,
+        );
+        let audio = &settings.audio_output;
+        assert_eq!(audio.device.as_deref(), Some("Speakers"));
+        assert_eq!(audio.volume_db, -6.0);
+        assert_eq!(
+            audio.routes["A"],
+            [ChannelSource::Left, ChannelSource::Mute]
+        );
+        assert_eq!(audio.routes["B"], [ChannelSource::Right]);
+        assert_eq!(settings.shortcuts.nudge.small.amount, 2);
+        assert_eq!(settings.shortcuts.nudge.small.unit, NudgeUnit::Frames);
+        assert_eq!(
+            settings.shortcuts.bindings["play"].as_deref(),
+            Some("Space")
+        );
+        assert_eq!(settings.timecode.ltc.level_db, -12.0);
+        assert!(settings.timecode.artnet.enabled);
+        assert_eq!(settings.timecode.artnet.mode, ArtnetMode::Broadcast);
     }
 
     #[test]
