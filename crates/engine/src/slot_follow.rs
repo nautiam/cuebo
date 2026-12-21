@@ -11,7 +11,7 @@ use ringbuf::{HeapCons, HeapProd, HeapRb};
 use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
 use rubato::{
     Async, FixedAsync, Indexing, Resampler, SincInterpolationParameters, SincInterpolationType,
-    Slip, WindowFunction,
+    WindowFunction,
 };
 
 use crate::core::MAX_TAPS;
@@ -41,15 +41,6 @@ const DAMPING: f64 = 1.0;
 /// The phase error is smoothed this many times above the loop's bandwidth.
 const PREFILTER: f64 = 5.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FollowMode {
-    /// Sinc resampling: clean, at some CPU and half the filter's length of delay.
-    Async,
-    /// Passes samples through and slips one now and then under a crossfade. Only for two
-    /// devices at the same nominal rate; at different rates the follower uses Async.
-    Slip,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct FollowConfig {
     pub source_rate: u32,
@@ -60,7 +51,6 @@ pub struct FollowConfig {
     pub ring_frames: usize,
     /// Heard this much later than slot 1 (negative: earlier), as an LTC slot's delay.
     pub delay_nanos: i64,
-    pub mode: FollowMode,
 }
 
 /// What a follower shows the control thread, written from its own device's callback.
@@ -273,7 +263,6 @@ pub struct Follower {
     source: Clock,
     own: Clock,
     resampler: Box<dyn Resampler<f32>>,
-    mode: FollowMode,
     own_rate: f64,
     nominal: f64,
     max_block: usize,
@@ -299,27 +288,18 @@ pub fn follow(config: FollowConfig) -> (FollowTap, Follower) {
     let own_rate = config.own_rate.max(1);
     let max_block = config.max_block.max(8);
     let ratio = f64::from(own_rate) / f64::from(source_rate);
-    let mode = if source_rate == own_rate {
-        config.mode
-    } else {
-        FollowMode::Async
-    };
-    let resampler: Box<dyn Resampler<f32>> = match mode {
-        FollowMode::Async => Box::new(
-            Async::<f32>::new_sinc(
-                ratio,
-                MAX_RELATIVE_RATIO,
-                &sinc_parameters(),
-                max_block,
-                2,
-                FixedAsync::Output,
-            )
-            .expect("valid sinc parameters"),
-        ),
-        FollowMode::Slip => Box::new(
-            Slip::<f32>::new(max_block, 2, FixedAsync::Output).expect("block of 8 or more"),
-        ),
-    };
+    // Sinc resampling: clean, at some CPU and half the filter's length of delay.
+    let resampler: Box<dyn Resampler<f32>> = Box::new(
+        Async::<f32>::new_sinc(
+            ratio,
+            MAX_RELATIVE_RATIO,
+            &sinc_parameters(),
+            max_block,
+            2,
+            FixedAsync::Output,
+        )
+        .expect("valid sinc parameters"),
+    );
     let input_max = resampler.input_frames_max();
     let (frames, frames_out) = HeapRb::new(config.ring_frames.max(1)).split();
     let mark_room = config.ring_frames / MERGED_FRAMES + 64;
@@ -346,7 +326,6 @@ pub fn follow(config: FollowConfig) -> (FollowTap, Follower) {
         source: Clock::new(source_rate),
         own: Clock::new(own_rate),
         resampler,
-        mode,
         own_rate: f64::from(own_rate),
         nominal: 1.0 / ratio,
         max_block,
@@ -373,7 +352,9 @@ pub fn follow(config: FollowConfig) -> (FollowTap, Follower) {
 }
 
 const SINC_LEN: usize = 128;
-const ASYNC_LAG_FRAMES: f64 = (SINC_LEN / 2 - 1) as f64;
+/// How far behind its input the resampler plays, in slot 1's samples. Measured with the
+/// tone test: `output_delay()` is a frame more, and rounded to output frames.
+const LAG_FRAMES: f64 = (SINC_LEN / 2 - 1) as f64;
 
 fn sinc_parameters() -> SincInterpolationParameters {
     SincInterpolationParameters {
@@ -419,16 +400,7 @@ impl Follower {
                     lock.jumped = true;
                 }
                 if !lock.fading_out {
-                    // Slip plays up to a frame off the line before it slips one: aim it at
-                    // the middle of that frame.
-                    // Near equal clocks the side flips back and forth: the aim eases to the
-                    // line instead of jumping a frame.
-                    let slip = match self.mode {
-                        FollowMode::Slip => 0.5 * ((1.0 - lock.learned) / 2e-6).clamp(-1.0, 1.0),
-                        FollowMode::Async => 0.0,
-                    };
-                    let error = self.last_error - slip;
-                    steer(lock, error, frames, self.own_rate, self.nominal);
+                    steer(lock, self.last_error, frames, self.own_rate, self.nominal);
                     self.learned = Some((lock.learned, lock.played));
                 }
             }
@@ -460,8 +432,7 @@ impl Follower {
             *r *= self.music_gain;
         }
         let end = self.own.smoother.nanos_at(first + frames as i64) as f64 - self.delay_nanos;
-        let needed =
-            self.source.smoother.exact_position_at(end.max(0.0) as u64) + self.lag_frames();
+        let needed = self.source.smoother.exact_position_at(end.max(0.0) as u64) + LAG_FRAMES;
         self.lead = self.newest.map(|newest| newest as f64 - needed);
     }
 
@@ -514,10 +485,6 @@ impl Follower {
             marks,
             std::iter::from_fn(|| self.frames.try_pop()).collect(),
         )
-    }
-
-    pub fn mode(&self) -> FollowMode {
-        self.mode
     }
 
     /// Where slot 1 should be against where the follower is, in slot 1's samples.
@@ -598,7 +565,7 @@ impl Follower {
             _ => wanted,
         };
         self.resampler.reset();
-        let lag = self.lag_frames();
+        let lag = LAG_FRAMES;
         let begin = (position + lag).ceil() as i64;
         while let Some((front, left)) = self.front() {
             if begin < front {
@@ -634,22 +601,11 @@ impl Follower {
         self.coast = None;
     }
 
-    /// How far behind its input the resampler plays, in slot 1's samples. Measured with the
-    /// tone test: `output_delay()` is a frame more, and rounded to output frames.
-    fn lag_frames(&self) -> f64 {
-        match self.mode {
-            FollowMode::Async => ASYNC_LAG_FRAMES,
-            FollowMode::Slip => 0.0,
-        }
-    }
-
     fn play(&mut self, left: &mut [f32], right: &mut [f32]) {
         let Some(mut lock) = self.lock else {
             return;
         };
         let frames = left.len();
-        // Slip needs 4 frames for a crossfade; so few frames are passed through as they are.
-        let through = self.mode == FollowMode::Slip && frames < 4;
         if let Some(adjust) = self.resampler.as_adjustable() {
             // `steer` keeps the rate inside the range, so this cannot fail.
             let _ = adjust.set_resample_ratio(1.0 / lock.rate, false);
@@ -657,11 +613,7 @@ impl Follower {
         if let Some(resize) = self.resampler.as_resizable() {
             let _ = resize.set_chunk_size(frames);
         }
-        let needed = if through {
-            frames
-        } else {
-            self.resampler.input_frames_next()
-        };
+        let needed = self.resampler.input_frames_next();
         // A run that ended with the last read leaves the next one at the front: a hole too.
         let available = match self.front() {
             Some((front, left)) if front == self.next_input => left,
@@ -682,16 +634,7 @@ impl Follower {
             partial_len: short.then_some(read),
             active_channels_mask: None,
         };
-        let processed = if through {
-            for channel in 0..2 {
-                self.output[channel][..read].copy_from_slice(&self.input[channel][..read]);
-                self.output[channel][read..frames].fill(0.0);
-            }
-            true
-        } else {
-            self.resample(needed, frames, &indexing)
-        };
-        if !processed {
+        if !self.resample(needed, frames, &indexing) {
             self.lock = None;
             self.forget_phase();
             return;
@@ -839,7 +782,7 @@ pub(crate) fn first_need(
 ) -> f64 {
     let block = block_k as f64 * 1e9 / f64::from(own_rate.max(1));
     let nanos = latency_k as f64 + block - latency_1 as f64 - delay_nanos as f64;
-    nanos * f64::from(rate) / 1e9 + ASYNC_LAG_FRAMES
+    nanos * f64::from(rate) / 1e9 + LAG_FRAMES
 }
 
 #[cfg(test)]
@@ -894,7 +837,6 @@ mod tests {
             max_block: 512,
             ring_frames,
             delay_nanos: 0,
-            mode: FollowMode::Async,
         }
     }
 
@@ -1327,7 +1269,8 @@ mod tests {
         (sample as f64 * 1e9 / f64::from(RATE) + 10e6).round() as u64
     }
 
-    /// Slot 1 plays its own sample numbers, so Slip at a ratio of 1 plays which sample it is.
+    /// Slot 1 plays its own sample numbers, so at a ratio of 1 the follower plays about which
+    /// sample it is.
     fn played_through_a_hole(offset: usize) -> Vec<f32> {
         let (mut tap, mut follower) = follow(FollowConfig {
             source_rate: RATE,
@@ -1335,7 +1278,6 @@ mod tests {
             max_block: BLOCK,
             ring_frames: 1 << 14,
             delay_nanos: (offset as f64 * 1e9 / f64::from(RATE)).round() as i64,
-            mode: FollowMode::Slip,
         });
         let mut written = 0;
         let mut out = Vec::new();
@@ -1361,8 +1303,9 @@ mod tests {
             let out = played_through_a_hole(offset);
             for (n, &value) in out.iter().enumerate() {
                 let due = n as f64 - offset as f64;
-                // Silence, a fade (smaller) or the sample due; never one from past the hole.
-                let fine = value == 0.0 || f64::from(value) <= due + 2.0;
+                // Silence, a fade (smaller) or the sample due, give or take the sinc's ringing;
+                // never one from past the hole.
+                let fine = f64::from(value) <= due.max(0.0) + 4.0;
                 assert!(fine, "offset {offset}: {n} played {value}");
             }
             let last = out.len() - 1;

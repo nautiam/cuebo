@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use cuebo_engine::block_stream::{BlockSource, BlockStream, Streams, Window};
 use cuebo_engine::outputs::Meter;
 use cuebo_engine::{
-    follow, ltc_out, Anchor, ChannelSource, Command, Core, EndAction, FollowConfig, FollowMode,
-    LoadedTrack, LtcCommand, LtcFeed, LtcNext, LtcTrack, Media, Music, SlotMix, TimeMap,
-    MAX_CHANNELS, MAX_WRAPS,
+    follow, ltc_out, Anchor, ChannelSource, Command, Core, EndAction, FollowConfig, LoadedTrack,
+    LtcCommand, LtcFeed, LtcNext, LtcTrack, Media, Music, SlotMix, TimeMap, MAX_CHANNELS,
+    MAX_WRAPS,
 };
 use timecode::FrameRate;
 
@@ -618,18 +618,16 @@ fn three_sources_and_their_mix_do_not_allocate() {
 
 /// Both halves of the follower in virtual time, with callbacks of changing length, one longer
 /// than its largest block, a hole in the ring and a jump of the second device's clock.
-fn follow_without_the_heap(own_rate: u32, mode: FollowMode) -> usize {
+fn follow_without_the_heap(own_rate: u32) -> usize {
     let (mut tap, mut follower) = follow(FollowConfig {
         source_rate: 48_000,
         own_rate,
         max_block: 512,
         ring_frames: 1 << 15,
         delay_nanos: 0,
-        mode,
     });
     let source = vec![0.25f32; 512];
     let (mut left, mut right) = (vec![0.0f32; 700], vec![0.0f32; 700]);
-    // 515 leaves a part of 3, too short for a Slip crossfade.
     let sizes = [64, 100, 512, 700, 333, 2, 515];
     let (mut s, mut o, mut own_first) = (0u64, 0usize, 0u64);
     let mut before = 0;
@@ -684,7 +682,6 @@ fn taps_and_the_output_delay_do_not_allocate() {
             max_block: 512,
             ring_frames: 1 << 12,
             delay_nanos: 0,
-            mode: FollowMode::Slip,
         });
         taps.push(Some(Box::new(tap)));
         followers.push(follower);
@@ -765,7 +762,6 @@ fn the_ltc_device_with_a_follower_does_not_allocate() {
             max_block: 512,
             ring_frames: 1 << 16,
             delay_nanos: 0,
-            mode: FollowMode::Async,
         })
     };
     let (mut tap, follower) = pair();
@@ -804,11 +800,7 @@ fn the_ltc_device_with_a_follower_does_not_allocate() {
 
 #[test]
 fn the_follower_does_not_allocate() {
-    for (rate, mode) in [
-        (48_000, FollowMode::Slip),
-        (48_000, FollowMode::Async),
-        (44_100, FollowMode::Async),
-    ] {
-        assert_eq!(follow_without_the_heap(rate, mode), 0, "{rate} {mode:?}");
+    for rate in [48_000, 44_100] {
+        assert_eq!(follow_without_the_heap(rate), 0, "{rate}");
     }
 }

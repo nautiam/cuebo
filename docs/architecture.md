@@ -372,11 +372,10 @@ that reads music, and the other slots copy what it plays.
 - **Where the tap is.** The tap takes slot 1's mix after the main and
   Media 2/3 sources, the volume, the fades and the loop, before slot 1's routing: slot 1 can
   carry LTC only while slot 2 plays the music. The **OUT** volume applies to slots 2 and 3
-  too; there is no gain of their own. Only `FollowMode::Async` is used; `Slip` stays in the
-  code and the tests, with no setting. On the silent clock (slot 1 lost) there is no tap and
-  the music slots are silent; D is kept, and the silent clock and the next core of slot 1
-  are built with it. With ±1 ms of timestamp jitter a slot stays within about 3 samples and
-  14 ppm of slot 1.
+  too; there is no gain of their own. The follower always resamples (rubato `Async`). On the
+  silent clock (slot 1 lost) there is no tap and the music slots are silent; D is kept, and
+  the silent clock and the next core of slot 1 are built with it. With ±1 ms of timestamp
+  jitter a slot stays within about 3 samples and 14 ppm of slot 1.
 
 On a simulated clock (`tests/multidevice.rs`, ±200 ppm, ±100 µs of jitter) the follower stays
 within half a sample of slot 1, and the rest after taking out a 1 kHz tone is −109 dB; with

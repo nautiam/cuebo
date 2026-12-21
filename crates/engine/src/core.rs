@@ -1292,7 +1292,7 @@ fn sample(media: &Media, position: i64) -> (f32, f32) {
 mod tests {
     use super::*;
     use crate::block_stream::{BlockSource, Streams, Window};
-    use crate::slot_follow::{follow, FollowConfig, FollowMode, Follower};
+    use crate::slot_follow::{follow, FollowConfig, Follower};
     use std::io;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
@@ -1804,7 +1804,6 @@ mod tests {
             max_block: 512,
             ring_frames: 1 << 17,
             delay_nanos: 0,
-            mode: FollowMode::Slip,
         });
         (Box::new(tap), follower)
     }
