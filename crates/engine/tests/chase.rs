@@ -106,8 +106,9 @@ impl TimecodeSource for Source {
             return;
         }
         let fps = Sender::fps(&s);
-        let due = (s.origin.elapsed().as_secs_f64() * fps) as u64;
-        while s.emitted <= due {
+        // A frame is read once it has ended, as from LTC.
+        let ended = (s.origin.elapsed().as_secs_f64() * fps) as u64;
+        while s.emitted < ended {
             out.push(TimecodeSample {
                 at: s.origin + Duration::from_secs_f64(s.emitted as f64 / fps),
                 frame: (s.from + s.emitted) % s.rate.frames_per_day(),
@@ -1453,6 +1454,8 @@ fn transport_commands_while_chasing_stop_it_and_are_answered() {
     engine.play(2);
     chase(&engine, &sender, ChaseMode::Chase);
     wait_until("seq 2 answered", 2.0, || engine.state().seq >= 2);
+    // The chase plays only once it is locked; until then the app's play waits.
+    wait_until("locked", 2.0, || locked(&engine));
     wait_status(&engine, Status::Playing);
     assert_eq!(engine.state().driver, Driver::Chase);
 

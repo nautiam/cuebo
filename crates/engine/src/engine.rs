@@ -2653,8 +2653,9 @@ impl Chase {
     /// Kept in the chaser: what one poll takes, the next part of the tick still sees.
     fn take_in(&mut self) {
         self.source.poll(&mut self.samples);
+        let now = Instant::now();
         for sample in self.samples.drain(..) {
-            self.chaser.push(sample);
+            self.chaser.push_received(sample, now);
         }
     }
 
