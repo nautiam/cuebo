@@ -117,6 +117,8 @@ fn resample(
 pub(crate) struct Resampling {
     resampler: Fft<f32>,
     input: [Vec<f32>; 2],
+    /// Input frames already resampled: drained once a push, not every chunk.
+    read: usize,
     block: Vec<Vec<f32>>,
     from: u32,
     to: u32,
@@ -138,6 +140,7 @@ impl Resampling {
         Ok(Resampling {
             resampler,
             input: [Vec::new(), Vec::new()],
+            read: 0,
             block: vec![vec![0.0; chunk_out]; 2],
             from,
             to,
@@ -160,10 +163,18 @@ impl Resampling {
     ) -> Result<(), MediaError> {
         self.input[0].extend_from_slice(left);
         self.input[1].extend_from_slice(right);
-        while self.input[0].len() >= self.resampler.input_frames_next() {
+        while self.input[0].len() - self.read >= self.resampler.input_frames_next() {
             self.process(out, u64::MAX)?;
         }
+        self.drain_read();
         Ok(())
+    }
+
+    fn drain_read(&mut self) {
+        for channel in &mut self.input {
+            channel.drain(..self.read);
+        }
+        self.read = 0;
     }
 
     /// The rest, until the track is its rounded length after the resampler's delay.
@@ -176,6 +187,7 @@ impl Resampling {
         while self.made < wanted + self.delay {
             self.process(out, wanted)?;
         }
+        self.drain_read();
         Ok(())
     }
 
@@ -184,26 +196,25 @@ impl Resampling {
         out: &mut impl FnMut(&[f32], &[f32]) -> Result<(), MediaError>,
         wanted: u64,
     ) -> Result<(), MediaError> {
-        let frames = self.input[0].len();
+        let total = self.input[0].len();
+        let frames = total - self.read;
         let needed = self.resampler.input_frames_next();
         let indexing = Indexing {
-            input_offset: 0,
+            input_offset: self.read,
             output_offset: 0,
             active_channels_mask: None,
             partial_len: (frames < needed).then_some(frames),
         };
         let chunk_out = self.block[0].len();
         let input =
-            SequentialSliceOfVecs::new(&self.input, 2, frames).map_err(|e| resample_error(&e))?;
+            SequentialSliceOfVecs::new(&self.input, 2, total).map_err(|e| resample_error(&e))?;
         let mut output = SequentialSliceOfVecs::new_mut(&mut self.block, 2, chunk_out)
             .map_err(|e| resample_error(&e))?;
         let (used, made) = self
             .resampler
             .process_into_buffer(&input, &mut output, Some(&indexing))
             .map_err(|e| resample_error(&e))?;
-        for channel in &mut self.input {
-            channel.drain(..used.min(frames));
-        }
+        self.read += used.min(frames);
         let first = self.made;
         self.made += made as u64;
         // Skip the delay, and stop at the track's length.
