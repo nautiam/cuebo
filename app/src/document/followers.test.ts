@@ -8,7 +8,7 @@ import {
   setCueTriggerDelay,
   updateCue,
 } from "./cues";
-import { followerGap, resolveFollowers } from "./followers";
+import { followerGaps, resolveFollowers } from "./followers";
 import type { Cue, ProjectDocument, Track, Trigger } from "./model";
 import { setTrackTiming } from "./tracks";
 
@@ -235,8 +235,8 @@ test("a_first_cue_cannot_follow", () => {
 
 test("switching_to_a_trigger_keeps_the_cue_in_place", () => {
   const start = settled([cue("A", 100, { fadeUp: 1 }), cue("B", 160)]);
-  expect(followerGap(start, "B", "withPrevious")).toBeCloseTo(2);
-  expect(followerGap(start, "B", "afterPrevious")).toBeCloseTo(1);
+  expect(followerGaps(start, ["B"], "withPrevious").get("B")).toBeCloseTo(2);
+  expect(followerGaps(start, ["B"], "afterPrevious").get("B")).toBeCloseTo(1);
   const changed = setCueTrigger(start, ["B"], "afterPrevious");
   const resolved = resolveFollowers(start, changed);
   expect(at(resolved, "B")?.frame).toBe(160);
@@ -249,7 +249,7 @@ test("switching_to_a_trigger_keeps_the_cue_in_place", () => {
 
 test("a_gap_shorter_than_the_fade_is_zero", () => {
   const start = settled([cue("A", 100, { fadeDown: 5 }), cue("B", 160)]);
-  expect(followerGap(start, "B", "afterPrevious")).toBe(0);
+  expect(followerGaps(start, ["B"], "afterPrevious").get("B")).toBe(0);
   const resolved = resolveFollowers(start, setCueTrigger(start, ["B"], "afterPrevious"));
   expect(frameOf(resolved, "B")).toBe(250);
 });

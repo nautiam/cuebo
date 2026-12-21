@@ -1048,6 +1048,14 @@ export function errorDetail(error: BackendError): string {
   return CODES_WITH_DETAIL.includes(error.code) ? error.message.trim() : "";
 }
 
+/** What a backend call threw, as a BackendError: anything else is an "io" error. */
+export function toError(reason: unknown): BackendError {
+  if (typeof reason === "object" && reason !== null && "code" in reason && "message" in reason) {
+    return reason as BackendError;
+  }
+  return { code: "io", message: String(reason) };
+}
+
 /** Translated sentence plus detail, joined by one space. */
 export function errorText(error: BackendError, sentence: string): string {
   const detail = errorDetail(error);

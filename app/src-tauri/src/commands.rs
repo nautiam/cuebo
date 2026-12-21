@@ -103,10 +103,13 @@ pub struct OpenedProject {
 }
 
 /// The folder automatic backups go to: the chosen one, or `Backups` in the app's data folder.
-fn backup_dir(settings: &Settings, data_dir: &Path) -> PathBuf {
-    match &settings.backup.folder {
-        Some(folder) => PathBuf::from(folder),
-        None => data_dir.join("Backups"),
+/// None when the settings do not say and the data folder is unknown: a project must still open
+/// then, only without the means of telling a backup from a project.
+fn backup_dir(settings: &Settings, data_dir: Option<&Path>) -> Option<PathBuf> {
+    match (&settings.backup.folder, data_dir) {
+        (Some(folder), _) => Some(PathBuf::from(folder)),
+        (None, Some(data)) => Some(data.join("Backups")),
+        (None, None) => None,
     }
 }
 
@@ -134,7 +137,8 @@ fn run_backup(
     stamp: &str,
     project: &Project,
 ) -> Result<String, CommandError> {
-    let dir = backup_dir(settings, data_dir);
+    // Always Some with the data folder known.
+    let dir = backup_dir(settings, Some(data_dir)).unwrap_or_default();
     let name = match path {
         // Checked whole, before the name is cut to make room for the digits.
         Some(path) => {
@@ -155,16 +159,6 @@ fn run_backup(
         keep_count(settings.backup.keep),
     )?;
     Ok(written.to_string_lossy().into_owned())
-}
-
-/// Where backups are, or None when the settings do not say and the data folder is unknown: a
-/// project must still open then, only without the means of telling a backup from a project.
-fn known_backup_dir(settings: &Settings, data_dir: Option<&Path>) -> Option<PathBuf> {
-    match (&settings.backup.folder, data_dir) {
-        (Some(folder), _) => Some(PathBuf::from(folder)),
-        (None, Some(data)) => Some(data.join("Backups")),
-        (None, None) => None,
-    }
 }
 
 fn open(path: &str, backup_dir: Option<&Path>) -> Result<OpenedProject, CommandError> {
@@ -345,7 +339,7 @@ fn templates_dir(app: &AppHandle) -> Result<std::path::PathBuf, CommandError> {
 // `async` keeps file access off the main thread, where a slow disk would freeze the window.
 #[tauri::command(async)]
 pub fn project_open(app: AppHandle, path: String) -> Result<OpenedProject, CommandError> {
-    let dir = known_backup_dir(&current_settings(&app), data_dir(&app).ok().as_deref());
+    let dir = backup_dir(&current_settings(&app), data_dir(&app).ok().as_deref());
     let opened = open(&path, dir.as_deref())?;
     app.state::<VideoTable>().clear();
     Ok(opened)
@@ -454,7 +448,7 @@ pub fn project_backup(app: AppHandle, request: Request<'_>) -> Result<String, Co
 
 #[tauri::command(async)]
 pub fn backup_folder(app: AppHandle) -> Result<String, CommandError> {
-    let dir = backup_dir(&current_settings(&app), &data_dir(&app)?);
+    let dir = backup_dir(&current_settings(&app), Some(&data_dir(&app)?)).unwrap_or_default();
     Ok(dir.to_string_lossy().into_owned())
 }
 
@@ -1495,30 +1489,21 @@ mod tests {
     }
 
     #[test]
-    fn the_folder_to_look_in_is_known_from_the_settings_even_without_the_data_folder() {
-        let data = Path::new("/data/Cuebo");
-        assert_eq!(
-            known_backup_dir(&settings_with(Some("/mnt/safe"), 20), None),
-            Some(PathBuf::from("/mnt/safe"))
-        );
-        assert_eq!(known_backup_dir(&settings_with(None, 20), None), None);
-        assert_eq!(
-            known_backup_dir(&settings_with(None, 20), Some(data)),
-            Some(PathBuf::from("/data/Cuebo/Backups"))
-        );
-    }
-
-    #[test]
     fn the_backup_folder_is_the_chosen_one_or_backups_in_the_data_folder() {
         let data = Path::new("/data/Cuebo");
+        let chosen = settings_with(Some("/mnt/safe"), 20);
+        let unset = settings_with(None, 20);
         assert_eq!(
-            backup_dir(&settings_with(None, 20), data),
-            Path::new("/data/Cuebo/Backups")
+            backup_dir(&chosen, Some(data)),
+            Some(PathBuf::from("/mnt/safe"))
         );
         assert_eq!(
-            backup_dir(&settings_with(Some("/mnt/safe"), 20), data),
-            Path::new("/mnt/safe")
+            backup_dir(&unset, Some(data)),
+            Some(PathBuf::from("/data/Cuebo/Backups"))
         );
+        // Known from the settings even without the data folder.
+        assert_eq!(backup_dir(&chosen, None), Some(PathBuf::from("/mnt/safe")));
+        assert_eq!(backup_dir(&unset, None), None);
     }
 
     #[test]

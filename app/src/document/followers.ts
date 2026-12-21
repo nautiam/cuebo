@@ -114,10 +114,6 @@ export function followerGaps(
   return gaps;
 }
 
-export function followerGap(doc: ProjectDocument, cueId: string, kind: TriggerKind): number {
-  return followerGaps(doc, [cueId], kind).get(cueId) ?? 0;
-}
-
 type Groups = Map<string, Map<string, Cue[]>>;
 
 function addTo(groups: Groups, cue: Cue): void {

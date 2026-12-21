@@ -41,11 +41,6 @@ pub fn parse_artnet_timecode(packet: &[u8]) -> Option<ArtnetTimecode> {
     })
 }
 
-/// Like `parse_artnet_timecode`, keeping only packets of one stream.
-pub fn parse_artnet_timecode_from(packet: &[u8], stream_id: u8) -> Option<ArtnetTimecode> {
-    parse_artnet_timecode(packet).filter(|read| read.stream_id == stream_id)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,15 +120,12 @@ mod tests {
     }
 
     #[test]
-    fn only_the_chosen_stream_is_kept() {
+    fn a_packet_says_which_stream_it_is_from() {
         let at = tc(2, 0, 0, 0);
         let master = artnet_timecode_packet(at, FrameRate::F30, 0);
         let other = artnet_timecode_packet(at, FrameRate::F30, 7);
-        assert!(parse_artnet_timecode_from(&master, 0).is_some());
-        assert!(parse_artnet_timecode_from(&other, 0).is_none());
-        assert_eq!(
-            parse_artnet_timecode_from(&other, 7).map(|read| read.stream_id),
-            Some(7)
-        );
+        let stream = |packet: &[u8]| parse_artnet_timecode(packet).map(|read| read.stream_id);
+        assert_eq!(stream(&master), Some(0));
+        assert_eq!(stream(&other), Some(7));
     }
 }

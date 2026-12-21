@@ -1,5 +1,5 @@
 import i18n from "i18next";
-import type { Backend, BackendError, OpenedProject } from "../backend/port";
+import { type Backend, type OpenedProject, toError } from "../backend/port";
 import { addTemplateTypes } from "../document/cueTypes";
 import { newProject } from "../document/defaults";
 import { useDocument } from "../document/store";
@@ -14,13 +14,6 @@ import { type Notice, type UnsavedAnswer, useSession } from "./session";
 const EXTENSION = ".cuebo";
 const MAX_RECENT = 10;
 const APP_NAME = "Cuebo";
-
-function toError(reason: unknown): BackendError {
-  if (typeof reason === "object" && reason !== null && "code" in reason && "message" in reason) {
-    return reason as BackendError;
-  }
-  return { code: "io", message: String(reason) };
-}
 
 function unresolvedPaths(opened: OpenedProject): string[] {
   const paths = new Set<string>();
