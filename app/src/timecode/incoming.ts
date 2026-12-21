@@ -1,5 +1,12 @@
 import type { FrameRate, TimecodeInStatus } from "../backend/port";
-import { frameNumberFromTimecode, parseTimecode, sampleAtFrame } from "./timecode";
+import {
+  exactFps,
+  frameNumberFromTimecode,
+  framesPerDay,
+  parseTimecode,
+  sampleAtFrame,
+  wrapFrame,
+} from "./timecode";
 
 /**
  * Where the incoming timecode is in a track, in samples from the first sample of its music
@@ -19,8 +26,12 @@ export function incomingSample(
   const frame = frameNumberFromTimecode(parsed.value, rate);
   if (!frame.ok) return null;
   // Placed by time: the offset is a number of frames of the track, the timecode of the sender's.
-  return (
-    sampleAtFrame(frame.value, sampleRate, rate) -
-    sampleAtFrame(track.offsetFrames, sampleRate, track.frameRate)
-  );
+  // Within half a day either way, so midnight is crossed the short way, as the core does.
+  const [num, den] = exactFps(rate);
+  const [trackNum, trackDen] = exactFps(track.frameRate);
+  const origin = (track.offsetFrames * num * trackDen) / (den * trackNum);
+  const day = framesPerDay(rate);
+  let into = wrapFrame(frame.value - origin, rate);
+  if (into >= day / 2) into -= day;
+  return sampleAtFrame(into, sampleRate, rate);
 }

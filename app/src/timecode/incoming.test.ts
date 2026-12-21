@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { TimecodeInStatus } from "../backend/port";
 import { incomingSample } from "./incoming";
-import { sampleAtFrame } from "./timecode";
+import { frameNumberFromTimecode, framesPerDay, sampleAtFrame } from "./timecode";
 
 const status = (patch: Partial<TimecodeInStatus> = {}): TimecodeInStatus => ({
   state: "locked",
@@ -56,4 +56,31 @@ test("no timecode, an unreadable one, or one of another track gives none", () =>
 
 test("without a known incoming rate the track's rate reads the timecode", () => {
   expect(incomingSample(status({ rate: null }), track, 48000)).toBe(480000);
+});
+
+test("it crosses midnight the short way, as the core does", () => {
+  // A track that starts at 23:59:30:00 is 60 s in at 00:00:30:00.
+  const late = { frameRate: "25" as const, offsetFrames: (23 * 3600 + 59 * 60 + 30) * 25 };
+  expect(incomingSample(status({ timecode: "00:00:30:00" }), late, 48000)).toBe(60 * 48000);
+  // One that starts at 00:00:30:00 is 40 s before its start at 23:59:50:00.
+  const early = { frameRate: "25" as const, offsetFrames: 30 * 25 };
+  expect(incomingSample(status({ timecode: "23:59:50:00" }), early, 48000)).toBe(-40 * 48000);
+});
+
+test("it crosses midnight the short way at 29.97 too", () => {
+  const frame = (text: string) => {
+    const [h = 0, m = 0, s = 0, f = 0] = text.split(/[:;]/).map(Number);
+    const number = frameNumberFromTimecode(
+      { hours: h, minutes: m, seconds: s, frames: f },
+      "29.97",
+    );
+    if (!number.ok) throw new Error(text);
+    return number.value;
+  };
+  const late = { frameRate: "29.97" as const, offsetFrames: frame("23:59:30;00") };
+  const at = status({ rate: "29.97", timecode: "00:00:30;00" });
+  const days = framesPerDay("29.97");
+  expect(incomingSample(at, late, 48000)).toBe(
+    sampleAtFrame(frame("00:00:30;00") + days - late.offsetFrames, 48000, "29.97"),
+  );
 });
