@@ -1298,7 +1298,9 @@ type that does not read is red there too.
   in use*. If the interface chosen in **Listen on** is gone, it says *The network interface
   is not there*.
 - **Allowed senders**: IPv4 addresses, separated by commas. Empty means every computer that
-  can reach the interface chosen above.
+  can reach the interface chosen above. A list in which none is an address, say a name typed
+  into settings.json, is not empty: Cuebo does not listen, and the group says *None of the
+  allowed senders is an IPv4 address, so OSC in stays closed*.
 - The group shows *Off*, *Listening* or *Failed*, how many commands came in and were dropped,
   and the last command.
 

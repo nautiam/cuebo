@@ -697,7 +697,7 @@ export interface OscOutStatus {
 
 export interface OscInStatus {
   state: "off" | "listening" | "failed";
-  problem: "portInUse" | "inputInterface" | null;
+  problem: "portInUse" | "inputInterface" | "allowedSenders" | null;
   received: number;
   dropped: number;
   lastCommand: string | null;

@@ -854,7 +854,8 @@
     "lastCommand": "Last command: {{command}}",
     "inProblems": {
       "portInUse": "Port {{port}} is in use",
-      "inputInterface": "The network interface is not there"
+      "inputInterface": "The network interface is not there",
+      "allowedSenders": "None of the allowed senders is an IPv4 address, so OSC in stays closed"
     },
     "sendsTo": "This project sends OSC to {{names}}",
     "cueNotFound": "No cue {{cue}} on this track",

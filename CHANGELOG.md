@@ -9,6 +9,10 @@ builds of `main` come from CI.
 
 ### Fixed
 
+- Allowed senders for OSC in in which none is an IPv4 address, say a computer name typed into
+  settings.json, no longer let every computer on the network send commands. Cuebo does not
+  listen and says why; an empty list still takes every computer, and a list with some
+  addresses takes only those.
 - A save that finishes after another project was opened, a new one started or the project
   closed no longer gives the project now open the saved file's path. Before, the next Save
   wrote that project over the file of the one saved.

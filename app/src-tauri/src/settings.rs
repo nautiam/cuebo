@@ -722,8 +722,20 @@ impl From<serde_json::Value> for OscListen {
             interface: section(&map, "interface"),
             // A port that does not fit 16 bits reads as 0, which repair turns into the default.
             port: section(&map, "port"),
-            allowed: section(&map, "allowed"),
+            allowed: allowed_list(map.get("allowed")),
         }
+    }
+}
+
+/// Anything there but a list of texts still counts, so it cannot read as the empty list that
+/// takes every sender.
+fn allowed_list(value: Option<&serde_json::Value>) -> Vec<String> {
+    let text =
+        |one: &serde_json::Value| one.as_str().map_or_else(|| one.to_string(), str::to_string);
+    match value {
+        None | Some(serde_json::Value::Null) => Vec::new(),
+        Some(serde_json::Value::Array(list)) => list.iter().map(text).collect(),
+        Some(other) => vec![text(other)],
     }
 }
 
@@ -1025,9 +1037,11 @@ impl Settings {
         if listen.port == 0 {
             listen.port = DEFAULT_OSC_LISTEN_PORT;
         }
-        listen
-            .allowed
-            .retain(|one| one.trim().parse::<Ipv4Addr>().is_ok());
+        let readable = |one: &String| one.trim().parse::<Ipv4Addr>().is_ok();
+        // None readable is kept: the input then stays closed rather than open to every sender.
+        if listen.allowed.iter().any(readable) {
+            listen.allowed.retain(readable);
+        }
         listen.allowed.truncate(MAX_OSC_ALLOWED);
         let input = &mut self.timecode_in;
         short_name(&mut input.ltc.device);
@@ -2426,6 +2440,33 @@ mod tests {
         assert_eq!(settings.osc.listen.interface, None);
         assert_eq!(settings.osc.listen.port, 8000);
         assert_eq!(settings.osc.listen.allowed, vec!["10.0.0.9".to_string()]);
+    }
+
+    #[test]
+    fn allowed_senders_none_of_which_can_be_read_are_kept() {
+        let (settings, _dir) = load_text(
+            r#"{ "osc": { "listen": { "enabled": true, "allowed": ["console.local", "10.0.0"] } } }"#,
+        );
+        assert_eq!(
+            settings.osc.listen.allowed,
+            vec!["console.local".to_string(), "10.0.0".to_string()]
+        );
+    }
+
+    #[test]
+    fn allowed_senders_that_are_not_a_list_of_texts_are_not_an_empty_list() {
+        let allowed = |value: &str| {
+            let (settings, _dir) = load_text(&format!(
+                r#"{{ "osc": {{ "listen": {{ "allowed": {value} }} }} }}"#
+            ));
+            settings.osc.listen.allowed
+        };
+        assert_eq!(allowed(r#""console.local""#), ["console.local"]);
+        assert_eq!(allowed("5"), ["5"]);
+        assert_eq!(allowed(r#"["10.0.0.7", 5]"#), ["10.0.0.7"]);
+        assert_eq!(allowed(r#"[5, true]"#), ["5", "true"]);
+        assert!(allowed("null").is_empty());
+        assert_eq!(allowed(r#"["", " "]"#), ["", " "]);
     }
 
     #[test]
