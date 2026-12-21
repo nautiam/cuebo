@@ -107,3 +107,47 @@ test("choosing one cue draws only a few marks again", async () => {
   expect(breakdown.querySelector('[data-cue-id="m10"]')?.getAttribute("aria-pressed")).toBe("true");
   expect(format.mock.calls.length).toBeLessThan(10);
 });
+
+test("a long fade at a deep zoom is cut a page past the view, its slope kept", async () => {
+  const base = songProject();
+  // A frame is 1600 samples, so the cue is 160 px in and its hour of fade 172.8M px long.
+  const deep: View = { startSample: 39_999_840, samplesPerPixel: 1, widthPx: 800 };
+  const doc: ProjectDocument = { ...base, cues: [cueOf(base, "a", 25_000, 0, { fadeUp: 3600 })] };
+  const transport = createMockTransport(() => 0);
+  await openApp(doc, new MemoryBackend(), transport);
+  await waitFor(() => expect(transport.getState().sampleRate).toBe(48000));
+  await act(() => updateSection("layout", { breakdown: true }));
+  act(() => useTimelineView.setState({ view: deep, sampleRate: 48000 }));
+  const breakdown = screen.getByRole("region", { name: "Timeline breakdown" });
+  const fade = breakdown.querySelector<HTMLElement>('[data-cue-id="a"] .breakdown-fade');
+  expect(fade?.style.width).toBe("1440px");
+  const right = (100 * 1440) / 172_800_000;
+  // Where the slope meets the cut: as far down as it is along the whole fade.
+  const [, at] = /100% ([\d.e-]+)%, 100% 100%/.exec(fade?.style.clipPath ?? "") ?? [];
+  expect(Number(at)).toBeCloseTo(right, 8);
+});
+
+test("a fade from a cue far left of a deep zoom is placed a page off, its slope kept in view", async () => {
+  const base = songProject();
+  // Parked halfway through the hour of fade: the cue is 86.4M px to the left.
+  const deep: View = { startSample: 40_000_000 + 86_400_000, samplesPerPixel: 1, widthPx: 800 };
+  const doc: ProjectDocument = { ...base, cues: [cueOf(base, "a", 25_000, 0, { fadeUp: 3600 })] };
+  const transport = createMockTransport(() => 0);
+  await openApp(doc, new MemoryBackend(), transport);
+  await waitFor(() => expect(transport.getState().sampleRate).toBe(48000));
+  await act(() => updateSection("layout", { breakdown: true }));
+  act(() => useTimelineView.setState({ view: deep, sampleRate: 48000 }));
+  const breakdown = screen.getByRole("region", { name: "Timeline breakdown" });
+  const mark = breakdown.querySelector<HTMLElement>('[data-cue-id="a"]');
+  const fade = mark?.querySelector<HTMLElement>(".breakdown-fade");
+  const left = Number(/translateX\((-?[\d.e+]+)px\)/.exec(mark?.style.transform ?? "")?.[1]);
+  const width = Number.parseFloat(fade?.style.width ?? "");
+  expect(Math.abs(left)).toBeLessThan(30_000_000);
+  expect(Math.abs(width)).toBeLessThan(30_000_000);
+  // The slope at the view's left edge, as far down as that edge is along the fade: halfway.
+  const [, top, bottom] =
+    /polygon\(0(?:px)? ([\d.e-]+)%, 100% ([\d.e-]+)%, 100% 100%/.exec(fade?.style.clipPath ?? "") ??
+    [];
+  const along = (0 - left) / width;
+  expect(Number(top) + (Number(bottom) - Number(top)) * along).toBeCloseTo(50, 3);
+});

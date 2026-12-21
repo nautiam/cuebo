@@ -36,6 +36,7 @@ interface MarkProps {
   typeName: string;
   x: number;
   fadeWidthPx: number;
+  widthPx: number;
   selected: boolean;
   onGo(cue: Cue): void;
 }
@@ -46,9 +47,20 @@ const Mark = memo(function Mark({
   typeName,
   x,
   fadeWidthPx,
+  widthPx,
   selected,
   onGo,
 }: MarkProps) {
+  // Held a page either side of the view, as xNearView holds an x: a deep zoom puts a long fade's
+  // ends past the ~33.5M px a browser lays out. Off by a page, the mark itself stays unseen.
+  const start = Math.max(x, -widthPx);
+  const end = Math.min(x + fadeWidthPx, 2 * widthPx);
+  // How far down the slope is at an edge, so the cut triangle keeps it.
+  const down = (edge: number) => (100 * (edge - x)) / fadeWidthPx;
+  const cut =
+    fadeWidthPx > 0 && (start > x || end < x + fadeWidthPx)
+      ? { clipPath: `polygon(0 ${down(start)}%, 100% ${down(end)}%, 100% 100%, 0 100%)` }
+      : null;
   return (
     <button
       type="button"
@@ -57,10 +69,12 @@ const Mark = memo(function Mark({
       data-cue-id={cue.id}
       aria-pressed={selected}
       aria-label={[timecode(cue, track), typeName, cue.label].filter(Boolean).join(" ")}
-      style={{ transform: `translateX(${x}px)` }}
+      style={{ transform: `translateX(${start}px)` }}
       onClick={() => onGo(cue)}
     >
-      {fadeWidthPx > 0 ? <span className="breakdown-fade" style={{ width: fadeWidthPx }} /> : null}
+      {fadeWidthPx > 0 ? (
+        <span className="breakdown-fade" style={{ width: end - start, ...cut }} />
+      ) : null}
     </button>
   );
 });
@@ -184,6 +198,7 @@ export function Breakdown() {
                     typeName={type.name}
                     x={mark.x}
                     fadeWidthPx={mark.fadeWidthPx}
+                    widthPx={view?.widthPx ?? 0}
                     selected={mark.selected}
                     onGo={goTo}
                   />
