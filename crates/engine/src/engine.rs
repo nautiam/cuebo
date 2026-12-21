@@ -7656,6 +7656,9 @@ mod coming_next_tests;
 mod chase_stop_tests;
 
 #[cfg(test)]
+mod midnight_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::slot_follow::{follow, FollowConfig, FollowMode};
