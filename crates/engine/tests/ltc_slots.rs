@@ -19,7 +19,7 @@ use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChannelSource, DeviceInfo, EndAction, Engine, EngineEvent,
     EngineStatus, Levels, Loader, LtcRenderer, LtcSlot, LtcSlotState, LtcSlotStatus, Media,
     MediaInfo, MidiSink, MtcConfig, MusicSlotState, OpenDevice, OscDestination, OscEvent, OscSink,
-    PacketSink, Problem, Status, TrackSpec, TransportState, MAX_LTC_SLOTS,
+    OutputState, PacketSink, Problem, Status, TrackSpec, TransportState, MAX_LTC_SLOTS,
 };
 use timecode::ltc::LtcDecoder;
 use timecode::{FrameRate, Timecode};
@@ -3754,19 +3754,157 @@ fn not_checked(why: &str) {
 
 #[test]
 fn clearing_the_next_track_as_the_switch_is_rendered_keeps_slot_2_on_the_music() {
-    ltc_as_the_switch_is_rendered(|engine| engine.set_next(None, EndAction::Stop));
+    ltc_as_the_switch_is_rendered(clear_next, false);
 }
 
 #[test]
 fn replacing_the_next_track_as_the_switch_is_rendered_keeps_slot_2_on_the_music() {
-    ltc_as_the_switch_is_rendered(|engine| {
-        engine.set_next(Some(track("c", "c.wav", SECONDS, 3)), EndAction::PlayNext)
+    ltc_as_the_switch_is_rendered(replace_next, false);
+}
+
+#[test]
+fn clearing_the_next_track_long_before_the_switch_is_followed_keeps_slot_2_on_the_music() {
+    ltc_as_the_switch_is_rendered(clear_next, true);
+}
+
+#[test]
+fn replacing_the_next_track_long_before_the_switch_is_followed_keeps_slot_2_on_the_music() {
+    ltc_as_the_switch_is_rendered(replace_next, true);
+}
+
+#[test]
+fn a_next_track_sent_again_is_played_on_into_by_slot_2() {
+    // Its Next goes again once its music is ready, under a number slot 2 learns only when the
+    // switch to it is followed.
+    ltc_as_the_switch_is_rendered(|_| {}, false);
+}
+
+#[test]
+fn slot_2_stops_at_the_end_of_a_track_whose_next_does_not_play() {
+    on_time(|fake| {
+        // Rendered far ahead of the music: it is past the end of A before the music is.
+        fake.plugs["ltc a"]
+            .latency_ns
+            .store(600_000_000, Ordering::SeqCst);
+        let engine = Engine::start_with_devices(
+            one_second_a(),
+            fake.clone(),
+            StreamConfig::in_memory_only(),
+            |_| {},
+        );
+        engine.set_device(Some("music"));
+        engine.set_ltc_slots(vec![slot("ltc a"), None]);
+        wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
+        engine.load(1, Some(track("a", "one.wav", 1, 1)));
+        engine.set_next(Some(track("b", "b.wav", SECONDS, 2)), EndAction::Advance);
+        wait_until("a", || engine.state().track_id.as_deref() == Some("a"));
+        engine.play(2);
+        wait_until("b", || engine.state().track_id.as_deref() == Some("b"));
+        sleep(Duration::from_millis(900));
+        let b_first = key(Timecode::from_frame_number(25 * 3600 * 2, FrameRate::F25));
+        let a_frames = since(&fake.heard("ltc a"), 0.0).len();
+        let into_b: Vec<_> = since(&fake.heard("ltc a"), 0.0)
+            .into_iter()
+            .filter(|(key, _)| *key >= b_first)
+            .collect();
+        assert!(a_frames > 0, "slot 2 played nothing");
+        assert!(into_b.is_empty(), "slot 2 went on into B: {into_b:?}");
     });
 }
 
-/// `change` to the next track B is taken before the switch to B is followed, in the same tick
-/// of the control thread (#70): slot 2 still plays A's frames to its end, then B's.
-fn ltc_as_the_switch_is_rendered(change: impl Fn(&Engine)) {
+#[test]
+fn a_next_track_sent_again_is_played_on_into_by_slot_2_when_the_switch_is_followed_late() {
+    ltc_as_the_switch_is_rendered(|_| {}, true);
+}
+
+#[test]
+fn slot_2_ahead_of_the_music_does_not_go_on_into_a_cleared_next_track_that_does_not_play() {
+    slot_2_ahead_as_the_next_track_is_cleared(EndAction::Advance, |b, _| {
+        assert!(b.is_empty(), "slot 2 went on into B: {b:?}");
+    });
+}
+
+#[test]
+fn slot_2_ahead_of_the_music_goes_on_into_a_cleared_next_track_only_until_the_music_takes_it() {
+    slot_2_ahead_as_the_next_track_is_cleared(EndAction::PlayNext, |b, a_end_ns| {
+        // Until the music takes the clear it may still move on to B, as MTC and OSC are told:
+        // a block of the music at most here.
+        let block_ns = 8_192.0 * 1e9 / f64::from(MUSIC_RATE);
+        let past: Vec<_> = b
+            .iter()
+            .filter(|(_, at)| at - a_end_ns > block_ns + 40e6)
+            .collect();
+        assert!(past.is_empty(), "slot 2 went on into B too long: {past:?}");
+    });
+}
+
+/// Slot 2 renders 200 ms or more ahead of the music. B, set to follow A with `end`, is cleared
+/// as slot 2 nears the end of A, the music held until slot 2 is past it: `check` gets the frames
+/// of B slot 2 played, and when A ends.
+fn slot_2_ahead_as_the_next_track_is_cleared(end: EndAction, check: impl Fn(&[(u32, f64)], f64)) {
+    on_time(|fake| {
+        let music = &fake.plugs["music"];
+        music.block.store(8_192, Ordering::SeqCst);
+        music.latency_ns.store(400_000_000, Ordering::SeqCst);
+        fake.plugs["ltc a"]
+            .latency_ns
+            .store(600_000_000, Ordering::SeqCst);
+        let engine = Engine::start_with_devices(
+            one_second_a(),
+            fake.clone(),
+            StreamConfig::in_memory_only(),
+            |_| {},
+        );
+        engine.set_device(Some("music"));
+        engine.set_ltc_slots(vec![slot("ltc a"), None]);
+        wait_until("slot 2", || slot_state(&engine, 0) == LtcSlotState::Running);
+        engine.load(1, Some(track("a", "one.wav", 1, 1)));
+        engine.set_next(Some(track("b", "b.wav", SECONDS, 2)), end);
+        wait_until("a", || engine.state().track_id.as_deref() == Some("a"));
+        engine.play(2);
+        // Just rendered on slot 2, 240 ms before A ends; the music, 400 to 570 ms ahead, is not
+        // there yet.
+        let near_end = key(Timecode::from_frame_number(25 * 3600 + 18, FrameRate::F25));
+        let ltc = fake.heard("ltc a");
+        let found = || {
+            ltc.lock()
+                .unwrap()
+                .frames
+                .iter()
+                .find(|(key, _)| *key == near_end)
+                .map(|(_, at)| *at)
+        };
+        wait_until("slot 2 near the end of A", || found().is_some());
+        fake.hold("music", true);
+        engine.set_next(None, EndAction::Stop);
+        sleep(Duration::from_millis(350));
+        fake.hold("music", false);
+        sleep(Duration::from_millis(1_000));
+        if engine.state().track_id.as_deref() == Some("b") {
+            return not_checked("the music moved on to B");
+        }
+        let a_end_ns = found().unwrap() + 240e6;
+        let b_first = key(Timecode::from_frame_number(25 * 3600 * 2, FrameRate::F25));
+        let b: Vec<_> = since(&ltc, 0.0)
+            .into_iter()
+            .filter(|(key, _)| *key >= b_first)
+            .collect();
+        check(&b, a_end_ns);
+    });
+}
+
+fn clear_next(engine: &Engine) {
+    engine.set_next(None, EndAction::Stop);
+}
+
+fn replace_next(engine: &Engine) {
+    engine.set_next(Some(track("c", "c.wav", SECONDS, 3)), EndAction::PlayNext);
+}
+
+/// `change` to the next track B is taken before the switch to B is followed: in the same tick
+/// of the control thread (#70), or, `followed_late`, only once slot 2 has played into B (#84,
+/// #88). Slot 2 still plays A's frames to its end, then B's.
+fn ltc_as_the_switch_is_rendered(change: impl Fn(&Engine), followed_late: bool) {
     on_time(|fake| {
         let music = &fake.plugs["music"];
         // Rendered at least 230 ms before it is heard, in blocks of 170 ms.
@@ -3774,11 +3912,30 @@ fn ltc_as_the_switch_is_rendered(change: impl Fn(&Engine)) {
         music.latency_ns.store(400_000_000, Ordering::SeqCst);
         let gate = Arc::new(Gate::default());
         let events = gate.clone();
+        // The status of MTC turned on just after `change` holds the control thread, as a busy
+        // machine may, until the switch is heard: the switch is followed only after it.
+        let stall = Arc::new((AtomicBool::new(followed_late), Mutex::new(None)));
+        let stalled = stall.clone();
         let engine = Engine::start_with_devices(
             one_second_a(),
             fake.clone(),
             StreamConfig::in_memory_only(),
-            move |event| events.hold(event),
+            move |event| {
+                let (armed, followed) = &*stalled;
+                match &event {
+                    EngineEvent::Status(status)
+                        if status.mtc == OutputState::Running
+                            && armed.swap(false, Ordering::SeqCst) =>
+                    {
+                        sleep(Duration::from_millis(700));
+                    }
+                    EngineEvent::Transport(state) if state.track_id.as_deref() == Some("b") => {
+                        followed.lock().unwrap().get_or_insert(Instant::now());
+                    }
+                    _ => {}
+                }
+                events.hold(event)
+            },
         );
         engine.set_device(Some("music"));
         engine.set_routing(&[ChannelSource::Mute, ChannelSource::Ltc]);
@@ -3810,6 +3967,16 @@ fn ltc_as_the_switch_is_rendered(change: impl Fn(&Engine)) {
             sleep(Duration::from_micros(200));
         }
         change(&engine);
+        if followed_late {
+            engine.set_mtc_with(
+                MtcConfig {
+                    enabled: true,
+                    port: None,
+                    offset_frames: 0,
+                },
+                Box::new(Stamps(Arc::default())),
+            );
+        }
         let released = Instant::now();
         gate.release();
         wait_until("b", || {
@@ -3830,8 +3997,13 @@ fn ltc_as_the_switch_is_rendered(change: impl Fn(&Engine)) {
         };
         let rendered = music.renders.lock().unwrap();
         let block = rendered.iter().rev().find(|(_, at)| *at <= switch_ns);
-        if block.is_none_or(|(at, _)| *at >= released) {
+        let Some(&(rendered_at, heard_ns)) = block.filter(|(at, _)| *at < released) else {
             return not_checked("the switch was rendered after the hold");
+        };
+        let switch_at = rendered_at + Duration::from_nanos((switch_ns - heard_ns) as u64);
+        let followed = *stall.1.lock().unwrap();
+        if followed_late && followed.is_none_or(|at| at < switch_at + Duration::from_millis(100)) {
+            return not_checked("the switch was followed before slot 2 played into B");
         }
         let window = switch_ns - 0.4e9..switch_ns + 0.5e9;
         let ltc = since(&fake.heard("ltc a"), window.start - MATCH_NS);
