@@ -265,7 +265,17 @@ pub fn write_table(
     if bom {
         body.splice(0..0, UTF8_BOM);
     }
-    cuebo_project::write_atomic(path, &body, create_new, true).map_err(|error| {
+    write_bytes(path, &body, create_new)
+}
+
+/// Writes `text` as UTF-8, byte for byte. With `create_new` a file already at `path` is left
+/// alone and the call fails with `Exists`.
+pub fn write_text(path: &Path, text: &str, create_new: bool) -> Result<(), ExchangeError> {
+    write_bytes(path, text.as_bytes(), create_new)
+}
+
+fn write_bytes(path: &Path, body: &[u8], create_new: bool) -> Result<(), ExchangeError> {
+    cuebo_project::write_atomic(path, body, create_new, true).map_err(|error| {
         if error.kind() == std::io::ErrorKind::AlreadyExists {
             ExchangeError::Exists
         } else {

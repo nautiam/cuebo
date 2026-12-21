@@ -2,8 +2,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use cuebo_exchange::{
-    read_table, sniff_delimiter, write_table, Delimiter, ExchangeError, Table, MAX_TABLE_BYTES,
-    MAX_TABLE_ROWS,
+    read_table, sniff_delimiter, write_table, write_text, Delimiter, ExchangeError, Table,
+    MAX_TABLE_BYTES, MAX_TABLE_ROWS,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -353,4 +353,17 @@ fn a_tab_file_from_a_spreadsheet_keeps_a_quoted_cell_whole() {
     let table = read_table(&path).unwrap();
     assert_eq!(table.delimiter, Delimiter::Tab);
     assert_eq!(table.rows, vec![cells(&["a", "b\tc", "d"])]);
+}
+
+#[test]
+fn text_is_written_byte_for_byte_and_new_refuses_an_existing_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tc.xml");
+    let text = "\u{feff}<GMA3 Name=\"Điệp\">\n</GMA3>\n";
+    write_text(&path, text, true).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), text.as_bytes());
+    assert_eq!(&fs::read(&path).unwrap()[..3], b"\xEF\xBB\xBF");
+    assert_eq!(write_text(&path, "new", true), Err(ExchangeError::Exists));
+    write_text(&path, "new", false).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "new");
 }

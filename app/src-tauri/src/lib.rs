@@ -81,6 +81,7 @@ pub fn run() {
             commands::media_window_cancel,
             commands::table_read,
             commands::table_write,
+            commands::text_write,
             commands::templates_list,
             commands::template_load,
             commands::template_save,

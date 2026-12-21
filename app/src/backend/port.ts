@@ -972,6 +972,8 @@ export interface Backend {
     mode: "replace" | "create",
     options?: TableWriteOptions,
   ): Promise<void>;
+  /** Writes `text` as UTF-8, as it is; with "create" a file already there fails with `exists`. */
+  writeText(path: string, text: string, mode: "replace" | "create"): Promise<void>;
   listTemplates(): Promise<string[]>;
   loadTemplate(name: string): Promise<TemplateType[]>;
   /** With "create", a template of that name is left alone and the call fails with `exists`. */

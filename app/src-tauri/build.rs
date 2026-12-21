@@ -13,6 +13,7 @@ const COMMANDS: &[&str] = &[
     "media_window_cancel",
     "table_read",
     "table_write",
+    "text_write",
     "templates_list",
     "template_load",
     "template_save",

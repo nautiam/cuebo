@@ -107,11 +107,11 @@ test("one file is named after the project and uses the extension of its format",
   const doc = build(["A", "B"], (d) => [cueOf(d, "a", 30, 0, {}, 0), cueOf(d, "b", 30, 0, {}, 1)]);
   const [csv] = exportFiles(doc, all(doc, false), "Show");
   expect(csv?.fileName).toBe("Show.csv");
-  expect(csv?.table.delimiter).toBe("comma");
-  expect(csv?.table.rows).toHaveLength(3);
+  expect(csv?.table?.delimiter).toBe("comma");
+  expect(csv?.table?.rows).toHaveLength(3);
   const [tab] = exportFiles(doc, all(doc, false, "tab"), "Show");
   expect(tab?.fileName).toBe("Show.tsv");
-  expect(tab?.table.delimiter).toBe("tab");
+  expect(tab?.table?.delimiter).toBe("tab");
 });
 
 test("no file is written when no row is left", () => {
@@ -238,7 +238,7 @@ test.each(sources)(
       { format, trackIds: [track.id], typeIds: types(doc), perTrack: false },
       "Show",
     );
-    expect(file?.table.delimiter).toBe(delimiter);
+    expect(file?.table?.delimiter).toBe(delimiter);
     const backend = new MemoryBackend();
     await backend.writeTable("/out/x", file?.table as Table, "replace");
     const read = await backend.readTable("/out/x");
@@ -299,13 +299,13 @@ test("chamsys files end in MagicQ.csv and use chamsysRows", () => {
   ]);
   const one = exportFiles(doc, { ...all(doc, false), format: "chamsys" }, "Show");
   expect(one.map((file) => file.fileName)).toEqual(["Show - MagicQ.csv"]);
-  expect(one[0]?.table.delimiter).toBe("comma");
-  expect(one[0]?.table.rows[0]).toEqual([...CHAMSYS_HEADER]);
-  expect(one[0]?.table.rows.slice(1).map((row) => row[1])).toEqual(["one", "two"]);
+  expect(one[0]?.table?.delimiter).toBe("comma");
+  expect(one[0]?.table?.rows[0]).toEqual([...CHAMSYS_HEADER]);
+  expect(one[0]?.table?.rows.slice(1).map((row) => row[1])).toEqual(["one", "two"]);
   const each = exportFiles(doc, { ...all(doc, true), format: "chamsys" }, "Show");
   expect(each.map((file) => file.fileName)).toEqual([
     "Show - 01 A - MagicQ.csv",
     "Show - 02 B - MagicQ.csv",
   ]);
-  expect(each[1]?.table.rows[0]).toEqual([...CHAMSYS_HEADER]);
+  expect(each[1]?.table?.rows[0]).toEqual([...CHAMSYS_HEADER]);
 });

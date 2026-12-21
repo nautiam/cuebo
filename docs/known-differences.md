@@ -260,7 +260,7 @@ chose.
 - A track with only Media 2 or Media 3 and no main slot does not play: the main slot is still required.
 - A large video on a slow disk takes longer to be read before its sound is ready: about 2.6 s for a 390 MB file on a spinning disk (an estimate, not measured), about 0.6 s when the file is already in the system's cache. The track plays meanwhile, the slot silent and marked *Preparing… n%*.
 - No NDI: video goes to a screen of the computer, through the video window, and nowhere else.
-- No XML import, and no export to grandMA, Eos, Hog 4 or Avolites.
+- No XML import, and no export to grandMA2, Eos, Hog 4 or Avolites. The grandMA3 export writes only the timecode: the cues must be recorded on the console before it is imported.
 - In the macOS menu, an item shows no key the menu cannot name: a punctuation key (such as `,`), since the menu names a key by where it sits and the keymap by the character it types, Space, or a key past F12.
 - The window cannot be made narrower than 1024 × 640.
 - The builds are not signed, so Windows and macOS warn before the first run.

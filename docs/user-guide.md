@@ -2052,7 +2052,7 @@ is one undo step and the imported cues are selected.
 ### Exporting cues
 
 **⋯ › Export Cues…** in the project menu, or Mod+Shift+E, writes the cues to a CSV or TAB
-file, or a file for REAPER or ChamSys MagicQ (below). On macOS it is also
+file, or a file for REAPER, ChamSys MagicQ or grandMA3 (below). On macOS it is also
 **File › Export Cues…** in the menu bar, which can always be chosen but does nothing while a
 dialog is open. The dialog has three parts: the **cue types** to write, the **tracks** (with
 **Select All**), and the **format**. At first every track is ticked, and so is every type
@@ -2154,6 +2154,26 @@ Only EBU 25 has been tried so far (the other types are locked in MagicQ's Demo M
 - Each import adds its cues at the end of the Cue Stack of the playback that is selected. For
   separate stacks, export one file for each cue type (untick the others) and import each into
   its own playback. A file made for REAPER cannot be used for MagicQ.
+
+### Exporting a timecode for grandMA3
+
+In the **Export Cues** dialog, the format **grandMA3 (timecode XML)** writes one timecode file
+for each track that has cues: track 1 goes to Sequence 1 and Timecode 1, track 2 to Sequence 2
+and Timecode 2, and so on. Each cue becomes a `Goto` of its cue number in that sequence, at
+the time the console receives, counted from the track's **Offset**. A cue with no number a
+console can take (up to three decimals) gets the next whole number after the largest one on its
+track. Only the timecode is written, never the sequence.
+
+1. Record the cues in Sequence L (L is the track's place in the project), with the same numbers.
+   A cue that is not there at import loses its link, and recording it later does not bring the
+   link back.
+2. Copy the file to `gma3_library/datapools/timecodes`.
+3. Run `Import Timecode L "<file>"`.
+
+- The file name is `Show - Track name - grandMA3 TC1.xml`. It is UTF-8 with a byte order mark.
+- The frame rate shown is that of the track; a 29.97 drop-frame track shows 30 fps, with the
+  times of its timecode labels.
+- The layout was tried on grandMA3 onPC 2.5.1.1. Times past one hour have not been tried.
 
 ### Exporting an audio file with LTC
 
@@ -2345,7 +2365,7 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | Ctrl+X / Ctrl+C / Ctrl+V | Cmd+X / Cmd+C / Cmd+V | Cut / copy / paste cues |
 | Ctrl+G | Cmd+G | Go to Cue |
 | Ctrl+Shift+I | Cmd+Shift+I | Import cues from a CSV or TAB file |
-| Ctrl+Shift+E | Cmd+Shift+E | Export cues (CSV, TAB, Reaper or MagicQ) |
+| Ctrl+Shift+E | Cmd+Shift+E | Export cues (CSV, TAB, Reaper, MagicQ or grandMA3) |
 | Ctrl+T | Cmd+T | Timeline Breakdown, on or off |
 | | | Show Mode, on or off (no key at first; [give it one](#changing-keys)) |
 | | | The video window, open or close (no key at first; [give it one](#changing-keys)) |

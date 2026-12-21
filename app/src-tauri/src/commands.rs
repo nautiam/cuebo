@@ -691,6 +691,15 @@ pub fn table_write(
 }
 
 #[tauri::command(async)]
+pub fn text_write(path: String, text: String, create_new: bool) -> Result<(), CommandError> {
+    Ok(cuebo_exchange::write_text(
+        Path::new(&path),
+        &text,
+        create_new,
+    )?)
+}
+
+#[tauri::command(async)]
 pub fn templates_list(app: AppHandle) -> Result<Vec<String>, CommandError> {
     Ok(cuebo_project::list_templates(&templates_dir(&app)?))
 }

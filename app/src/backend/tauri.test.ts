@@ -900,6 +900,17 @@ test("the audio save picker filters by wav", async () => {
   });
 });
 
+test("writeText passes the text through the shell command", async () => {
+  const backend = new TauriBackend();
+  vi.mocked(invoke).mockResolvedValueOnce(null);
+  await backend.writeText("/out/tc.xml", "\uFEFF<GMA3/>\n", "create");
+  expect(invoke).toHaveBeenLastCalledWith("text_write", {
+    path: "/out/tc.xml",
+    text: "\uFEFF<GMA3/>\n",
+    createNew: true,
+  });
+});
+
 test("writeTable passes bom false", async () => {
   const backend = new TauriBackend();
   const table = { delimiter: "comma" as const, rows: [["#", "Name"]] };
