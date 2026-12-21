@@ -145,9 +145,11 @@ warning.
 - **Install.** On Debian or Ubuntu, `sudo apt install ./Cuebo_<version>_amd64.deb`. On
   Fedora or another RPM system, `sudo dnf install ./Cuebo-<version>-1.x86_64.rpm`. The
   package is called `cuebo`; Cuebo is in the applications menu, or run `cuebo`.
-- **What it needs.** apt or dnf installs these with Cuebo: WebKitGTK 4.1 and GTK 3 for the
-  window (`libwebkit2gtk-4.1-0`, `libgtk-3-0`), and ALSA for sound (`libasound2`, or
-  `alsa-lib` on RPM systems). Cuebo plays through ALSA; on a system with PipeWire or
+- **What it needs.** The `.deb` depends on WebKitGTK 4.1 and GTK 3 for the window
+  (`libwebkit2gtk-4.1-0`, `libgtk-3-0`) and on ALSA for sound (`libasound2`), so apt installs
+  them with Cuebo. The `.rpm` asks for ALSA (`alsa-lib`); whether it also asks for WebKitGTK
+  and GTK has not been checked, so if Cuebo does not start, install `webkit2gtk4.1` and
+  `gtk3` with dnf. Cuebo plays through ALSA; on a system with PipeWire or
   PulseAudio, their ALSA devices are in the list too.
 - **Video.** Playing a video needs GStreamer plugins that are not installed with Cuebo; on
   Ubuntu 24.04, `sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-libav`. See
@@ -170,8 +172,9 @@ Projects are `.cuebo` files wherever you save them. Settings, backups, the cache
 tracks and the log are in Cuebo's own folders, which
 [Where Cuebo keeps things](docs/user-guide.md#where-cuebo-keeps-things) lists for each
 system. Uninstalling Cuebo leaves your projects where they are. To remove the settings,
-backups, cache and log as well, delete those folders, and on Windows the WebView2 folder
-`%LOCALAPPDATA%\io.github.nautiam.cuebo\` too.
+backups, cache and log as well, delete those folders. On Windows, delete
+`%LOCALAPPDATA%\io.github.nautiam.cuebo\` too: it holds the log and the files WebView2 keeps
+for Cuebo.
 
 ### Make a project
 

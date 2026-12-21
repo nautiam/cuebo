@@ -143,9 +143,11 @@ lần mở đầu; mục của từng hệ điều hành dưới đây nói các
   ```
 
   Gói có tên `cuebo`; Cuebo có trong menu ứng dụng, hoặc chạy lệnh `cuebo`.
-- **Cuebo cần gì.** `apt` hay `dnf` cài kèm Cuebo: WebKitGTK 4.1 và GTK 3 cho cửa sổ
-  (`libwebkit2gtk-4.1-0`, `libgtk-3-0`), ALSA cho âm thanh (`libasound2`, hay `alsa-lib` trên
-  hệ dùng RPM). Cuebo phát qua ALSA; trên máy có PipeWire hay PulseAudio, thiết bị ALSA của
+- **Cuebo cần gì.** Gói `.deb` phụ thuộc WebKitGTK 4.1 và GTK 3 cho cửa sổ
+  (`libwebkit2gtk-4.1-0`, `libgtk-3-0`) và ALSA cho âm thanh (`libasound2`), nên `apt` cài
+  kèm chúng với Cuebo. Gói `.rpm` đòi ALSA (`alsa-lib`); nó có đòi thêm WebKitGTK và GTK hay
+  không thì chưa kiểm, nên nếu Cuebo không mở được, cài `webkit2gtk4.1` và `gtk3` bằng `dnf`.
+  Cuebo phát qua ALSA; trên máy có PipeWire hay PulseAudio, thiết bị ALSA của
   chúng cũng có trong danh sách.
 - **Video.** Phát video cần các plugin GStreamer không cài kèm Cuebo; trên Ubuntu 24.04:
   `sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-libav`. Xem
@@ -167,8 +169,9 @@ Dự án nằm ở nơi bạn lưu, dưới dạng file `.cuebo`; template nằm
 `Documents/Cuebo/Templates/`. Cài đặt (`settings.json`), bản sao lưu, cache của track dài và
 log nằm trong các thư mục riêng của Cuebo, khác nhau theo hệ điều hành: bảng ở
 [Cuebo lưu gì ở đâu](docs/vi/huong-dan-su-dung.md#cuebo-lưu-gì-ở-đâu). Gỡ Cuebo không xóa dự
-án của bạn. Muốn xóa luôn cài đặt, bản sao lưu, cache và log thì xóa các thư mục đó, và trên Windows cả
-thư mục WebView2 `%LOCALAPPDATA%\io.github.nautiam.cuebo\`.
+án của bạn. Muốn xóa luôn cài đặt, bản sao lưu, cache và log thì xóa các thư mục đó. Trên Windows, xóa cả
+`%LOCALAPPDATA%\io.github.nautiam.cuebo\`: thư mục này chứa log và các file WebView2 giữ cho
+Cuebo.
 
 ### Tạo một dự án
 
