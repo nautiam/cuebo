@@ -8,6 +8,7 @@ pub(crate) mod artnet;
 pub(crate) mod mtc;
 pub(crate) mod net;
 pub(crate) mod osc;
+pub(crate) mod own;
 pub(crate) mod sender;
 #[cfg(test)]
 pub(crate) mod stalls;

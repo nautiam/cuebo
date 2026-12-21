@@ -13,7 +13,9 @@ use timecode::{parse_artnet_timecode, FrameRate};
 
 use super::ProblemFlag;
 use crate::chase::{InputProblem, SampleKind, TimecodeSample, TimecodeSource};
+#[cfg(test)]
 use crate::outputs::artnet::own_senders;
+use crate::outputs::own::{self, from_own_socket};
 
 const BUFFER: usize = 1024;
 /// How long a read waits, so dropping the source stops the thread soon.
@@ -33,13 +35,12 @@ struct Filter {
 
 impl Filter {
     fn accepts_source(&self, from: SocketAddr) -> bool {
-        let sent_by = |own: SocketAddr| {
-            let own_address = own.ip().is_unspecified()
-                && (from.ip().is_loopback() || self.local.contains(&from.ip()));
-            from == own || (own.port() == from.port() && own_address)
-        };
+        let local = |ip: IpAddr| self.local.contains(&ip);
+        let own_sender = self
+            .own_sender
+            .is_some_and(|own| from_own_socket(own, from, local));
         // Cuebo's own Art-Net out, whatever socket it is on at the moment.
-        if self.own_sender.into_iter().any(sent_by) || own_senders().into_iter().any(sent_by) {
+        if own_sender || own::ARTNET.sent(from, local) {
             return false;
         }
         match (self.subnet, from.ip()) {

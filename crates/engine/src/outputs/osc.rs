@@ -2,9 +2,10 @@
 
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
+use super::own::{self, OwnSocket};
 use super::sender::{Schedule, TimecodeSender};
 use crate::units::to_engine;
 
@@ -261,33 +262,15 @@ pub(crate) fn start_sender(
     TimecodeSender::start::<OscSchedule>("cuebo-osc", send, epoch)
 }
 
-static OWN: Mutex<Vec<SocketAddr>> = Mutex::new(Vec::new());
-
-fn own() -> MutexGuard<'static, Vec<SocketAddr>> {
-    OWN.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 /// The local addresses Cuebo sends OSC from, so that OSC in can drop what it sent itself.
 pub fn osc_send_addresses() -> Vec<SocketAddr> {
-    own().clone()
+    own::OSC.addresses()
 }
 
 struct Socket {
     socket: UdpSocket,
     to: SocketAddrV4,
-    local: Option<SocketAddr>,
-}
-
-impl Drop for Socket {
-    fn drop(&mut self) {
-        let Some(local) = self.local else {
-            return;
-        };
-        let mut own = own();
-        if let Some(index) = own.iter().position(|address| *address == local) {
-            own.swap_remove(index);
-        }
-    }
+    _own: OwnSocket,
 }
 
 pub(crate) struct Udp {
@@ -320,14 +303,11 @@ fn open(destination: &OscDestination) -> std::io::Result<Socket> {
     let socket = UdpSocket::bind((bind, 0))?;
     // Lets a broadcast address be a destination; it changes nothing for any other.
     socket.set_broadcast(true)?;
-    let local = socket.local_addr().ok();
-    if let Some(local) = local {
-        own().push(local);
-    }
+    let own = own::OSC.register(&socket);
     Ok(Socket {
         socket,
         to: destination.target,
-        local,
+        _own: own,
     })
 }
 
@@ -819,5 +799,40 @@ mod tests {
             }
         }
         Run::Held
+    }
+
+    #[test]
+    fn an_art_net_and_an_osc_sender_each_mark_only_their_own_address() {
+        use crate::outputs::artnet::{udp, ArtnetConfig, ArtnetTarget};
+        let osc = connect(&[OscDestination {
+            target: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 9),
+            interface: Some(Ipv4Addr::LOCALHOST),
+            offset_ms: 0,
+        }]);
+        let osc_at = osc.sockets[0]
+            .as_ref()
+            .unwrap()
+            .socket
+            .local_addr()
+            .unwrap();
+        let config = ArtnetConfig {
+            enabled: true,
+            interface: None,
+            target: ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST),
+            offset_frames: 0,
+        };
+        let artnet = udp(&config, &[], 9).unwrap();
+        // Bound to every interface, it is heard from loopback.
+        let artnet_at = SocketAddr::from((Ipv4Addr::LOCALHOST, artnet.socket_address().port()));
+        let nowhere = |_| false;
+        assert!(own::OSC.sent(osc_at, nowhere));
+        assert!(!own::ARTNET.sent(osc_at, nowhere));
+        assert!(own::ARTNET.sent(artnet_at, nowhere));
+        assert!(!own::OSC.sent(artnet_at, nowhere));
+        let other_port = SocketAddr::from((Ipv4Addr::LOCALHOST, osc_at.port() ^ 1));
+        assert!(!own::from_own_socket(osc_at, other_port, nowhere));
+        drop((osc, artnet));
+        assert!(!own::OSC.sent(osc_at, nowhere));
+        assert!(!own::ARTNET.sent(artnet_at, nowhere));
     }
 }
