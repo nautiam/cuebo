@@ -537,6 +537,7 @@ mod device {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chase::{ChaseConfig, ChaseState, Chaser, DEFAULT_FREEWHEEL_FRAMES};
     use std::sync::atomic::AtomicUsize;
     use timecode::ltc::{dbfs_to_amplitude, render_ltc};
     use timecode::{sample_at_frame, Timecode};
@@ -776,5 +777,75 @@ mod tests {
         assert_eq!(source.input_device().as_deref(), Some("Mic #2"));
         assert_eq!(source.opened_device().as_deref(), Some("Mic #2"));
         assert_eq!(OPENS.load(Ordering::SeqCst), 2);
+    }
+
+    /// The control loop's view: every 10 ms it takes in what the reader has decoded, then asks.
+    /// Also the tick the last block came in on: the signal stops there.
+    fn states_while_polled(rate: FrameRate, block: usize) -> (Vec<ChaseState>, usize) {
+        let sample_rate = 48_000u32;
+        let data = stereo(sample_rate, rate, 4, 0.5);
+        let (mut writer, mut reader) = capture(sample_rate, sample_rate as usize);
+        let mut chaser = Chaser::new(ChaseConfig::default());
+        let start = Instant::now();
+        let time_of = |samples: usize| {
+            start + Duration::from_nanos(samples as u64 * 1_000_000_000 / u64::from(sample_rate))
+        };
+        let blocks: Vec<&[f32]> = data.chunks(block * 2).collect();
+        let mut next_block = 0;
+        let mut last_tick = 0;
+        let mut states = Vec::new();
+        for tick in 0..600 {
+            let now = start + Duration::from_millis(10 * tick as u64);
+            // A block reaches the reader once its last sample is captured.
+            while next_block < blocks.len() && time_of((next_block + 1) * block) <= now {
+                writer.write(blocks[next_block], 2, 1, time_of(next_block * block), |s| s);
+                next_block += 1;
+                last_tick = tick;
+            }
+            reader.read(&mut |sample| chaser.push_received(sample, now));
+            states.push(chaser.state_at(now));
+        }
+        (states, last_tick)
+    }
+
+    #[test]
+    fn real_ltc_locks_stays_locked_and_is_let_go_soon_after_it_stops() {
+        for rate in [FrameRate::F25, FrameRate::F30] {
+            for block in [480, 2048, 4096] {
+                let (states, last_tick) = states_while_polled(rate, block);
+                let locked = |state: &ChaseState| matches!(state, ChaseState::Locked { .. });
+                let first = states.iter().position(locked);
+                // A second of measuring the rate, then a few frames to lock.
+                assert!(
+                    first.is_some_and(|tick| tick <= 160),
+                    "{rate:?}, blocks of {block}: never locked, last {:?}",
+                    states.last()
+                );
+                let first = first.unwrap();
+                let broken = states[first..last_tick]
+                    .iter()
+                    .position(|state| !locked(state));
+                assert_eq!(
+                    broken.map(|tick| (first + tick, states[first + tick])),
+                    None,
+                    "{rate:?}, blocks of {block}: lost the lock"
+                );
+                // Due 1.5 frames on, held back by up to a frame, a block and a tick, then the
+                // freewheel.
+                let (num, den) = rate.exact();
+                let frame = den as f64 / num as f64;
+                let bound = 2.5 * frame
+                    + block as f64 / 48_000.0
+                    + 0.01
+                    + f64::from(DEFAULT_FREEWHEEL_FRAMES) * frame;
+                let gone = states[last_tick..]
+                    .iter()
+                    .position(|state| *state == ChaseState::NoSignal);
+                assert!(
+                    gone.is_some_and(|ticks| ticks as f64 * 0.01 <= bound + 0.01),
+                    "{rate:?}, blocks of {block}: no signal after {gone:?} ticks, bound {bound} s"
+                );
+            }
+        }
     }
 }

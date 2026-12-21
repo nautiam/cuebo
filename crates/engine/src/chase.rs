@@ -98,6 +98,8 @@ pub struct Chaser {
     /// The last running sample's frame and rate, and when that frame first came.
     still: Option<(u64, FrameRate, Instant)>,
     jumped: bool,
+    /// How long after its frame began each recent sample came in.
+    lags: VecDeque<f64>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -215,8 +217,9 @@ impl Segment {
         DUE_INTERVALS * self.interval()
     }
 
-    fn timing(&self, now: Instant, freewheel_frames: u32) -> Timing {
-        let late = seconds(self.last_at, now) - self.due();
+    /// `lag`: how long after its frame began a sample may come in.
+    fn timing(&self, now: Instant, freewheel_frames: u32, lag: f64) -> Timing {
+        let late = seconds(self.last_at, now) - self.due() - lag;
         if late <= 0.0 {
             Timing::OnTime
         } else if late <= freewheel_frames as f64 / fps(self.rate) {
@@ -234,6 +237,7 @@ impl Chaser {
             mode: Mode::Idle,
             still: None,
             jumped: false,
+            lags: VecDeque::with_capacity(FIT_SAMPLES + 1),
         }
     }
 
@@ -245,7 +249,18 @@ impl Chaser {
         self.config = clamp(config);
     }
 
+    /// A sample taken in the moment its frame began.
     pub fn push(&mut self, sample: TimecodeSample) {
+        self.push_received(sample, sample.at);
+    }
+
+    /// `received`: when it was taken in. An LTC frame is read only once it has ended, a frame
+    /// or more after it began: the next one is waited for that much longer.
+    pub fn push_received(&mut self, sample: TimecodeSample, received: Instant) {
+        self.lags.push_back(seconds(sample.at, received));
+        if self.lags.len() > FIT_SAMPLES {
+            self.lags.pop_front();
+        }
         self.expire(sample.at);
         let rate = sample.rate;
         if sample.kind != SampleKind::Running {
@@ -343,7 +358,7 @@ impl Chaser {
         let gone = match &self.mode {
             Mode::Following(segment) => {
                 matches!(
-                    segment.timing(now, self.config.freewheel_frames),
+                    segment.timing(now, self.config.freewheel_frames, self.lag()),
                     Timing::Gone
                 )
             }
@@ -353,7 +368,7 @@ impl Chaser {
                     1 => 2.0 / fps(*rate),
                     n => seconds(points[n - 2].at, last.at),
                 };
-                seconds(last.at, now) > DUE_INTERVALS * interval
+                seconds(last.at, now) > DUE_INTERVALS * interval + self.lag()
             }
             Mode::Idle | Mode::Stopped { .. } => false,
         };
@@ -363,16 +378,23 @@ impl Chaser {
         }
     }
 
+    /// The most recent samples were held back by: a device block and the poll vary it.
+    fn lag(&self) -> f64 {
+        self.lags.iter().copied().fold(0.0, f64::max)
+    }
+
     pub fn state_at(&mut self, now: Instant) -> ChaseState {
         self.expire(now);
         match &self.mode {
             Mode::Idle => ChaseState::NoSignal,
             Mode::Locking { .. } => ChaseState::Locking,
-            Mode::Following(segment) => match segment.timing(now, self.config.freewheel_frames) {
-                Timing::OnTime => ChaseState::Locked { rate: segment.rate },
-                Timing::Late => ChaseState::Freewheel { rate: segment.rate },
-                Timing::Gone => ChaseState::NoSignal,
-            },
+            Mode::Following(segment) => {
+                match segment.timing(now, self.config.freewheel_frames, self.lag()) {
+                    Timing::OnTime => ChaseState::Locked { rate: segment.rate },
+                    Timing::Late => ChaseState::Freewheel { rate: segment.rate },
+                    Timing::Gone => ChaseState::NoSignal,
+                }
+            }
             &Mode::Stopped { rate, frame } => ChaseState::Stopped {
                 rate,
                 frame: wrap_frame(frame as i64 + self.config.offset_frames as i64, rate),
@@ -390,7 +412,7 @@ impl Chaser {
             return None;
         };
         if matches!(
-            segment.timing(now, self.config.freewheel_frames),
+            segment.timing(now, self.config.freewheel_frames, self.lag()),
             Timing::Gone
         ) {
             return None;
