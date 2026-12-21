@@ -40,17 +40,13 @@ pub fn own_send_addresses() -> Vec<SocketAddr> {
     cuebo_engine::osc_send_addresses()
 }
 
-/// A socket bound to 0.0.0.0 is heard from loopback or from any address of this machine.
+/// The interfaces are read only once a socket bound to 0.0.0.0 needs them.
 fn sent_by(own: &[SocketAddr], from: SocketAddrV4, local: impl Fn() -> Vec<Ipv4Addr>) -> bool {
     let mut addresses: Option<Vec<Ipv4Addr>> = None;
     own.iter().any(|own| {
-        if *own == SocketAddr::V4(from) {
-            return true;
-        }
-        if own.port() != from.port() || !own.ip().is_unspecified() {
-            return false;
-        }
-        from.ip().is_loopback() || addresses.get_or_insert_with(&local).contains(from.ip())
+        cuebo_engine::from_own_socket(*own, SocketAddr::V4(from), |_| {
+            addresses.get_or_insert_with(&local).contains(from.ip())
+        })
     })
 }
 

@@ -53,6 +53,7 @@ pub use outputs::osc::{
     osc_send_addresses, OscDestination, OscEvent, OscOutState, OscOutStatus, OscSink,
     MAX_OSC_DESTINATIONS, MAX_OSC_OFFSET_MS, MAX_OSC_PACKET,
 };
+pub use outputs::own::from_own_socket;
 pub use route::{default_routing, ChannelSource, MAX_CHANNELS};
 pub use slot_follow::{
     follow, FollowConfig, FollowMode, FollowReading, FollowStats, FollowTap, Follower,
