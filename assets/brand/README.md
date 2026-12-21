@@ -4,11 +4,15 @@ The HM block, five rounded upright strokes, is the mark of Cuebo.
 
 ## Which file for which background
 
-| File | Use on |
-| --- | --- |
-| `cuebo-mark_nen-toi.svg` | A dark background (black, dark grey) |
-| `cuebo-mark_nen-sang.svg` | A light background (white, off-white, paper) |
-| `cuebo-mark_nen-cam.svg` | The orange-red of the palette (#F04E23) |
+| File | Use on | Colours |
+| --- | --- | --- |
+| `cuebo-mark_nen-toi.svg` | A dark background (black, dark grey) | Off-white (#F2F0EC), short stroke orange-red |
+| `cuebo-mark_nen-sang.svg` | A light background (white, off-white, paper) | Near-black (#111111), short stroke orange-red |
+| `cuebo-mark_nen-cam.svg` | The orange-red of the palette (#F04E23) | White (#FFFFFF), every stroke |
+
+On orange-red the short stroke is white like the rest: in its own colour it would vanish.
+The app shows `app/src/assets/brand/cuebo-mark_nen-toi.svg`, the same mark as
+`cuebo-mark_nen-toi.svg`, on the start screen and in About.
 
 In the file names, `nen-toi` means dark background, `nen-sang` light background and
 `nen-cam` orange-red background.
