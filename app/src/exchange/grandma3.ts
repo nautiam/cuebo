@@ -1,7 +1,6 @@
 import type { Cue, FrameRate, ProjectDocument } from "../backend/port";
-import { resolveFollowers } from "../document/followers";
 import { nominalFps, timecodeFromFrameNumber, wrapFrame } from "../timecode/timecode";
-import { consoleCueNumbers } from "./consoleCueNumbers";
+import { duplicateNumbers, trackConsoleCues } from "./consoleCueNumbers";
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
@@ -37,23 +36,24 @@ const attr = (text: string) =>
  * The timecode XML for the track at `index` (sequence and timecode `index + 1`): one Goto per cue
  * of `cues` on it, to the cue's console number, at the time the console receives minus the offset.
  */
-export function grandma3Xml(doc: ProjectDocument, index: number, cues: readonly Cue[]): string {
+export function grandma3Xml(
+  doc: ProjectDocument,
+  index: number,
+  cues: readonly Cue[],
+): { text: string; warnings: string[] } {
   const track = doc.tracks[index];
-  if (!track) return "";
+  if (!track) return { text: "", warnings: [] };
   const rate = track.frameRate;
   const fps = nominalFps(rate);
-  const placed = new Map(resolveFollowers(doc, doc).cues.map((cue) => [cue.id, cue]));
-  const typeOrder = new Map(doc.cueTypes.map((type, i) => [type.id, i]));
+  const exported = new Set(cues.map((cue) => cue.id));
+  const { cues: all, numbers } = trackConsoleCues(doc, track);
   const start = labelFrames(track.offsetFrames, rate);
-  const timed = cues
-    .map((given) => placed.get(given.id) ?? given)
-    .filter((cue) => cue.trackId === track.id)
-    .map((cue) => ({ cue, at: labelFrames(cue.frame + track.offsetFrames, rate) - start }))
-    .sort(
-      (a, b) =>
-        a.at - b.at || (typeOrder.get(a.cue.typeId) ?? 0) - (typeOrder.get(b.cue.typeId) ?? 0),
-    );
-  const numbers = consoleCueNumbers(timed.map(({ cue }) => cue));
+  const day = 86_400 * fps;
+  // Labels start again at 00:00:00:00 after midnight, so a later label can read lower than the offset.
+  const timed = all
+    .filter(({ cue }) => exported.has(cue.id))
+    .map(({ cue, position }) => ({ cue, at: (labelFrames(position, rate) - start + day) % day }))
+    .sort((a, b) => a.at - b.at);
   const sequence = index + 1;
   const last = timed.at(-1)?.at ?? 0;
   // shortcut: no track length in the document, so the timecode ends 10 s after its last event
@@ -66,7 +66,7 @@ export function grandma3Xml(doc: ProjectDocument, index: number, cues: readonly 
       "                        </CmdEvent>",
     ];
   });
-  return [
+  const text = [
     '\uFEFF<?xml version="1.0" encoding="UTF-8"?>',
     '<GMA3 DataVersion="2.5.1.1">',
     `    <Timecode Duration="${ma3Time(duration, 2)}" OffsetTCSlot="${ma3Time(start / fps, 2)}" LoopCount="0" TCSlot="0" AutoStop="No" SwitchOff="Keep Playbacks" TimeDisplayFormat="10d11h23m45" FrameReadout="${fps} fps">`,
@@ -85,4 +85,11 @@ export function grandma3Xml(doc: ProjectDocument, index: number, cues: readonly 
     "</GMA3>",
     "",
   ].join("\n");
+  return {
+    text,
+    warnings: duplicateNumbers(
+      track.name,
+      timed.map(({ cue }) => numbers.get(cue.id) ?? ""),
+    ),
+  };
 }

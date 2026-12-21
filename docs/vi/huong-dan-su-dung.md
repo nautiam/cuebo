@@ -2049,7 +2049,9 @@ Trong hộp thoại **Xuất cue**, định dạng **grandMA3 (timecode XML)** g
 track có cue: track 1 vào Sequence 1 và Timecode 1, track 2 vào Sequence 2 và Timecode 2, cứ
 thế. Mỗi cue thành một lệnh `Goto` tới số cue của nó trong sequence đó, ở giờ mà bàn nhận,
 tính từ **Offset** của track. Cue không có số mà bàn nhận được (tối đa ba số lẻ) được số nguyên
-kế sau số lớn nhất trên track. Chỉ ghi timecode, không bao giờ ghi sequence.
+kế sau số lớn nhất trên track. Cue không có số mà bị dời giờ sẽ làm đổi các số tự động sau nó,
+nên hãy đặt số riêng cho cue trước khi ghi chúng vào bàn. Chỉ ghi timecode, không bao giờ ghi
+sequence.
 
 1. Ghi các cue vào Sequence L (L là vị trí của track trong dự án), cùng số. Cue chưa có lúc
    nhập sẽ mất liên kết, và ghi cue đó sau cũng không nối lại được.

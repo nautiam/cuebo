@@ -141,7 +141,7 @@ export function exportFiles(
       const cues = options.trackIds.includes(track.id) ? cuesOf([track.id]) : [];
       if (cues.length === 0) return [];
       const name = `${project} - ${safeFileName(track.name, "Track")} - grandMA3 TC${index + 1}.xml`;
-      return [{ fileName: name, text: grandma3Xml(doc, index, cues), cues: cues.length }];
+      return [{ fileName: name, text: grandma3Xml(doc, index, cues).text, cues: cues.length }];
     });
   }
 

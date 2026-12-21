@@ -2162,7 +2162,9 @@ for each track that has cues: track 1 goes to Sequence 1 and Timecode 1, track 2
 and Timecode 2, and so on. Each cue becomes a `Goto` of its cue number in that sequence, at
 the time the console receives, counted from the track's **Offset**. A cue with no number a
 console can take (up to three decimals) gets the next whole number after the largest one on its
-track. Only the timecode is written, never the sequence.
+track. An unnumbered cue that moves in time changes the automatic numbers after it, so give
+cues their own numbers before recording them on the console. Only the timecode is written,
+never the sequence.
 
 1. Record the cues in Sequence L (L is the track's place in the project), with the same numbers.
    A cue that is not there at import loses its link, and recording it later does not bring the

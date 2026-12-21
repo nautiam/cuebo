@@ -20,7 +20,7 @@ function build(
   return { ...doc, cues: cues(doc) };
 }
 
-const xml = (doc: ProjectDocument, track = 0) => grandma3Xml(doc, track, doc.cues);
+const xml = (doc: ProjectDocument, track = 0) => grandma3Xml(doc, track, doc.cues).text;
 const times = (text: string) => [...text.matchAll(/ Time="([^"]*)"/g)].map((m) => m[1]);
 
 test("one track is one timecode, each cue a Goto of its number in sequence 1", () => {
@@ -174,4 +174,30 @@ test('&, < and " in names are escaped', () => {
   const base = build((d) => [cueOf(d, "a", 25, 0, { number: "1" })]);
   const doc = { ...base, tracks: base.tracks.map((t) => ({ ...t, name: 'A & <B> "C"' })) };
   expect(xml(doc)).toContain('<Track Name="A &amp; &lt;B&gt; &quot;C&quot;" Target=');
+});
+
+test("a cue's number does not depend on which cue types are exported", () => {
+  const doc = build((d) => [cueOf(d, "other", 25, 1, { number: "7" }), cueOf(d, "n", 50, 0)]);
+  const only = doc.cues.filter((cue) => cue.typeId === doc.cueTypes[0]?.id);
+  expect(grandma3Xml(doc, 0, only).text).toContain('CueDestination="Cue 8"');
+  expect(xml(doc)).toContain('CueDestination="Cue 8"');
+});
+
+test("a number used twice on a track gives one warning", () => {
+  const doc = build((d) => [
+    cueOf(d, "a", 25, 0, { number: "5" }),
+    cueOf(d, "b", 50, 1, { number: "5" }),
+  ]);
+  expect(grandma3Xml(doc, 0, doc.cues).warnings).toEqual(["duplicate-number:T1:5"]);
+});
+
+test("a cue past midnight is timed from the offset: 23:59:59:00 plus 62 frames is 2.480", () => {
+  const base = build((d) => [cueOf(d, "a", 62, 0, { number: "1" })]);
+  const at = frameNumberFromTimecode({ hours: 23, minutes: 59, seconds: 59, frames: 0 }, "25");
+  const offsetFrames = at.ok ? at.value : 0;
+  const doc = { ...base, tracks: base.tracks.map((t) => ({ ...t, offsetFrames })) };
+  const text = xml(doc);
+  expect(text).toContain('OffsetTCSlot="23h59m59.00"');
+  expect(times(text)).toEqual(["2.480"]);
+  expect(text).toContain('Duration="13.00"');
 });
