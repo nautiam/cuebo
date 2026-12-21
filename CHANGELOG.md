@@ -34,9 +34,8 @@ builds of `main` come from CI.
   happen (#86).
 - When the music device is lost just before the end of a track and the music of the next track
   is ready before Cuebo catches up, the next track goes on from where it is playing instead of
-  starting over. A next track set to Advance stops at its start and does not play by itself.
-  Before, it started again from the beginning, and one set to Advance could start playing
-  (#87).
+  starting over. A next track set to Advance still stops at its start. Before, the next track
+  started again from the beginning (#87).
 - LTC on slot 2 goes on into a next track whose music was still loading when it was set, even
   if the engine is busy for a moment at the switch. Once its music is ready the next track is
   sent again under a new number; slot 2 kept the first one, and fell silent from the start of
