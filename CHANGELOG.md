@@ -14,9 +14,13 @@ builds of `main` come from CI.
   OSC cue there is no longer lost. Before, only a track loaded after another one had that
   margin (#82).
 - LTC on slot 2 goes on into the next track when that next track is cleared or replaced just
-  as the music device has already played on into it, even if the engine is busy for a moment
+  as the music device has already moved on to it, even if the engine is busy for a moment
   then. Before, slot 2 fell silent from the start of that track until the engine caught up
   (#84).
+- LTC on slot 2 goes on into a next track whose music was still loading when it was set, even
+  if the engine is busy for a moment at the switch. Once its music is ready the next track is
+  sent again under a new number; slot 2 kept the first one, and fell silent from the start of
+  that track until the engine caught up (#88).
 
 ### Documentation
 
