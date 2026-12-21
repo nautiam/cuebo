@@ -1026,9 +1026,8 @@ no gap.
   (see [Long tracks](#long-tracks)).
 - The music is played on slot 1; slots 2 and 3 carry LTC, and a copy of slot 1's music
   when **Play music** is on (see *Three device slots*). There is no ASIO on Windows.
-- Opening Cuebo a second time starts a second copy instead of bringing the open window to
-  the front. The two share the OSC and Art-Net ports and the audio devices, and one of them
-  may fail to listen or to play: run one copy at a time.
+- Opening Cuebo a second time does not start a second copy: it brings the open window to
+  the front. On Linux with GNOME a minimized window stays minimized; click Cuebo in the dock.
 
 ## Following timecode from another machine
 

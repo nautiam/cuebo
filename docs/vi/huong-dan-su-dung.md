@@ -978,9 +978,8 @@ chưa có thì vẫn nhảy: nhạc im tới khi đọc xong, và thanh dưới 
   [Track dài](#track-dài)).
 - Nhạc được phát ở khe 1; khe 2 và 3 mang LTC, và một bản nhạc của khe 1 khi **Phát nhạc**
   bật (xem *Ba khe thiết bị*). Chưa có ASIO trên Windows.
-- Mở Cuebo lần thứ hai thì một bản thứ hai chạy, thay vì đưa cửa sổ đang mở lên trước. Hai
-  bản dùng chung cổng OSC, Art-Net và thiết bị âm thanh, và một bản có thể không nghe được
-  hay không phát được: mỗi lần chỉ chạy một bản.
+- Mở Cuebo lần thứ hai thì không có bản thứ hai chạy: cửa sổ đang mở được đưa lên trước.
+  Trên Linux với GNOME, cửa sổ đã thu nhỏ vẫn nằm thu nhỏ; bấm Cuebo trên dock.
 
 ## Chạy theo timecode từ máy khác
 

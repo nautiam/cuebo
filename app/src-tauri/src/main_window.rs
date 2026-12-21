@@ -1,4 +1,4 @@
-use tauri::{App, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{App, AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 use crate::menu::MAIN_LABEL;
 
@@ -84,6 +84,15 @@ fn place(app: &App, window: &WebviewWindow) {
     let _ = window.set_min_size(Some(PhysicalSize::new(min.0, min.1)));
     let _ = window.set_size(PhysicalSize::new(place.width, place.height));
     let _ = window.set_position(PhysicalPosition::new(place.x, place.y));
+}
+
+pub fn bring_to_front(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_LABEL) else {
+        return;
+    };
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
 }
 
 #[cfg(test)]

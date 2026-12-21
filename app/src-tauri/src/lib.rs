@@ -17,7 +17,12 @@ use tauri::Manager;
 
 pub fn run() {
     log::on_panic();
-    let mut builder = tauri::Builder::default();
+    // First, as its docs ask: a second start leaves before anything else is set up. The
+    // path a second start is given is not opened, since Cuebo reads no path from argv yet.
+    let mut builder =
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            main_window::bring_to_front(app)
+        }));
     // Windows and Linux keep their bare window: a menu there would add a menu bar.
     if cfg!(target_os = "macos") {
         builder = builder
