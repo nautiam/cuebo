@@ -854,7 +854,8 @@
     "lastCommand": "Lệnh cuối: {{command}}",
     "inProblems": {
       "portInUse": "Cổng {{port}} đang bận",
-      "inputInterface": "Không có giao diện mạng này"
+      "inputInterface": "Không có giao diện mạng này",
+      "allowedSenders": "Không mục nào trong Máy được phép gửi là địa chỉ IPv4, nên OSC vào vẫn đóng"
     },
     "sendsTo": "Dự án này gửi OSC tới {{names}}",
     "cueNotFound": "Không có cue {{cue}} trên track này",

@@ -433,6 +433,7 @@ impl Inbox {
 pub enum Problem {
     PortInUse,
     InputInterface,
+    AllowedSenders,
 }
 
 impl Problem {
@@ -440,6 +441,7 @@ impl Problem {
         match self {
             Problem::PortInUse => "portInUse",
             Problem::InputInterface => "inputInterface",
+            Problem::AllowedSenders => "allowedSenders",
         }
     }
 }
@@ -693,11 +695,15 @@ impl OscIn {
             None => Ipv4Addr::LOCALHOST,
             Some(name) => address_of(name).ok_or(Problem::InputInterface)?,
         };
-        let allowed = key
+        let allowed: Vec<Ipv4Addr> = key
             .allowed
             .iter()
             .filter_map(|one| one.trim().parse().ok())
             .collect();
+        // An empty list hears every sender, so a list with none readable must not become one.
+        if allowed.is_empty() && !key.allowed.is_empty() {
+            return Err(Problem::AllowedSenders);
+        }
         Listener::start(
             address,
             key.port,
@@ -1493,6 +1499,71 @@ mod tests {
         let status = osc.status();
         assert_eq!(status.state, "failed");
         assert_eq!(status.problem, Some("inputInterface"));
+    }
+
+    fn connected(allowed: &[&str]) -> (OscIn, mpsc::Receiver<Command>, u16) {
+        let port = UdpSocket::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let osc = OscIn::default();
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        osc.connect(
+            Box::new(move |command| {
+                let _ = lock(&tx).send(command);
+            }),
+            Box::new(|| {}),
+        );
+        let listen = OscListen {
+            allowed: allowed.iter().map(|one| one.to_string()).collect(),
+            ..loopback(port)
+        };
+        osc.apply(&listen, &no_interfaces);
+        (osc, rx, port)
+    }
+
+    fn play_from_loopback(port: u16) {
+        UdpSocket::bind("127.0.0.1:0")
+            .unwrap()
+            .send_to(
+                &packet("/cuebo/transport/play", vec![]),
+                ("127.0.0.1", port),
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn allowed_senders_none_of_which_can_be_read_keep_the_port_closed() {
+        let (osc, _rx, port) = connected(&["console.local", "10.0.0"]);
+        let status = osc.status();
+        assert_eq!(status.state, "failed");
+        assert_eq!(status.problem, Some("allowedSenders"));
+        assert!(UdpSocket::bind(("127.0.0.1", port)).is_ok());
+    }
+
+    #[test]
+    fn no_allowed_senders_hears_every_sender() {
+        let (osc, rx, port) = connected(&[]);
+        assert_eq!(osc.status().state, "listening");
+        play_from_loopback(port);
+        assert!(rx.recv_timeout(WAIT).is_ok());
+        osc.stop();
+    }
+
+    #[test]
+    fn of_allowed_senders_only_those_that_can_be_read_are_heard() {
+        let (osc, rx, port) = connected(&["10.9.9.9", "console.local"]);
+        assert_eq!(osc.status().state, "listening");
+        play_from_loopback(port);
+        let until = Instant::now() + WAIT;
+        while osc.status().dropped == 0 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(osc.status().dropped, 1);
+        assert!(rx.try_recv().is_err());
+        osc.stop();
     }
 
     #[test]

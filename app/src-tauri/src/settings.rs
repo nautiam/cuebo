@@ -1025,9 +1025,11 @@ impl Settings {
         if listen.port == 0 {
             listen.port = DEFAULT_OSC_LISTEN_PORT;
         }
-        listen
-            .allowed
-            .retain(|one| one.trim().parse::<Ipv4Addr>().is_ok());
+        let readable = |one: &String| one.trim().parse::<Ipv4Addr>().is_ok();
+        // None readable is kept: the input then stays closed rather than open to every sender.
+        if listen.allowed.iter().any(readable) {
+            listen.allowed.retain(readable);
+        }
         listen.allowed.truncate(MAX_OSC_ALLOWED);
         let input = &mut self.timecode_in;
         short_name(&mut input.ltc.device);
@@ -2416,6 +2418,17 @@ mod tests {
         assert_eq!(settings.osc.listen.interface, None);
         assert_eq!(settings.osc.listen.port, 8000);
         assert_eq!(settings.osc.listen.allowed, vec!["10.0.0.9".to_string()]);
+    }
+
+    #[test]
+    fn allowed_senders_none_of_which_can_be_read_are_kept() {
+        let (settings, _dir) = load_text(
+            r#"{ "osc": { "listen": { "enabled": true, "allowed": ["console.local", "10.0.0"] } } }"#,
+        );
+        assert_eq!(
+            settings.osc.listen.allowed,
+            vec!["console.local".to_string(), "10.0.0".to_string()]
+        );
     }
 
     #[test]
