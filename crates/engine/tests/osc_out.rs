@@ -1188,6 +1188,10 @@ fn clearing_a_next_track_the_switch_was_rendered_to_sends_the_rest_of_a_and_it()
     });
 }
 
+/// Armed later than this after the render before the switch's, the hold may come after the
+/// switch is followed: the position is told only every 50 ms.
+const ARMED_BY: Duration = Duration::from_millis(100);
+
 /// Next C is sent after the render before the switch's, which takes it and the switch to C while
 /// the control thread is held; `change` comes before the switch is followed (#83).
 fn rest_of_a_and_c_once_the_switch_to_c_is_rendered(change: impl Fn(&Engine)) {
@@ -1222,17 +1226,32 @@ fn rest_of_a_and_c_once_the_switch_to_c_is_rendered(change: impl Fn(&Engine)) {
                 sleep(Duration::from_millis(1));
             }
         };
-        if rendered_past(switch - buffer) > switch - buffer {
+        let before = rendered_past(switch - buffer);
+        if before > switch - buffer {
             return vec![Timing::Unseen(
                 "the buffer before the switch's was rendered too soon".to_string(),
             )];
         }
+        let index = starts
+            .lock()
+            .unwrap()
+            .iter()
+            .rposition(|start| *start == before);
+        let before_rendered = rendered.lock().unwrap()[index.unwrap()];
         // Some 110 ms before the switch's buffer is rendered: C is sent and the hold comes first.
-        sleep(Duration::from_millis(60));
+        // A thread sleep on macOS may run over by more than that.
+        spin_sleep::sleep(Duration::from_millis(60));
         show.engine
             .set_next(Some(track("c", "b.wav", 30.0)), EndAction::PlayNext);
         let c_sent = Instant::now();
-        sleep(Duration::from_millis(5));
+        spin_sleep::sleep(Duration::from_millis(5));
+        let late = before_rendered.elapsed();
+        if late > ARMED_BY {
+            let over = late.saturating_sub(Duration::from_millis(65));
+            return vec![Timing::Stalled(format!(
+                "this machine overslept the 60 ms before C by {over:?}"
+            ))];
+        }
         gate.arm();
         let state = gate.held();
         let held = Instant::now();
