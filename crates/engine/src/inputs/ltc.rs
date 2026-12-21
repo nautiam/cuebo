@@ -154,8 +154,8 @@ impl Reader {
 
     fn accept(&mut self, frame: DecodedFrame, mark: Mark, out: &mut impl FnMut(TimecodeSample)) {
         let end = self.base + frame.end_sample;
-        self.measure_rate(end, frame.drop_frame);
-        let Some(rate) = self.rate else {
+        let in_step = self.measure_rate(end, frame.drop_frame);
+        let Some(rate) = self.rate.filter(|_| in_step) else {
             return;
         };
         if frame.drop_frame != rate.is_drop_frame() {
@@ -193,7 +193,9 @@ impl Reader {
         }
     }
 
-    fn measure_rate(&mut self, end: u64, drop_frame: bool) {
+    /// Whether this frame came one frame of the rate followed after the one before. A sender that
+    /// changed rate, straight on or across a stop, numbers at the new one: dropped until measured.
+    fn measure_rate(&mut self, end: u64, drop_frame: bool) -> bool {
         let sr = u64::from(self.sample_rate);
         let Some(measure) = self.measure.as_mut() else {
             self.measure = Some(Measure {
@@ -202,13 +204,18 @@ impl Reader {
                 reference: 0,
                 intervals: 0,
             });
-            return;
+            return false;
         };
         let gap = end.saturating_sub(measure.last_end);
-        // A frame of 23.976 to 30 fps, near the first gap of this stretch.
+        // A frame of 23.976 to 30 fps, within 2 % of the first gap of this stretch.
         let plausible = 31 * gap >= sr && 23 * gap <= sr;
-        let near = measure.reference == 0
-            || (2 * gap <= 3 * measure.reference && 2 * measure.reference <= 3 * gap);
+        let near = |reference: u64| 50 * gap.abs_diff(reference) <= reference;
+        let in_step = plausible
+            && self.rate.is_some_and(|rate| {
+                let (num, den) = rate.exact();
+                near(sr * den / num)
+            });
+        let near = measure.reference == 0 || near(measure.reference);
         if !plausible || !near {
             *measure = Measure {
                 first_end: end,
@@ -216,7 +223,7 @@ impl Reader {
                 reference: 0,
                 intervals: 0,
             };
-            return;
+            return in_step;
         }
         if measure.reference == 0 {
             measure.reference = gap;
@@ -225,25 +232,35 @@ impl Reader {
         measure.intervals += 1;
         let span = end - measure.first_end;
         if span < MEASURE_SECONDS * sr {
-            return;
+            return in_step;
         }
         let fps_milli = (u128::from(measure.intervals) * u128::from(sr) * 1000 / u128::from(span))
             .min(u128::from(u32::MAX)) as u32;
-        if let MeasuredRate::Known(rate) = match_rate(
+        self.rate = match match_rate(
             measure.intervals,
             span,
             self.sample_rate,
             drop_frame,
             fps_milli,
         ) {
-            self.rate = Some(rate);
-        }
+            MeasuredRate::Known(rate) => Some(rate),
+            // Within 0.2 %, as 29.97 and 23.976 non-drop are: followed as 30 and 24, as over MTC.
+            MeasuredRate::Other {
+                fps_milli,
+                drop_frame,
+            } => FrameRate::ALL.into_iter().find(|rate| {
+                let (num, den) = rate.exact();
+                let nominal = (num * 1000 / den) as u32;
+                rate.is_drop_frame() == drop_frame && 500 * nominal.abs_diff(fps_milli) <= nominal
+            }),
+        };
         *measure = Measure {
             first_end: end,
             last_end: end,
             reference: 0,
             intervals: 0,
         };
+        in_step
     }
 }
 
@@ -776,5 +793,54 @@ mod tests {
         assert_eq!(source.input_device().as_deref(), Some("Mic #2"));
         assert_eq!(source.opened_device().as_deref(), Some("Mic #2"));
         assert_eq!(OPENS.load(Ordering::SeqCst), 2);
+    }
+
+    /// `seconds` of LTC from `tc`, rendered as if at `rendered_at` Hz, on channel 1.
+    fn ltc_part(rendered_at: u32, rate: FrameRate, tc: &str, seconds: u32) -> Vec<f32> {
+        let mut code = vec![0.0f32; (seconds * rendered_at) as usize];
+        let from = Timecode::parse(tc, rate)
+            .unwrap()
+            .to_frame_number(rate)
+            .unwrap();
+        render_ltc(&mut code, 0, from, rendered_at, rate, 0.5);
+        code.iter().flat_map(|&ltc| [0.0, ltc]).collect()
+    }
+
+    #[test]
+    fn non_drop_29_97_is_read_as_30() {
+        // 30 fps rendered at 48 048 Hz plays at 29.97 fps at 48 000 Hz.
+        let data = ltc_part(48_048, FrameRate::F30, "01:00:00:00", 3);
+        let found = feed(48_000, &data, Instant::now());
+        assert!(found.len() > 25, "{} samples", found.len());
+        assert!(found.iter().all(|sample| sample.rate == FrameRate::F30));
+    }
+
+    #[test]
+    fn a_rate_switch_is_measured_again_and_never_read_at_the_old_rate() {
+        // Straight on, and across a stop of half a second, as a DAW does.
+        for (from, to, stop) in [
+            (FrameRate::F25, FrameRate::F30, 0),
+            (FrameRate::F24, FrameRate::F25, 0),
+            (FrameRate::F25, FrameRate::F30, 24_000),
+        ] {
+            let mut data = ltc_part(48_000, from, "01:00:00:00", 2);
+            data.extend(vec![0.0; 2 * stop]);
+            data.extend(ltc_part(48_000, to, "02:00:00:00", 2));
+            let start = Instant::now();
+            let switch =
+                start + Duration::from_nanos((96_000 + stop as u64) * 1_000_000_000 / 48_000);
+            let found = feed(48_000, &data, start);
+            let old: Vec<_> = found
+                .iter()
+                .filter(|sample| sample.rate == from && sample.at >= switch)
+                .collect();
+            assert!(old.is_empty(), "{to:?} read at {from:?}: {old:?}");
+            let first = found.iter().find(|sample| sample.rate == to);
+            assert!(
+                first.is_some_and(|sample| sample.at <= switch + Duration::from_millis(1300)),
+                "{from:?} to {to:?}: first at {to:?} {:?} after",
+                first.map(|sample| sample.at - switch)
+            );
+        }
     }
 }
