@@ -48,6 +48,8 @@ function sendsOscNotice(): Notice | null {
 export function createLifecycle(backend: Backend) {
   let pendingAnswer: Promise<boolean> | null = null;
   let writing = 0;
+  // Raised as another document replaces this one: a save still running must not mark it saved.
+  let generation = 0;
 
   const displayName = () => {
     const path = useSession.getState().path;
@@ -69,6 +71,7 @@ export function createLifecycle(backend: Backend) {
 
   async function write(path: string, mode: "replace" | "create" = "replace"): Promise<boolean> {
     const document = useDocument.getState().document;
+    const written = generation;
     writing += 1;
     try {
       try {
@@ -77,6 +80,7 @@ export function createLifecycle(backend: Backend) {
         if (mode === "create" && toError(reason).code === "exists") throw reason;
         return fail("save", path, reason);
       }
+      if (written !== generation) return true;
       // Edits made while the file was being written stay unsaved.
       useDocument.getState().markSaved(document);
       useSession.setState({ path, backupOf: null, backupBase: null, notice: null });
@@ -166,6 +170,7 @@ export function createLifecycle(backend: Backend) {
     await forgetVideos();
     clearMediaCache();
     clearVideoSources();
+    generation += 1;
     useDocument.getState().reset(document, true);
     useSession.setState({
       screen: "project",
@@ -193,6 +198,7 @@ export function createLifecycle(backend: Backend) {
     clearVideoSources();
     // A backup is not the project: it opens as a copy that was never saved, to be saved elsewhere.
     const isBackup = opened.backupOf !== null;
+    generation += 1;
     useDocument.getState().reset(opened.project, !isBackup);
     useSession.setState({
       screen: "project",
@@ -211,6 +217,7 @@ export function createLifecycle(backend: Backend) {
     await forgetVideos();
     clearMediaCache();
     clearVideoSources();
+    generation += 1;
     useDocument.getState().reset(
       newProject(() => crypto.randomUUID()),
       true,

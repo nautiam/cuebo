@@ -6,6 +6,7 @@ import { useDocument } from "../document/store";
 import { useSettings } from "../settings/store";
 import { setShowMode, useShowMode } from "../show/showMode";
 import { sampleProject, startApp } from "../test/app";
+import type { Lifecycle } from "./lifecycle";
 import { useTrackMedia } from "./mediaCache";
 import { useSession } from "./session";
 
@@ -249,6 +250,49 @@ test.each<[BackendErrorCode, string]>([
   else expect(alert.textContent).not.toContain("detail-from-backend");
   expect(useSession.getState().path).toBe("/shows/a.cuebo");
   expect(useSettings.getState().settings.recentProjects).toEqual(["/shows/a.cuebo"]);
+});
+
+/** Saves /shows/a.cuebo, holding the write until `change` has replaced the document. */
+async function saveFinishingAfter(change: (lifecycle: Lifecycle) => Promise<boolean>) {
+  const backend = new MemoryBackend();
+  backend.seedProject("/shows/a.cuebo", sampleProject([null]));
+  backend.seedProject("/shows/b.cuebo", sampleProject([null, null]));
+  const { services } = await startApp(backend);
+  await act(() => services.lifecycle.openProject("/shows/a.cuebo"));
+  const write = backend.saveProject.bind(backend);
+  let finish = () => {};
+  vi.spyOn(backend, "saveProject").mockImplementationOnce(
+    (...args) => new Promise((resolve) => (finish = () => resolve(write(...args)))),
+  );
+  const saved = services.lifecycle.save();
+  await act(() => change(services.lifecycle));
+  if (useSession.getState().screen === "project") edit();
+  await act(async () => {
+    finish();
+    await saved;
+  });
+  return { backend, services };
+}
+
+test("a save that ends after another project opened leaves that project where it was", async () => {
+  const { backend, services } = await saveFinishingAfter((lifecycle) =>
+    lifecycle.openProject("/shows/b.cuebo"),
+  );
+  expect(useSession.getState().path).toBe("/shows/b.cuebo");
+  expect(useDocument.getState().dirty).toBe(true);
+  expect(useSettings.getState().settings.recentProjects[0]).toBe("/shows/b.cuebo");
+
+  await act(() => services.lifecycle.save());
+  expect((await backend.openProject("/shows/a.cuebo")).project.tracks).toHaveLength(1);
+  expect((await backend.openProject("/shows/b.cuebo")).project.tracks).toHaveLength(3);
+});
+
+test.each<[string, (lifecycle: Lifecycle) => Promise<boolean>]>([
+  ["a new project", (lifecycle) => lifecycle.newProject()],
+  ["the start screen", (lifecycle) => lifecycle.closeToStart()],
+])("a save that ends after %s took its place gives it no path", async (_, change) => {
+  await saveFinishingAfter(change);
+  expect(useSession.getState().path).toBeNull();
 });
 
 test("a recent project that no longer exists can be removed from the list", async () => {

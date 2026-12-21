@@ -9,6 +9,9 @@ builds of `main` come from CI.
 
 ### Fixed
 
+- A save that finishes after another project was opened, a new one started or the project
+  closed no longer gives the project now open the saved file's path. Before, the next Save
+  wrote that project over the file of the one saved.
 - When timecode chase stops at the end of a section, the playhead stays on the frame it stops
   at. Before, it could run past that frame and then step back a little. Pause and Seek while
   chasing are sent once (#65).
