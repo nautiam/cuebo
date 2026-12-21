@@ -10,12 +10,7 @@ pub(crate) const OP_TIME_CODE: u16 = 0x9700;
 pub(crate) const PROTOCOL_VERSION: u16 = 14;
 
 pub fn artnet_rate_type(rate: FrameRate) -> u8 {
-    match rate {
-        FrameRate::F24 => 0,
-        FrameRate::F25 => 1,
-        FrameRate::F2997Df => 2,
-        FrameRate::F30 => 3,
-    }
+    rate.smpte_code()
 }
 
 /// `stream_id` 0 is the master stream.

@@ -20,13 +20,11 @@ impl<const N: usize> SeqCell<N> {
 
     /// One writer only.
     pub(crate) fn write(&self, values: [u64; N]) {
-        let seq = self.seq.load(Ordering::Relaxed);
-        self.seq.store(seq.wrapping_add(1), Ordering::Relaxed);
-        fence(Ordering::Release);
-        for (slot, value) in self.values.iter().zip(values) {
-            slot.store(value, Ordering::Relaxed);
-        }
-        self.seq.store(seq.wrapping_add(2), Ordering::Release);
+        self.write_with(|slots| {
+            for (slot, value) in slots.iter().zip(values) {
+                slot.store(value, Ordering::Relaxed);
+            }
+        });
     }
 
     /// One writer only; `write` changes only the values it stores to.
@@ -55,18 +53,7 @@ impl<const N: usize> SeqCell<N> {
     }
 
     pub(crate) fn read(&self) -> [u64; N] {
-        loop {
-            let before = self.seq.load(Ordering::Acquire);
-            if before & 1 == 1 {
-                spin_loop();
-                continue;
-            }
-            let values = std::array::from_fn(|i| self.values[i].load(Ordering::Relaxed));
-            fence(Ordering::Acquire);
-            if self.seq.load(Ordering::Relaxed) == before {
-                return values;
-            }
-        }
+        self.read_with(|values| std::array::from_fn(|i| values[i].load(Ordering::Relaxed)))
     }
 }
 

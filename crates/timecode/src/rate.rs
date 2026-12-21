@@ -39,6 +39,26 @@ impl FrameRate {
         }
     }
 
+    /// The rate code MTC and ArtTimeCode share: 0 to 3, slowest first.
+    pub fn smpte_code(self) -> u8 {
+        match self {
+            FrameRate::F24 => 0,
+            FrameRate::F25 => 1,
+            FrameRate::F2997Df => 2,
+            FrameRate::F30 => 3,
+        }
+    }
+
+    pub fn from_smpte_code(code: u8) -> Option<FrameRate> {
+        match code {
+            0 => Some(FrameRate::F24),
+            1 => Some(FrameRate::F25),
+            2 => Some(FrameRate::F2997Df),
+            3 => Some(FrameRate::F30),
+            _ => None,
+        }
+    }
+
     pub fn frames_per_day(self) -> u64 {
         match self {
             FrameRate::F2997Df => 24 * 6 * DF_FRAMES_PER_10_MIN,
@@ -62,5 +82,16 @@ mod tests {
         assert_eq!(FrameRate::F25.frames_per_day(), 2_160_000);
         assert_eq!(FrameRate::F2997Df.frames_per_day(), 2_589_408);
         assert_eq!(FrameRate::F30.frames_per_day(), 2_592_000);
+    }
+
+    #[test]
+    fn every_smpte_code_reads_back_as_its_rate_and_no_other_code_is_one() {
+        for code in 0..4 {
+            let rate = FrameRate::from_smpte_code(code).unwrap();
+            assert_eq!(rate.smpte_code(), code);
+        }
+        let codes: Vec<u8> = FrameRate::ALL.iter().map(|r| r.smpte_code()).collect();
+        assert_eq!(codes, [0, 1, 2, 3]);
+        assert_eq!(FrameRate::from_smpte_code(4), None);
     }
 }
