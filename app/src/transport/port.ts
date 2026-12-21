@@ -35,6 +35,22 @@ export interface LoadedTrack {
   aux: [EngineAux | null, EngineAux | null];
 }
 
+/** The same track and music with a new timecode, which the engine retimes where it plays. */
+export function retimes(a: LoadedTrack | null, b: LoadedTrack | null): boolean {
+  return (
+    !!a &&
+    !!b &&
+    (a.frameRate !== b.frameRate || a.offsetFrames !== b.offsetFrames) &&
+    a.id === b.id &&
+    a.mediaPath === b.mediaPath &&
+    a.ltcChannels.join() === b.ltcChannels.join() &&
+    a.sampleRate === b.sampleRate &&
+    a.frames === b.frames &&
+    a.preRollSamples === b.preRollSamples &&
+    a.aux.every((aux, slot) => aux?.path === b.aux[slot]?.path)
+  );
+}
+
 export interface NextPromise {
   next: LoadedTrack | null;
   endAction: EndOfTrack;
@@ -45,8 +61,9 @@ export interface Transport {
   getState(): TransportState;
   subscribe(listener: (state: TransportState) => void): () => void;
   /**
-   * Puts the playhead at the start of the pre-roll, stopped. `next` comes with it so the engine
-   * keeps the next track's cache from the start of the load.
+   * Puts the playhead at the start of the pre-roll, stopped; the same music with another
+   * timecode keeps it where it is. `next` comes with it so the engine keeps the next track's
+   * cache from the start of the load.
    */
   load(track: LoadedTrack | null, next?: NextPromise): void;
   play(): void;

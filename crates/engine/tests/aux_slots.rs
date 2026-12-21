@@ -966,3 +966,41 @@ fn line_up_after_a_return(socket: &Arc<Socket>) {
         "slot 3 {slot_3} s ahead after the return"
     );
 }
+
+#[test]
+fn a_new_offset_for_the_playing_track_keeps_its_music_going() {
+    let rig = rig(StreamConfig::new);
+    rig.engine.load(1, Some(track(None, SlotMix::default())));
+    let from = heard_now(&rig);
+    rig.engine.play(2);
+    wait_for("the music heard", || sounds(&rig, from, MAIN));
+    sleep(Duration::from_millis(200));
+    let before = rig.engine.state().position_samples;
+    let from = heard_now(&rig);
+    // As the app sends it: the same track and music, another timecode.
+    let retimed = TrackSpec {
+        offset_frames: 30 * 60,
+        ..track(None, SlotMix::default())
+    };
+    rig.engine.load(3, Some(retimed.clone()));
+    wait_for("the load answered", || rig.engine.state().seq == 3);
+    sleep(Duration::from_millis(300));
+    let state = rig.engine.state();
+    assert_eq!(state.status, Status::Playing);
+    assert!(
+        state.position_samples > before,
+        "started again: {} then {before}",
+        state.position_samples
+    );
+    let heard = heard_since(&rig, from);
+    let gap = heard.iter().position(|s| *s < MAIN - 1e-3);
+    assert_eq!(gap, None, "silent at {gap:?} of {} heard", heard.len());
+    // Only another mix: the app sends that as a mix, so a load of it is a load.
+    let remixed = TrackSpec {
+        main_gain_db: -6.0,
+        ..retimed
+    };
+    rig.engine.load(4, Some(remixed));
+    wait_for("the load answered", || rig.engine.state().seq == 4);
+    assert_eq!(rig.engine.state().status, Status::Stopped);
+}

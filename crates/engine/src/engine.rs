@@ -5243,6 +5243,21 @@ impl Control {
     }
 
     fn load(&mut self, seq: u64, spec: Option<TrackSpec>, next: Option<(TrackSpec, EndAction)>) {
+        // The same music with another timecode: retimed where it plays. Anything else is loaded
+        // again, the same track too: the core may have run on from it already.
+        let new_timecode = matches!((&spec, &self.spec), (Some(a), Some(b))
+            if (a.rate, a.offset_frames) != (b.rate, b.offset_frames));
+        if new_timecode && spec.as_ref().is_some_and(|spec| self.retime(spec)) {
+            self.sent_seq = seq;
+            let enabled = self.return_to_start;
+            self.send(Command::ReturnToStart { seq, enabled });
+            // Without one, the app's next command follows and the next track's music waits for it.
+            if let Some((next, end)) = next {
+                self.set_next(Some(next), end);
+            }
+            self.publish_status();
+            return;
+        }
         self.sent_seq = seq;
         self.waiting_play = None;
         self.media_problem = None;

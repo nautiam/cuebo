@@ -149,6 +149,38 @@ test("load puts the playhead at the pre-roll start and sends the track", () => {
   expect(transport.getState().trackId).toBeNull();
 });
 
+test("a new offset for the playing track keeps the playhead where the engine plays it", () => {
+  const fake = setup();
+  fake.transport.seek(48000);
+  playing(fake, 48000);
+  fake.transport.load({ ...track, offsetFrames: 1800 });
+  expect(fake.sent.at(-1)).toMatchObject(["load", 4, { id: "a", offsetFrames: 1800 }]);
+  expect(fake.transport.getState()).toMatchObject({ status: "playing", positionSamples: 48000 });
+});
+
+test("anything but a new timecode for the same music starts the playing track again from the top", () => {
+  const aux = { path: "/music/b.wav", offsetSeconds: 0, gainDb: 0, muted: false };
+  // The same track again, or another mix only, is loaded again as the engine does.
+  const others: Partial<LoadedTrack>[] = [
+    {},
+    { mainGainDb: -6 },
+    { id: "b" },
+    { mediaPath: "/music/other.wav" },
+    { ltcChannels: [2] },
+    { sampleRate: 44100 },
+    { frames: 48000 },
+    { preRollSamples: 0 },
+    { aux: [null, aux] },
+  ];
+  for (const other of others) {
+    const fake = setup();
+    fake.transport.seek(48000);
+    playing(fake, 48000);
+    fake.transport.load({ ...track, ...other });
+    expect(fake.transport.getState().status, JSON.stringify(other)).toBe("stopped");
+  }
+});
+
 test("seek answers at once and is clamped", () => {
   const { transport, sent } = setup();
   transport.seek(1000.4);
@@ -576,6 +608,20 @@ test("takes over the next track when the engine moves on", () => {
   // The promise is used up.
   fake.emit({ trackId: "b", status: "playing", positionSamples: 44100 });
   fake.emit({ trackId: "a", status: "playing", positionSamples: 0 });
+  expect(fake.transport.getState().trackId).toBe("b");
+});
+
+test("a retime keeps the next track the engine has, which it may move on to before the next command", () => {
+  const fake = setup();
+  fake.transport.setNext(nextOne, "playNext");
+  fake.transport.seek(90000);
+  playing(fake, 90000);
+  // The same promise: the engine keeps it, so nothing more is sent.
+  fake.transport.load({ ...track, offsetFrames: 1800 }, { next: nextOne, endAction: "playNext" });
+  expect(fake.sent.at(-1)).toEqual(["load", 4, { ...track, offsetFrames: 1800 }]);
+  fake.transport.load({ ...track, offsetFrames: 3600 }, { next: null, endAction: "playNext" });
+  expect(fake.sent.slice(-2).map(([command]) => command)).toEqual(["load", "next"]);
+  fake.emit({ trackId: "b", status: "playing", positionSamples: -22000, sampleRate: 48000 });
   expect(fake.transport.getState().trackId).toBe("b");
 });
 
