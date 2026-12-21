@@ -72,11 +72,19 @@ của file đó:
 - Linux, trong thư mục có cả file tải về và `SHA256SUMS.txt`:
   `sha256sum -c --ignore-missing SHA256SUMS.txt`
 
-Cuebo cần Windows 10, macOS 11, hoặc Linux mới bằng Ubuntu 22.04 hay Debian 12 trở lên.
-Cuebo chưa được chạy thử trên máy Windows, Mac hay Linux thật.
+Cuebo cần máy 64-bit chạy một trong các hệ sau:
 
-Các bản dựng này chưa được ký, nên Windows và macOS cảnh báo ở lần mở đầu; mục của từng hệ
-điều hành dưới đây nói cách vượt qua.
+- Windows 10 hoặc 11, x64.
+- macOS 11 trở lên, chip Apple hoặc Intel.
+- Linux x64 mới bằng Ubuntu 22.04 hay Debian 12 trở lên (bản Linux được dựng trên Ubuntu
+  22.04), hoặc Fedora, có WebKitGTK 4.1.
+
+Track dài hơn 90 phút được đọc vào cache trên đĩa, lúc đầu tới 20 GB; giới hạn đặt trong
+**Cài đặt > Đầu ra âm thanh**. Cuebo chưa được chạy thử trên máy Windows, Mac hay Linux thật.
+
+Các bản dựng này chưa có chứng chỉ ký mã: bản Windows không được ký, bản macOS chỉ được ký ad
+hoc, không có Apple Developer ID và không được notarize. Vì vậy Windows và macOS cảnh báo ở
+lần mở đầu; mục của từng hệ điều hành dưới đây nói cách vượt qua.
 
 ### Windows
 
@@ -90,9 +98,14 @@ Các bản dựng này chưa được ký, nên Windows và macOS cảnh báo �
 - **Cảnh báo SmartScreen.** SmartScreen báo đã bảo vệ máy. Chọn *More info*, rồi *Run anyway*.
 - **Lần mở đầu.** Khi Cuebo nhận Art-Net hay lệnh OSC từ mạng, tường lửa của Windows hỏi có
   cho phép không; xem [Hệ điều hành hỏi gì ở lần đầu](docs/vi/huong-dan-su-dung.md#hệ-điều-hành-hỏi-gì-ở-lần-đầu).
+- **Cập nhật.** Cuebo không tự cập nhật. Tải bản phát hành mới rồi chạy cùng loại bộ cài
+  như lần trước, `.exe` hay `.msi`; bộ cài thay bản cũ. Cài đặt, bản sao lưu và dự án vẫn còn.
+  Chưa thử trên máy thật.
 - **Gỡ cài đặt.** Trên Windows 11: *Settings > Apps > Installed apps*, chọn Cuebo, rồi
   *Uninstall*; trên Windows 10: *Settings > Apps > Apps & features*. Cách này dùng được cho cả
   bản `.exe` lẫn `.msi`.
+- **Khi có trục trặc.** Nếu Cuebo không mở, hoặc cửa sổ trắng trơn, hãy kiểm WebView2: chạy
+  bộ cài WebView2 của Microsoft, rồi mở lại Cuebo.
 
 ### macOS
 
@@ -112,7 +125,13 @@ Các bản dựng này chưa được ký, nên Windows và macOS cảnh báo �
 
 - **Lần mở đầu.** macOS hỏi quyền micro, thư mục Documents hay mạng cục bộ khi Cuebo cần
   tới; xem [Hệ điều hành hỏi gì ở lần đầu](docs/vi/huong-dan-su-dung.md#hệ-điều-hành-hỏi-gì-ở-lần-đầu).
+- **Cập nhật.** Cuebo không tự cập nhật. Mở file `.dmg` mới, kéo Cuebo vào Applications và
+  thay bản cũ, rồi vượt cảnh báo lần nữa. Mỗi bản dựng có chữ ký ad hoc riêng, nên macOS có
+  thể hỏi lại quyền micro, Documents, mạng cục bộ và tường lửa. Cài đặt, bản sao lưu và dự án
+  vẫn còn. Chưa thử trên máy Mac thật.
 - **Gỡ cài đặt.** Kéo Cuebo từ Applications vào Thùng rác.
+- **Khi có trục trặc.** Nếu macOS báo Cuebo bị hỏng hay không mở được, hoặc không có nút
+  **Open Anyway**, chạy lệnh `xattr` ở trên.
 
 ### Linux
 
@@ -131,7 +150,16 @@ Các bản dựng này chưa được ký, nên Windows và macOS cảnh báo �
 - **Video.** Phát video cần các plugin GStreamer không cài kèm Cuebo; trên Ubuntu 24.04:
   `sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-libav`. Xem
   [Video](docs/vi/huong-dan-su-dung.md#video).
+- **X11 và Wayland.** Cuebo chạy được trong cả hai loại phiên. Trên Wayland, hệ thống quyết
+  định cửa sổ mở ở đâu, nên cửa sổ video có thể không về đúng chỗ cũ; mở Cuebo bằng
+  `GDK_BACKEND=x11 cuebo` thì nó chạy qua XWayland (chưa thử với Cuebo).
+- **Cập nhật.** Cuebo không tự cập nhật. Cài gói mới bằng đúng lệnh `apt` hay `dnf` ở trên;
+  gói mới thay bản cũ. Cài đặt, bản sao lưu và dự án vẫn còn. Chưa thử trên máy thật.
 - **Gỡ cài đặt.** Tên gói là `cuebo`: `sudo apt remove cuebo` hoặc `sudo dnf remove cuebo`.
+- **Khi có trục trặc.** `dpkg -i` không cài các gói Cuebo cần; dùng `apt install ./…` như ở
+  trên, hoặc chạy `sudo apt -f install` sau đó. Nếu cửa sổ trắng trơn với một số driver đồ
+  họa, một lỗi đã biết của WebKitGTK, thử `WEBKIT_DISABLE_DMABUF_RENDERER=1 cuebo` (chưa thử
+  với Cuebo).
 
 ### Nơi Cuebo giữ file
 
@@ -139,12 +167,27 @@ Dự án nằm ở nơi bạn lưu, dưới dạng file `.cuebo`; template nằm
 `Documents/Cuebo/Templates/`. Cài đặt (`settings.json`), bản sao lưu, cache của track dài và
 log nằm trong các thư mục riêng của Cuebo, khác nhau theo hệ điều hành: bảng ở
 [Cuebo lưu gì ở đâu](docs/vi/huong-dan-su-dung.md#cuebo-lưu-gì-ở-đâu). Gỡ Cuebo không xóa dự
-án của bạn.
+án của bạn. Muốn xóa luôn cài đặt, bản sao lưu, cache và log thì xóa các thư mục đó.
 
 ### Tạo một dự án
 
 Chọn *Dự án mới*, thả vài file nhạc vào cửa sổ (wav, mp3, flac, m4a, aac, ogg), rồi lưu.
 Phần còn lại có trong [hướng dẫn sử dụng](docs/vi/huong-dan-su-dung.md).
+
+### Báo lỗi
+
+Mở một issue ở trang [Issues](https://github.com/nautiam/cuebo/issues). Ghi rõ hệ điều hành
+và phiên bản, file đã cài, bạn đã làm gì và chuyện gì xảy ra. Đính kèm log: **Công cụ > Mở
+thư mục log** mở chỗ chứa nó; đọc
+[Gửi log khi báo lỗi](docs/vi/huong-dan-su-dung.md#gửi-log-khi-báo-lỗi) trước, vì log có thể
+ghi tên file và thư mục của bạn. Các trục trặc khác và ý nghĩa của chúng có trong
+[Khi có trục trặc](docs/vi/huong-dan-su-dung.md#khi-có-trục-trặc).
+
+### Thử một bản phát hành trên thiết bị thật
+
+[Danh sách kiểm phần cứng](docs/hardware-checklist.md) (tiếng Anh) liệt kê những gì kiểm
+thử tự động không kiểm được: thiết bị âm thanh, cổng MIDI và mạng thật, trên từng hệ điều
+hành. Chép nó ra, điền dần khi thử, rồi đính kèm vào một issue.
 
 ### Bản dựng thử của main
 

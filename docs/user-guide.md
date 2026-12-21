@@ -34,13 +34,16 @@ tried on real Windows or Mac hardware. What comes next is in the [roadmap](roadm
 
 The installers are on the [Releases](https://github.com/nautiam/cuebo/releases) page: a
 `.exe` or `.msi` for Windows, a `.dmg` for each kind of Mac, a `.deb` or `.rpm` for Linux.
-They are not signed yet. How to check a download, install it, get past the warning, and
-uninstall Cuebo is in the README, for each system:
+They have no code-signing certificate yet. What each system needs, how to check a
+download, install it, get past the warning, update and uninstall Cuebo, and what to do when
+it goes wrong is in the README, for each system:
 
 - [Download and check](../README.md#download-and-check)
 - [Windows](../README.md#windows)
 - [macOS](../README.md#macos)
 - [Linux](../README.md#linux)
+- [Report a problem](../README.md#report-a-problem)
+- [Try a release on real equipment](../README.md#try-a-release-on-real-equipment)
 
 ### What the system asks the first time
 
@@ -2505,11 +2508,11 @@ A longer list of what differs from CuePoints, and what is not there yet, is in
 | Settings and the recent list | `settings.json` in Cuebo's configuration folder (below). |
 | The log | `cuebo.log` and up to three older `cuebo.N.log` in Cuebo's log folder (below); see [Sending the log with a report](#sending-the-log-with-a-report). |
 
-| System | Configuration folder | Log folder |
-|---|---|---|
-| Windows | `%APPDATA%\io.github.nautiam.cuebo\` | `%LOCALAPPDATA%\io.github.nautiam.cuebo\logs\` |
-| macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` | `~/Library/Logs/io.github.nautiam.cuebo/` |
-| Linux | `~/.config/io.github.nautiam.cuebo/` | `~/.local/share/io.github.nautiam.cuebo/logs/` |
+| System | Configuration folder | Data folder | Log folder |
+|---|---|---|---|
+| Windows | `%APPDATA%\io.github.nautiam.cuebo\` | `%APPDATA%\io.github.nautiam.cuebo\` | `%LOCALAPPDATA%\io.github.nautiam.cuebo\logs\` |
+| macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` | `~/Library/Application Support/io.github.nautiam.cuebo/` | `~/Library/Logs/io.github.nautiam.cuebo/` |
+| Linux | `~/.config/io.github.nautiam.cuebo/` | `~/.local/share/io.github.nautiam.cuebo/` | `~/.local/share/io.github.nautiam.cuebo/logs/` |
 
 Cuebo has no account and sends nothing anywhere. All it puts on the network is Art-Net
 timecode, only while **Send Art-Net timecode** is on, and the OSC messages of the cues, only
