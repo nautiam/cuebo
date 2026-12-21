@@ -5,6 +5,15 @@ Cuebo is free software: you can redistribute it and/or modify it under the terms
 GNU General Public License as published by the Free Software Foundation, either version 3
 of the License, or (at your option) any later version (GPL-3.0-or-later). See LICENSE.
 
+Logo and icons
+
+The Cuebo logo, mark and icons, the files in assets/brand/, app/src/assets/brand/ and
+app/src-tauri/icons/, are under GPL-3.0-or-later too, like the rest of Cuebo.
+
+The name "Cuebo" and its logo and mark are trademarks. As section 7(e) of the GPL-3.0
+allows, the licence grants no right to use them: a modified version that is passed on must
+carry another name and another logo.
+
 Fonts
 
 Cuebo includes the Be Vietnam Pro and JetBrains Mono fonts, licensed under the SIL Open
