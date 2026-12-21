@@ -106,12 +106,30 @@ test("any other key in an open menu stays in the menu, Delete and Backspace incl
   const { user, button } = setup();
   const page = vi.fn();
   window.addEventListener("keydown", page);
-  button.focus();
-  await user.keyboard("{Enter}{ArrowDown}");
-  page.mockClear();
-  await user.keyboard("{Delete}{Backspace}");
-  window.removeEventListener("keydown", page);
-  expect(page).not.toHaveBeenCalled();
+  try {
+    button.focus();
+    await user.keyboard("{Enter}{ArrowDown}");
+    page.mockClear();
+    await user.keyboard("{Delete}{Backspace}");
+    expect(page).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener("keydown", page);
+  }
+});
+
+test("a modifier combo in an open menu still reaches the page's shortcuts", async () => {
+  const { user, button } = setup();
+  const page = vi.fn();
+  window.addEventListener("keydown", page);
+  try {
+    button.focus();
+    await user.keyboard("{Enter}{ArrowDown}");
+    page.mockClear();
+    await user.keyboard("{Control>}s{/Control}");
+    expect(page).toHaveBeenCalledWith(expect.objectContaining({ key: "s", ctrlKey: true }));
+  } finally {
+    window.removeEventListener("keydown", page);
+  }
 });
 
 test("Tab in an open menu still moves the focus on and closes the menu", async () => {

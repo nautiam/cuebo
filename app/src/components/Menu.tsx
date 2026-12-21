@@ -68,8 +68,11 @@ export function Menu({
     const press = event.key === " " || event.key === "Enter";
     if (to) to.focus();
     else if (event.key === "Escape") close();
-    // Any other key (Tab too) goes no further, and keeps its default: Tab moves the focus on.
-    else if (!press) return void event.stopPropagation();
+    // Any other key stays here but keeps its default; a Ctrl, Cmd or Alt combo goes on to the page.
+    else if (!press) {
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) event.stopPropagation();
+      return;
+    }
     if (!press) event.preventDefault();
     event.stopPropagation();
   };
