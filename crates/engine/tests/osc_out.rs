@@ -1189,7 +1189,7 @@ fn clearing_a_next_track_the_switch_was_rendered_to_sends_the_rest_of_a_and_it()
 }
 
 /// Armed later than this after the render before the switch's, the hold may come after the
-/// switch is followed: the position is told only every 50 ms.
+/// switch is followed: that is rendered 170 ms later, and the position is told every 50 ms.
 const ARMED_BY: Duration = Duration::from_millis(100);
 
 /// Next C is sent after the render before the switch's, which takes it and the switch to C while
@@ -1237,9 +1237,12 @@ fn rest_of_a_and_c_once_the_switch_to_c_is_rendered(change: impl Fn(&Engine)) {
             .unwrap()
             .iter()
             .rposition(|start| *start == before);
-        let before_rendered = rendered.lock().unwrap()[index.unwrap()];
+        // Not pushed yet, it was rendered just now.
+        let before_rendered = index
+            .and_then(|index| rendered.lock().unwrap().get(index).copied())
+            .unwrap_or_else(Instant::now);
         // Some 110 ms before the switch's buffer is rendered: C is sent and the hold comes first.
-        // A thread sleep on macOS may run over by more than that.
+        // A thread sleep ran over by 65 ms on macOS CI, enough to miss the hold.
         spin_sleep::sleep(Duration::from_millis(60));
         show.engine
             .set_next(Some(track("c", "b.wav", 30.0)), EndAction::PlayNext);
