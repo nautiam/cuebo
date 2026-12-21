@@ -170,7 +170,8 @@ Projects are `.cuebo` files wherever you save them. Settings, backups, the cache
 tracks and the log are in Cuebo's own folders, which
 [Where Cuebo keeps things](docs/user-guide.md#where-cuebo-keeps-things) lists for each
 system. Uninstalling Cuebo leaves your projects where they are. To remove the settings,
-backups, cache and log as well, delete those folders.
+backups, cache and log as well, delete those folders, and on Windows the WebView2 folder
+`%LOCALAPPDATA%\io.github.nautiam.cuebo\` too.
 
 ### Make a project
 

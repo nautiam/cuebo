@@ -1026,6 +1026,9 @@ no gap.
   (see [Long tracks](#long-tracks)).
 - The music is played on slot 1; slots 2 and 3 carry LTC, and a copy of slot 1's music
   when **Play music** is on (see *Three device slots*). There is no ASIO on Windows.
+- Opening Cuebo a second time starts a second copy instead of bringing the open window to
+  the front. The two share the OSC and Art-Net ports and the audio devices, and one of them
+  may fail to listen or to play: run one copy at a time.
 
 ## Following timecode from another machine
 
@@ -2513,6 +2516,10 @@ A longer list of what differs from CuePoints, and what is not there yet, is in
 | Windows | `%APPDATA%\io.github.nautiam.cuebo\` | `%APPDATA%\io.github.nautiam.cuebo\` | `%LOCALAPPDATA%\io.github.nautiam.cuebo\logs\` |
 | macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` | `~/Library/Application Support/io.github.nautiam.cuebo/` | `~/Library/Logs/io.github.nautiam.cuebo/` |
 | Linux | `~/.config/io.github.nautiam.cuebo/` | `~/.local/share/io.github.nautiam.cuebo/` | `~/.local/share/io.github.nautiam.cuebo/logs/` |
+
+On Windows, WebView2 keeps its own files for Cuebo in
+`%LOCALAPPDATA%\io.github.nautiam.cuebo\EBWebView\`, about 33 MB, which uninstalling leaves
+behind.
 
 Cuebo has no account and sends nothing anywhere. All it puts on the network is Art-Net
 timecode, only while **Send Art-Net timecode** is on, and the OSC messages of the cues, only

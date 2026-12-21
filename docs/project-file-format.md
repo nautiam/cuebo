@@ -138,7 +138,7 @@ server of their choosing.
 ### Cue type
 
 ```json
-{ "id": "type-lighting", "name": "Lighting", "color": "#F2B33D", "hidden": false, "locked": false, "osc": "/eos/cue/{number}/fire" }
+{ "id": "type-lighting", "name": "Lighting", "color": "#F2B33D", "hidden": false, "locked": false, "osc": "/eos/cue/{CueID}/fire" }
 ```
 
 | Field | Type | Notes |
@@ -269,7 +269,7 @@ written the same way as a project file (temporary file, then rename):
 {
   "format": "cuebo-template",
   "schemaVersion": 2,
-  "cueTypes": [{ "name": "Lighting", "color": "#F2B33D", "osc": "/eos/cue/{number}/fire" }]
+  "cueTypes": [{ "name": "Lighting", "color": "#F2B33D", "osc": "/eos/cue/{CueID}/fire" }]
 }
 ```
 

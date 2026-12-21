@@ -167,7 +167,8 @@ Dự án nằm ở nơi bạn lưu, dưới dạng file `.cuebo`; template nằm
 `Documents/Cuebo/Templates/`. Cài đặt (`settings.json`), bản sao lưu, cache của track dài và
 log nằm trong các thư mục riêng của Cuebo, khác nhau theo hệ điều hành: bảng ở
 [Cuebo lưu gì ở đâu](docs/vi/huong-dan-su-dung.md#cuebo-lưu-gì-ở-đâu). Gỡ Cuebo không xóa dự
-án của bạn. Muốn xóa luôn cài đặt, bản sao lưu, cache và log thì xóa các thư mục đó.
+án của bạn. Muốn xóa luôn cài đặt, bản sao lưu, cache và log thì xóa các thư mục đó, và trên Windows cả
+thư mục WebView2 `%LOCALAPPDATA%\io.github.nautiam.cuebo\`.
 
 ### Tạo một dự án
 
