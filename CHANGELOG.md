@@ -9,14 +9,34 @@ builds of `main` come from CI.
 
 ### Fixed
 
+- When timecode chase stops at the end of a section, the playhead stays on the frame it stops
+  at. Before, it could run past that frame and then step back a little. Pause and Seek while
+  chasing are sent once (#65).
+- When the music device has rendered a switch to the next track but not yet played it, OSC, MTC
+  and Art-Net still send the rest of the track before. Before, the end of that track could be
+  dropped (#69).
 - The start of a track loaded while playing, after no track was loaded, is sent on OSC, MTC
   and Art-Net even if the sender is held up for a few milliseconds when the track begins: an
   OSC cue there is no longer lost. Before, only a track loaded after another one had that
   margin (#82).
+- When the next track is replaced or cleared just as the switch to it has been rendered, OSC,
+  MTC and Art-Net still send the rest of the track that is playing and that next track. Before,
+  that part could be dropped (#83).
 - LTC on slot 2 goes on into the next track when that next track is cleared or replaced just
   as the music device has already moved on to it, even if the engine is busy for a moment
   then. Before, slot 2 fell silent from the start of that track until the engine caught up
   (#84).
+- OSC, MTC and Art-Net no longer miss the switch to the next track when that track is shorter
+  than what the music device has rendered ahead, or when the track changes several times in a
+  row before the first switch is heard. Loading another track at that moment is no longer taken
+  for a switch, and when the music device is lost and Cuebo goes on with a silent clock, no
+  false switch is reported. Before, a switch could be missed, or one reported that did not
+  happen (#86).
+- When the music device is lost just before the end of a track and the music of the next track
+  is ready before Cuebo catches up, the next track goes on from where it is playing instead of
+  starting over. A next track set to Advance stops at its start and does not play by itself.
+  Before, it started again from the beginning, and one set to Advance could start playing
+  (#87).
 - LTC on slot 2 goes on into a next track whose music was still loading when it was set, even
   if the engine is busy for a moment at the switch. Once its music is ready the next track is
   sent again under a new number; slot 2 kept the first one, and fell silent from the start of
