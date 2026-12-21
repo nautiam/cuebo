@@ -7,6 +7,11 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
+### Fixed
+
+- The main window no longer shows and then jumps when Cuebo starts: it is placed on the
+  screen first and shown after.
+
 ## [0.1.0] - 2026-12-21
 
 The first release of Cuebo. It is early and not yet ready for a show: read *Not yet tried*
