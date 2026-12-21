@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use cuebo_engine::chase::{ChaseConfig, InputProblem, TimecodeSample, TimecodeSource};
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChaseMode, EndAction, Engine, EngineEvent, Loader, Media,
-    MediaError, MediaInfo, MtcConfig, OutputState, Problem, Status, StreamConfig, TrackSpec,
-    TransportState,
+    MediaError, MediaInfo, MtcConfig, OutputState, PacketSink, Problem, Status, StreamConfig,
+    TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -683,6 +683,82 @@ fn art_net_follows_its_settings_and_reports_a_missing_interface() {
         wait_for_artnet(&engine, |state| *state == OutputState::Off),
         OutputState::Off
     );
+}
+
+/// A network that is gone while `down` is set.
+struct Network {
+    down: Arc<AtomicBool>,
+    sent: Arc<AtomicUsize>,
+}
+
+impl PacketSink for Network {
+    fn send(&mut self, _packet: &[u8; 19]) -> Result<(), String> {
+        if self.down.load(Ordering::SeqCst) {
+            return Err("network is unreachable".into());
+        }
+        self.sent.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+#[test]
+fn art_net_shows_failed_while_its_network_is_gone_and_runs_again_once_it_is_back() {
+    let (engine, _) = start(Some(slow_loader(Duration::ZERO)));
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 10.0)));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    let down = Arc::new(AtomicBool::new(true));
+    let sent = Arc::new(AtomicUsize::new(0));
+    let network = Network {
+        down: down.clone(),
+        sent: sent.clone(),
+    };
+    let config = ArtnetConfig {
+        enabled: true,
+        interface: None,
+        target: ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST),
+        offset_frames: 0,
+    };
+    engine.set_artnet_with(config, Box::new(network));
+    let failed = wait_for_artnet(&engine, |state| matches!(state, OutputState::Failed(_)));
+    assert!(matches!(failed, OutputState::Failed(_)), "{failed:?}");
+    down.store(false, Ordering::SeqCst);
+    let running = wait_for_artnet(&engine, |state| *state == OutputState::Running);
+    assert_eq!(running, OutputState::Running);
+    let until = Instant::now() + Duration::from_secs(1);
+    while sent.load(Ordering::SeqCst) < 5 && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+    assert!(
+        sent.load(Ordering::SeqCst) >= 5,
+        "{} sent",
+        sent.load(Ordering::SeqCst)
+    );
+}
+
+#[test]
+fn saving_the_same_settings_opens_a_failing_art_net_again() {
+    let (engine, _) = start(Some(slow_loader(Duration::ZERO)));
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 10.0)));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    let gone = Network {
+        down: Arc::new(AtomicBool::new(true)),
+        sent: Arc::default(),
+    };
+    let config = ArtnetConfig {
+        enabled: true,
+        interface: None,
+        target: ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST),
+        offset_frames: 0,
+    };
+    engine.set_artnet_with(config.clone(), Box::new(gone));
+    let failed = wait_for_artnet(&engine, |state| matches!(state, OutputState::Failed(_)));
+    assert!(matches!(failed, OutputState::Failed(_)), "{failed:?}");
+    // A socket of its own this time, which sends.
+    engine.set_artnet(config);
+    let running = wait_for_artnet(&engine, |state| *state == OutputState::Running);
+    assert_eq!(running, OutputState::Running);
 }
 
 fn unix_ms() -> f64 {
