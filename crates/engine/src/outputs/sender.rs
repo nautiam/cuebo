@@ -18,8 +18,9 @@ pub(crate) trait Schedule: Send + 'static {
     type Track: Clone + PartialEq + Send + 'static;
 
     fn for_track(track: &Self::Track, engine_rate: u32, offset_frames: i32) -> Self;
-    /// A new feed with an equal track; true when what is waiting to be sent changed.
-    fn refresh(&mut self, _track: &Self::Track) -> bool {
+    /// A new feed with an equal track; true when what is waiting to be sent changed. `heard`: where
+    /// the transport is heard now.
+    fn refresh(&mut self, _track: &Self::Track, _heard: i64) -> bool {
         false
     }
     /// The packet sent at a break, which also restarts the schedule there. `began`: where the
@@ -421,10 +422,13 @@ impl<S: Schedule> Run<S> {
                 generation = None;
                 pending = None;
             } else if fresh {
+                let heard = generation.map_or(i64::MIN, |_| {
+                    smoother.position_at(self.epoch.elapsed().as_nanos() as u64)
+                });
                 let refreshed = schedule
                     .as_mut()
                     .zip(wanted)
-                    .is_some_and(|(schedule, track)| schedule.refresh(track));
+                    .is_some_and(|(schedule, track)| schedule.refresh(track, heard));
                 if refreshed {
                     pending = None;
                 }

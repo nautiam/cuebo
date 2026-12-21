@@ -158,7 +158,7 @@ impl Schedule for OscSchedule {
         OscSchedule::new(track, engine_rate)
     }
 
-    fn refresh(&mut self, track: &OscTrack) -> bool {
+    fn refresh(&mut self, track: &OscTrack, heard: i64) -> bool {
         let same = Arc::ptr_eq(&self.track.events, &track.events)
             && Arc::ptr_eq(&self.track.offsets_ms, &track.offsets_ms);
         if same {
@@ -173,7 +173,8 @@ impl Schedule for OscSchedule {
         self.build();
         self.handled = self.carried(mark);
         self.taken = None;
-        self.cursor = self.start(self.floor);
+        // A cue added behind the playhead is behind it, not due now, whether or not one went out.
+        self.cursor = self.start(self.floor.max(heard));
         true
     }
 
@@ -465,16 +466,37 @@ mod tests {
             event(7_200, 0, 5),
             event(9_600, 0, 3),
         ];
-        assert!(schedule.refresh(&track(edited, &[0])));
+        assert!(schedule.refresh(&track(edited, &[0]), 0));
         // The new cue before the one sent is behind the playhead; the second at 4 800 still goes.
         assert_eq!(marks(&drain(&mut schedule)), [2, 5, 3]);
+    }
+
+    #[test]
+    fn a_cue_added_behind_the_playhead_is_not_sent_when_nothing_was_sent_since_the_play() {
+        // Played from 0:00 with the first cue at 2:00; at 1:00 a cue is added at 0:30.
+        let first = vec![event(5_760_000, 0, 1)];
+        let mut schedule = OscSchedule::new(&track(first, &[0]), SR);
+        schedule.locate_packet(0, 0, None);
+        let edited = vec![event(1_440_000, 0, 2), event(5_760_000, 0, 1)];
+        assert!(schedule.refresh(&track(edited, &[0]), 2_880_000));
+        assert_eq!(marks(&drain(&mut schedule)), [1]);
+    }
+
+    #[test]
+    fn a_cue_added_ahead_of_the_playhead_is_sent_in_its_turn() {
+        let first = vec![event(5_760_000, 0, 1)];
+        let mut schedule = OscSchedule::new(&track(first, &[0]), SR);
+        schedule.locate_packet(0, 0, None);
+        let edited = vec![event(4_320_000, 0, 2), event(5_760_000, 0, 1)];
+        assert!(schedule.refresh(&track(edited, &[0]), 2_880_000));
+        assert_eq!(marks(&drain(&mut schedule)), [2, 1]);
     }
 
     #[test]
     fn the_same_events_change_nothing() {
         let same = track(vec![event(4_800, 0, 1)], &[0]);
         let mut schedule = OscSchedule::new(&same, SR);
-        assert!(!schedule.refresh(&same.clone()));
+        assert!(!schedule.refresh(&same.clone(), 0));
     }
 
     /// When, which mark, and how long the sending thread had waited to run since it started.
