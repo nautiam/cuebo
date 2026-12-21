@@ -1,4 +1,4 @@
-use tauri::{App, Manager, PhysicalPosition, PhysicalSize};
+use tauri::{App, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 use crate::menu::MAIN_LABEL;
 
@@ -30,11 +30,19 @@ pub fn fit(want: (u32, u32), min: (u32, u32), frame: (u32, u32), area: Rect) -> 
 }
 
 /// On a screen too small for the window of tauri.conf.json, say 1920×1080 at 125 %, it would
-/// open with its bottom off the screen.
+/// open with its bottom off the screen. The window is built hidden and shown here, placed or
+/// not, so that it does not jump.
 pub fn fit_to_screen(app: &App) {
     let Some(window) = app.get_webview_window(MAIN_LABEL) else {
         return;
     };
+    place(app, &window);
+    if let Err(error) = window.show() {
+        crate::log::line(format_args!("Cuebo could not show its window: {error}"));
+    }
+}
+
+fn place(app: &App, window: &WebviewWindow) {
     let Some(config) = app
         .config()
         .app
@@ -63,6 +71,8 @@ pub fn fit_to_screen(app: &App) {
         height: work.size.height,
     };
     // set_size is the inside of the window; set_position its outer corner.
+    // shortcut: on Linux tao reads the frame as (0, 0) until the window is mapped, so a GTK
+    // title bar is left out; measure it through GTK if a short work area cuts it off.
     let frame = match (window.outer_size(), window.inner_size()) {
         (Ok(outer), Ok(inner)) => (
             outer.width.saturating_sub(inner.width),
@@ -146,6 +156,19 @@ mod tests {
         // On a large screen the frame is centred with the rest.
         let (place, _) = fit(WANT, MIN, frame, rect(0, 0, 2560, 1400));
         assert_eq!(place, rect(552, 230, 1440, 900));
+    }
+
+    #[test]
+    fn the_main_window_is_built_hidden_so_that_placing_it_does_not_show() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let main = conf["app"]["windows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["label"].as_str().unwrap_or("main") == MAIN_LABEL)
+            .unwrap();
+        assert_eq!(main["visible"], false);
     }
 
     #[test]

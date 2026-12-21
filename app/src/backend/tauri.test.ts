@@ -405,6 +405,13 @@ test("table and folder pickers filter by file type", async () => {
   vi.mocked(open).mockResolvedValueOnce("/out");
   expect(await backend.pickFolder()).toBe("/out");
   expect(open).toHaveBeenLastCalledWith({ directory: true, multiple: false });
+  vi.mocked(open).mockResolvedValueOnce("/shows/out");
+  await backend.pickFolder("/shows/");
+  expect(open).toHaveBeenLastCalledWith({
+    directory: true,
+    multiple: false,
+    defaultPath: "/shows/",
+  });
 });
 
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");

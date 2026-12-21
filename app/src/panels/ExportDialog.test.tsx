@@ -137,7 +137,7 @@ test("one file goes through the save dialog", async () => {
   backend.queuePick("/out/show.csv");
   await app.user.click(exportButton(dialog));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(pick).toHaveBeenCalledWith("a.csv", "csv");
+  expect(pick).toHaveBeenCalledWith("/shows/a.csv", "csv");
   const table = backend.writtenTable("/out/show.csv") as Table;
   expect(table.delimiter).toBe("comma");
   expect(table.rows[0]).toEqual([...EXPORT_HEADER]);
@@ -155,7 +155,7 @@ test("a TAB file is suggested with the .tsv name and written with tabs", async (
   backend.queuePick("/out/show.tsv");
   await app.user.click(exportButton(dialog));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(pick).toHaveBeenCalledWith("a.tsv", "tab");
+  expect(pick).toHaveBeenCalledWith("/shows/a.tsv", "tab");
   expect(backend.writtenTable("/out/show.tsv")?.delimiter).toBe("tab");
 });
 
@@ -169,7 +169,7 @@ test("Reaper markers go to a CSV file in Reaper's layout, timed from the start o
   backend.queuePick("/out/show");
   await app.user.click(exportButton(dialog));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(pick).toHaveBeenCalledWith("a - Reaper.csv", "csv");
+  expect(pick).toHaveBeenCalledWith("/shows/a - Reaper.csv", "csv");
   const table = backend.writtenTable("/out/show.csv") as Table;
   expect(table.delimiter).toBe("comma");
   expect(table.rows[0]).toEqual([...REAPER_HEADER]);
@@ -303,6 +303,17 @@ test("a folder dialog that fails says so and keeps the dialog open", async () =>
   expect(screen.getByRole("dialog", { name: "Export Cues" })).toBeTruthy();
 });
 
+test("the save dialog opens in the folder of a project on Windows", async () => {
+  const backend = new MemoryBackend();
+  const pick = vi.spyOn(backend, "pickTableSavePath");
+  const app = await open(backend);
+  act(() => useSession.setState({ path: "C:\\Shows\\Tour\\a.cuebo" }));
+  const dialog = await start(app);
+  backend.queuePick("/out/x.csv");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(pick).toHaveBeenCalledWith("C:\\Shows\\Tour\\a.csv", "csv"));
+});
+
 test("an untitled project gives the file the untitled name", async () => {
   const backend = new MemoryBackend();
   const pick = vi.spyOn(backend, "pickTableSavePath");
@@ -312,6 +323,24 @@ test("an untitled project gives the file the untitled name", async () => {
   backend.queuePick("/out/x.csv");
   await app.user.click(exportButton(dialog));
   await waitFor(() => expect(pick).toHaveBeenCalledWith("Untitled.csv", "csv"));
+});
+
+test("the folder dialog opens in the project's folder, or where the system likes without one", async () => {
+  const backend = new MemoryBackend();
+  const pick = vi.spyOn(backend, "pickFolder");
+  const app = await open(backend);
+  let dialog = await start(app);
+  await app.user.click(dialog.getByRole("checkbox", { name: "One file for each track" }));
+  backend.queuePick(null);
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(pick).toHaveBeenLastCalledWith("/shows/"));
+  await app.user.click(dialog.getByRole("button", { name: "Cancel" }));
+  act(() => useSession.setState({ path: null }));
+  dialog = await start(app);
+  await app.user.click(dialog.getByRole("checkbox", { name: "One file for each track" }));
+  backend.queuePick(null);
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(pick).toHaveBeenLastCalledWith(undefined));
 });
 
 test("one file per track goes into the chosen folder and reports how many were written", async () => {
@@ -540,7 +569,7 @@ test("ChamSys MagicQ cues go to a CSV file in MagicQ's layout, with its hint and
   backend.queuePick("/out/show");
   await app.user.click(exportButton(dialog));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(pick).toHaveBeenCalledWith("a - MagicQ.csv", "csv");
+  expect(pick).toHaveBeenCalledWith("/shows/a - MagicQ.csv", "csv");
   const table = backend.writtenTable("/out/show.csv") as Table;
   expect(table.rows[0]).toEqual([...CHAMSYS_HEADER]);
   expect(table.rows.slice(1).map((row) => row.slice(0, 2))).toEqual([

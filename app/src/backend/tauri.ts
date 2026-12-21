@@ -426,8 +426,8 @@ export class TauriBackend implements Backend {
     return save({ defaultPath: suggestedName, filters: [filter] });
   }
 
-  pickFolder(): Promise<string | null> {
-    return open({ directory: true, multiple: false });
+  pickFolder(defaultPath?: string): Promise<string | null> {
+    return open({ directory: true, multiple: false, defaultPath });
   }
 
   pickAudioSavePath(suggestedName: string): Promise<string | null> {
