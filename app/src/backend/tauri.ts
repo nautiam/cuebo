@@ -237,14 +237,18 @@ export class TauriBackend implements Backend {
     return call("project_open", { path });
   }
 
-  async saveProject(
+  saveProject(
     path: string,
     project: ProjectDocument,
     mode: "replace" | "create" = "replace",
-  ): Promise<void> {
-    await sendProject("project_save", project, {
+    expectedStamp?: string,
+  ): Promise<string | null> {
+    const expected: Record<string, string> =
+      expectedStamp === undefined ? {} : { "Cuebo-Expected-Stamp": expectedStamp };
+    return sendProject("project_save", project, {
       "Cuebo-Path": path,
       "Cuebo-Create-New": String(mode === "create"),
+      ...expected,
     });
   }
 

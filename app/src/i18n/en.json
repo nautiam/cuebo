@@ -223,6 +223,12 @@
     "discard": "Don't Save",
     "cancel": "Cancel"
   },
+  "changed": {
+    "title": "{{name}} was changed outside Cuebo",
+    "overwrite": "Overwrite",
+    "saveAs": "Save As…",
+    "cancel": "Cancel"
+  },
   "errors": {
     "io": "The file could not be read or written.",
     "notAProject": "This is not a Cuebo project file.",
@@ -233,6 +239,7 @@
     "noAudio": "This file has no audio.",
     "cancelled": "Cancelled.",
     "exists": "A file with this name already exists.",
+    "changed": "The file was changed outside Cuebo since it was last opened or saved.",
     "dismiss": "Dismiss",
     "opening": "Could not open {{name}}",
     "saving": "Could not save {{name}}",

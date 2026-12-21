@@ -96,6 +96,8 @@ export interface OpenedProject {
   media: MediaStatus[];
   /** The project's name when the file opened is one of its automatic backups. */
   backupOf: string | null;
+  /** What the file was when read; a save given it refuses a file that changed since. */
+  stamp: string | null;
 }
 
 /** LTC found in the first seconds of a file, as the waveform is read. */
@@ -530,6 +532,7 @@ export type BackendErrorCode =
   | "noAudio"
   | "cancelled"
   | "exists"
+  | "changed"
   | "invalidName"
   | "notATemplate"
   | "tooLarge"
@@ -908,8 +911,13 @@ export interface Backend {
   /** null when there is no engine, as in the memory backend. */
   readonly audio: AudioPort | null;
   openProject(path: string): Promise<OpenedProject>;
-  /** With "create", a file already at `path` is left alone and the call fails with `exists`. */
-  saveProject(path: string, project: ProjectDocument, mode?: "replace" | "create"): Promise<void>;
+  /** "create" (`exists`) and `expectedStamp` (`changed`) keep another's file from being lost. */
+  saveProject(
+    path: string,
+    project: ProjectDocument,
+    mode?: "replace" | "create",
+    expectedStamp?: string,
+  ): Promise<string | null>;
   /**
    * `excludeChannels` are left out of the waveform; with none, the start is searched for LTC.
    * Aborting `signal` stops the read, which then rejects with "cancelled".

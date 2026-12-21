@@ -100,6 +100,8 @@ pub struct OpenedProject {
     pub media: Vec<MediaStatus>,
     /// The project's name when the file is one of its automatic backups.
     pub backup_of: Option<String>,
+    /// None when it could not be read: the next save then checks nothing.
+    pub stamp: Option<String>,
 }
 
 /// The folder automatic backups go to: the chosen one, or `Backups` in the app's data folder.
@@ -161,13 +163,28 @@ fn run_backup(
     Ok(written.to_string_lossy().into_owned())
 }
 
+// shortcut: mtime+len, đổi sang so nội dung nếu thấy ổ mạng báo mtime sai; so rồi mới ghi,
+// không nguyên tử: một lần ghi chen vào giữa vẫn lọt.
+fn file_stamp(path: &Path) -> std::io::Result<String> {
+    let metadata = std::fs::metadata(path)?;
+    let nanos = metadata
+        .modified()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    Ok(format!("{}:{nanos}", metadata.len()))
+}
+
 fn open(path: &str, backup_dir: Option<&Path>) -> Result<OpenedProject, CommandError> {
+    // Taken before reading: a write in between then shows as a change, never as none.
+    let stamp = file_stamp(Path::new(path)).ok();
     let loaded = cuebo_project::load(Path::new(path))?;
     Ok(OpenedProject {
         path: path.to_owned(),
         project: loaded.project,
         media: loaded.media,
         backup_of: backup_dir.and_then(|dir| backup_of(dir, Path::new(path))),
+        stamp,
     })
 }
 
@@ -352,6 +369,7 @@ const CREATE_NEW_HEADER: &str = "cuebo-create-new";
 const NAME_HEADER: &str = "cuebo-name";
 const STAMP_HEADER: &str = "cuebo-stamp";
 const KEY_HEADER: &str = "cuebo-key";
+const EXPECTED_STAMP_HEADER: &str = "cuebo-expected-stamp";
 
 /// The bytes of `encodeURIComponent`'s output, or None when it is not that.
 fn percent_decode(text: &str) -> Option<String> {
@@ -408,7 +426,7 @@ fn project_from(command: &str, body: &InvokeBody) -> Result<Project, CommandErro
 fn save_request(
     headers: &HeaderMap,
     body: &InvokeBody,
-) -> Result<(String, bool, Project), CommandError> {
+) -> Result<(String, bool, Project, Option<String>), CommandError> {
     const COMMAND: &str = "project_save";
     let path = header(COMMAND, headers, PATH_HEADER)?;
     let create_new = match header(COMMAND, headers, CREATE_NEW_HEADER)?.as_str() {
@@ -416,7 +434,16 @@ fn save_request(
         "false" => false,
         other => return Err(bad_argument(COMMAND, CREATE_NEW_HEADER, other)),
     };
-    Ok((path, create_new, project_from(COMMAND, body)?))
+    let expected_stamp = headers
+        .contains_key(EXPECTED_STAMP_HEADER)
+        .then(|| header(COMMAND, headers, EXPECTED_STAMP_HEADER))
+        .transpose()?;
+    Ok((
+        path,
+        create_new,
+        project_from(COMMAND, body)?,
+        expected_stamp,
+    ))
 }
 
 fn backup_request(
@@ -453,18 +480,41 @@ pub fn backup_folder(app: AppHandle) -> Result<String, CommandError> {
 }
 
 #[tauri::command(async)]
-pub fn project_save(request: Request<'_>) -> Result<(), CommandError> {
-    let (path, create_new, project) = save_request(request.headers(), request.body())?;
-    save_project(&path, &project, create_new)
+pub fn project_save(request: Request<'_>) -> Result<Option<String>, CommandError> {
+    let (path, create_new, project, expected_stamp) =
+        save_request(request.headers(), request.body())?;
+    save_project(&path, &project, create_new, expected_stamp.as_deref())
 }
 
-fn save_project(path: &str, project: &Project, create_new: bool) -> Result<(), CommandError> {
+/// A file that no longer has `expected_stamp` is left alone; one that is gone is written, as
+/// there is nothing left to lose. The file is saved even when its new stamp cannot be read.
+fn save_project(
+    path: &str,
+    project: &Project,
+    create_new: bool,
+    expected_stamp: Option<&str>,
+) -> Result<Option<String>, CommandError> {
     let path = Path::new(path);
     // The save dialog only confirmed the name as typed; the app added the extension afterwards.
     if create_new && path.symlink_metadata().is_ok() {
         return Err(CommandError::new("exists", "a file with this name exists"));
     }
-    Ok(cuebo_project::save(path, project)?)
+    if let Some(expected) = expected_stamp {
+        match file_stamp(path) {
+            Ok(stamp) if stamp != expected => {
+                return Err(CommandError::new(
+                    "changed",
+                    "the file was changed by another program",
+                ));
+            }
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(CommandError::new("io", error));
+            }
+            _ => {}
+        }
+    }
+    cuebo_project::save(path, project)?;
+    Ok(file_stamp(path).ok())
 }
 
 #[tauri::command]
@@ -1199,15 +1249,69 @@ mod tests {
             .project;
         std::fs::write(&path, b"someone else's show").unwrap();
 
-        let refused = save_project(&path.to_string_lossy(), &project, true);
+        let refused = save_project(&path.to_string_lossy(), &project, true, None);
         assert_eq!(refused.unwrap_err().code, "exists");
         assert_eq!(std::fs::read(&path).unwrap(), b"someone else's show");
 
         let fresh = dir.path().join("new.cuebo");
-        save_project(&fresh.to_string_lossy(), &project, true).unwrap();
+        save_project(&fresh.to_string_lossy(), &project, true, None).unwrap();
         assert!(fresh.exists());
-        save_project(&path.to_string_lossy(), &project, false).unwrap();
+        save_project(&path.to_string_lossy(), &project, false, None).unwrap();
         assert_ne!(std::fs::read(&path).unwrap(), b"someone else's show");
+    }
+
+    fn save_over(
+        path: &Path,
+        expected_stamp: Option<&str>,
+    ) -> Result<Option<String>, CommandError> {
+        save_project(&path.to_string_lossy(), &project(), false, expected_stamp)
+    }
+
+    #[test]
+    fn save_refuses_when_file_changed_since_stamp() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("show.cuebo");
+        let stamp = save_over(&path, None).unwrap().unwrap();
+        std::fs::write(&path, b"someone else's show").unwrap();
+
+        assert_eq!(save_over(&path, Some(&stamp)).unwrap_err().code, "changed");
+        assert_eq!(std::fs::read(&path).unwrap(), b"someone else's show");
+    }
+
+    #[test]
+    fn save_without_expected_stamp_overwrites() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("show.cuebo");
+        std::fs::write(&path, b"someone else's show").unwrap();
+
+        save_over(&path, None).unwrap();
+        assert!(cuebo_project::load(&path).is_ok());
+    }
+
+    #[test]
+    fn save_when_file_gone_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("show.cuebo");
+        let stamp = save_over(&path, None).unwrap().unwrap();
+        std::fs::remove_file(&path).unwrap();
+
+        save_over(&path, Some(&stamp)).unwrap();
+        assert!(cuebo_project::load(&path).is_ok());
+    }
+
+    #[test]
+    fn save_returns_new_stamp_matching_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("show.cuebo");
+        let first = save_over(&path, None).unwrap().unwrap();
+        assert_eq!(first, file_stamp(&path).unwrap());
+        assert_eq!(
+            open(&path.to_string_lossy(), None).unwrap().stamp,
+            Some(first.clone())
+        );
+
+        let second = save_over(&path, Some(&first)).unwrap();
+        assert_eq!(second, file_stamp(&path).ok());
     }
 
     fn headers(pairs: &[(&str, &str)]) -> tauri::http::HeaderMap {
@@ -1259,11 +1363,13 @@ mod tests {
             ("cuebo-create-new", "true"),
         ]);
 
-        let (name, create_new, got) = save_request(&sent, &bytes(&project)).unwrap();
+        let (name, create_new, got, expected_stamp) =
+            save_request(&sent, &bytes(&project)).unwrap();
         assert_eq!(Path::new(&name), path);
         assert!(create_new);
         assert_eq!(got, project);
-        save_project(&name, &got, create_new).unwrap();
+        assert_eq!(expected_stamp, None);
+        save_project(&name, &got, create_new, None).unwrap();
         // Media paths are rebuilt from the new folder; the rest comes back as sent.
         let saved = cuebo_project::load(&path).unwrap().project;
         assert_eq!(
@@ -1274,8 +1380,11 @@ mod tests {
         let replace = headers(&[
             ("cuebo-path", &encode(&path.to_string_lossy())),
             ("cuebo-create-new", "false"),
+            ("cuebo-expected-stamp", "12%3A34"),
         ]);
-        assert!(!save_request(&replace, &bytes(&project)).unwrap().1);
+        let replacing = save_request(&replace, &bytes(&project)).unwrap();
+        assert!(!replacing.1);
+        assert_eq!(replacing.3.as_deref(), Some("12:34"));
     }
 
     #[test]

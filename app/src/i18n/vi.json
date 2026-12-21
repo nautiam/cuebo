@@ -223,6 +223,12 @@
     "discard": "Không lưu",
     "cancel": "Hủy"
   },
+  "changed": {
+    "title": "{{name}} đã bị đổi bên ngoài Cuebo",
+    "overwrite": "Ghi đè",
+    "saveAs": "Lưu thành file khác…",
+    "cancel": "Hủy"
+  },
   "errors": {
     "io": "Không đọc hoặc ghi được file.",
     "notAProject": "Đây không phải file dự án Cuebo.",
@@ -233,6 +239,7 @@
     "noAudio": "File này không có tiếng.",
     "cancelled": "Đã hủy.",
     "exists": "Đã có file trùng tên.",
+    "changed": "File đã bị đổi bên ngoài Cuebo kể từ lần mở hoặc lưu trước.",
     "dismiss": "Đóng",
     "opening": "Không mở được {{name}}",
     "saving": "Không lưu được {{name}}",
