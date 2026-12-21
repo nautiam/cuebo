@@ -24,7 +24,7 @@
   height: 28px;
   padding: 0 6px 0 10px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-button);
   background:
     linear-gradient(var(--chip), var(--chip)) left / 3px 100% no-repeat,
     var(--raised);
@@ -94,7 +94,7 @@
   width: 28px;
   height: 28px;
   border: 1px solid var(--accent);
-  border-radius: var(--radius);
+  border-radius: var(--radius-button);
   background: color-mix(in srgb, var(--accent) 22%, transparent);
   color: var(--text);
   font-weight: 700;
@@ -115,7 +115,7 @@
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius);
+  border-radius: var(--radius-input);
   background: var(--raised);
 }
 
@@ -153,8 +153,8 @@
   height: 28px;
   padding: 0 var(--space-2);
   border: 1px solid transparent;
-  border-radius: var(--radius);
-  background: var(--bg);
+  border-radius: var(--radius-input);
+  background: var(--sunken);
   color: var(--text);
 }
 

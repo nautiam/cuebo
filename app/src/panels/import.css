@@ -3,7 +3,7 @@
   margin: var(--space-3) 0;
   overflow: auto;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-input);
 }
 
 /* A fixed layout at 100% would squeeze every column; this one scrolls sideways instead. */

@@ -3,6 +3,8 @@
   --panel: #1c1c1b;
   /* Between the panel and the border, for inputs and hover. */
   --raised: #252423;
+  /* Inputs and the waveform's trough. */
+  --sunken: #121211;
   --border: #2e2d2b;
   /* An input's edge: 3:1 on --panel and --bg, as WCAG 1.4.11 asks of a control. */
   --border-control: #6a6762;
@@ -32,7 +34,11 @@
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
-  --radius: 4px;
+  --radius-block: 12px;
+  /* Inputs and small cards. */
+  --radius-input: 8px;
+  --radius-button: 10px;
+  --radius-pill: 999px;
 
   --track-column: 220px;
   --side-column: 360px;

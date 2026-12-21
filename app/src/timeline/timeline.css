@@ -18,6 +18,10 @@
   position: relative;
 }
 
+.timeline-wave {
+  background: var(--sunken);
+}
+
 .timeline-ruler {
   flex: none;
   height: 24px;
@@ -170,7 +174,7 @@
   align-items: center;
   padding: 0 6px;
   border: 1px solid var(--accent);
-  border-radius: var(--radius);
+  border-radius: var(--radius-input);
   background: color-mix(in srgb, var(--accent) 30%, transparent);
   color: var(--text);
   font-size: var(--text-xs);
@@ -215,7 +219,7 @@
   align-items: center;
   gap: 4px;
   padding: 0 4px;
-  border-radius: var(--radius);
+  border-radius: var(--radius-input);
   background: color-mix(in srgb, var(--panel) 85%, transparent);
   font-size: var(--text-xs);
 }
@@ -229,7 +233,7 @@
   height: 18px;
   padding: 0 4px;
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-button);
   background: transparent;
   color: var(--text-dim);
   font-size: var(--text-xs);
