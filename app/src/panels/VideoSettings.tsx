@@ -138,6 +138,9 @@ export function VideoSettings() {
         {check(t("video.windowCountdown"), video.windowOverlay.countdown, (countdown) =>
           saveWindowOverlay({ countdown }),
         )}
+        {check(t("video.windowLogo"), video.windowOverlay.logo, (logo) =>
+          saveWindowOverlay({ logo }),
+        )}
       </div>
 
       <button

@@ -584,6 +584,7 @@ impl From<serde_json::Value> for NotesOverlay {
 pub struct WindowOverlay {
     pub timecode: bool,
     pub countdown: bool,
+    pub logo: bool,
 }
 
 impl Default for WindowOverlay {
@@ -591,6 +592,7 @@ impl Default for WindowOverlay {
         Self {
             timecode: true,
             countdown: true,
+            logo: true,
         }
     }
 }
@@ -601,6 +603,7 @@ impl From<serde_json::Value> for WindowOverlay {
         Self {
             timecode: field_or(&map, "timecode", true),
             countdown: field_or(&map, "countdown", true),
+            logo: field_or(&map, "logo", true),
         }
     }
 }
@@ -2602,6 +2605,7 @@ mod tests {
         assert_eq!(notes.background, "#000000B3");
         assert!(settings.video.window_overlay.timecode);
         assert!(settings.video.window_overlay.countdown);
+        assert!(settings.video.window_overlay.logo);
         assert_eq!(settings.video.window, VideoWindow::default());
         assert_eq!(
             (settings.video.window.width, settings.video.window.height),
@@ -2625,6 +2629,7 @@ mod tests {
             window_overlay: WindowOverlay {
                 timecode: false,
                 countdown: true,
+                logo: false,
             },
             window: VideoWindow {
                 monitor: Some("DELL U2720Q".into()),
@@ -2645,6 +2650,7 @@ mod tests {
         assert_eq!(json["notesOverlay"]["fontSize"], 120);
         assert_eq!(json["notesOverlay"]["showCueId"], false);
         assert_eq!(json["windowOverlay"]["timecode"], false);
+        assert_eq!(json["windowOverlay"]["logo"], false);
         assert_eq!(json["window"]["x"], -1920);
     }
 
@@ -2655,7 +2661,7 @@ mod tests {
                 "notesOverlay": { "enabled": true, "fontSize": "big", "fit": false,
                                   "align": "left", "color": "white", "showCueId": 1,
                                   "background": "red" },
-                "windowOverlay": { "timecode": "no", "countdown": false },
+                "windowOverlay": { "timecode": "no", "countdown": false, "logo": 7 },
                 "window": { "monitor": 3, "x": 40, "y": "top", "width": 0,
                             "height": -5, "fullscreen": true } } }"##,
         );
@@ -2669,6 +2675,7 @@ mod tests {
         assert_eq!(notes.background, "#000000B3");
         assert!(settings.video.window_overlay.timecode);
         assert!(!settings.video.window_overlay.countdown);
+        assert!(settings.video.window_overlay.logo);
         let window = &settings.video.window;
         assert_eq!(window.monitor, None);
         assert_eq!(window.x, Some(40));

@@ -7,6 +7,12 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
+### Added
+
+- The video window shows the Cuebo logo in its top-right corner, over the picture, sized to
+  the window. Turn it off with **Show the Cuebo logo in the corner** in Settings > Video; it
+  is on at first.
+
 ### Fixed
 
 - The main window no longer shows and then jumps when Cuebo starts: it is placed on the
