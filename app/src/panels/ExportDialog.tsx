@@ -56,6 +56,12 @@ function shownOnChosen(doc: ProjectDocument, trackIds: readonly string[], typeId
   return trackIds.length === 0 ? isShown(doc, null, typeId) : shownOnAny(doc, trackIds, typeId);
 }
 
+/** The folder of the project file, ending in its separator; without one the system picks. */
+function projectFolder(): string | undefined {
+  const path = useSession.getState().path;
+  return path ? path.slice(0, path.length - fileNameOf(path).length) : undefined;
+}
+
 function ExportForm() {
   const { t } = useTranslation();
   const { backend } = useServices();
@@ -133,11 +139,8 @@ function ExportForm() {
   const toFile = async (file: File) => {
     let chosen: string | null;
     try {
-      // Next to the project file; without one the system picks the folder.
-      const project = useSession.getState().path;
-      const suggested = project
-        ? `${project.slice(0, project.length - fileNameOf(project).length)}${file.fileName}`
-        : file.fileName;
+      const folder = projectFolder();
+      const suggested = folder ? `${folder}${file.fileName}` : file.fileName;
       chosen = await backend.pickTableSavePath(suggested, format === "tab" ? "tab" : "csv");
     } catch (reasonGiven) {
       setError(t("export.pickFailed", { reason: reason(toError(reasonGiven)) }));
@@ -195,7 +198,7 @@ function ExportForm() {
   const toFolder = async (list: File[]) => {
     let folder: string | null;
     try {
-      folder = await backend.pickFolder();
+      folder = await backend.pickFolder(projectFolder());
     } catch (reasonGiven) {
       setError(t("export.pickFailed", { reason: reason(toError(reasonGiven)) }));
       return;

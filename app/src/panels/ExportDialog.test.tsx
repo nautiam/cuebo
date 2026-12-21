@@ -325,6 +325,24 @@ test("an untitled project gives the file the untitled name", async () => {
   await waitFor(() => expect(pick).toHaveBeenCalledWith("Untitled.csv", "csv"));
 });
 
+test("the folder dialog opens in the project's folder, or where the system likes without one", async () => {
+  const backend = new MemoryBackend();
+  const pick = vi.spyOn(backend, "pickFolder");
+  const app = await open(backend);
+  let dialog = await start(app);
+  await app.user.click(dialog.getByRole("checkbox", { name: "One file for each track" }));
+  backend.queuePick(null);
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(pick).toHaveBeenLastCalledWith("/shows/"));
+  await app.user.click(dialog.getByRole("button", { name: "Cancel" }));
+  act(() => useSession.setState({ path: null }));
+  dialog = await start(app);
+  await app.user.click(dialog.getByRole("checkbox", { name: "One file for each track" }));
+  backend.queuePick(null);
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(pick).toHaveBeenLastCalledWith(undefined));
+});
+
 test("one file per track goes into the chosen folder and reports how many were written", async () => {
   const backend = new MemoryBackend();
   const app = await open(backend);

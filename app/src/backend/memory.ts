@@ -531,7 +531,7 @@ export class MemoryBackend implements Backend {
     return this.nextPick();
   }
 
-  async pickFolder(): Promise<string | null> {
+  async pickFolder(_defaultPath?: string): Promise<string | null> {
     return this.nextPick();
   }
 

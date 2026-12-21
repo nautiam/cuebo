@@ -968,7 +968,7 @@ export interface Backend {
   pickSlotFile(): Promise<string | null>;
   pickTableToImport(): Promise<string | null>;
   pickTableSavePath(suggestedName: string, format: "csv" | "tab"): Promise<string | null>;
-  pickFolder(): Promise<string | null>;
+  pickFolder(defaultPath?: string): Promise<string | null>;
   pickAudioSavePath(suggestedName: string): Promise<string | null>;
   /**
    * Rejects with "cancelled" when `cancelAudioExport` stops it, "busy" when another export is
