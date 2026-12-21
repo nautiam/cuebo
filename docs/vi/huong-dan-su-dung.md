@@ -978,6 +978,9 @@ chưa có thì vẫn nhảy: nhạc im tới khi đọc xong, và thanh dưới 
   [Track dài](#track-dài)).
 - Nhạc được phát ở khe 1; khe 2 và 3 mang LTC, và một bản nhạc của khe 1 khi **Phát nhạc**
   bật (xem *Ba khe thiết bị*). Chưa có ASIO trên Windows.
+- Mở Cuebo lần thứ hai thì một bản thứ hai chạy, thay vì đưa cửa sổ đang mở lên trước. Hai
+  bản dùng chung cổng OSC, Art-Net và thiết bị âm thanh, và một bản có thể không nghe được
+  hay không phát được: mỗi lần chỉ chạy một bản.
 
 ## Chạy theo timecode từ máy khác
 
@@ -2384,6 +2387,10 @@ Danh sách đầy đủ hơn về các điểm khác CuePoints và những gì c
 | Windows | `%APPDATA%\io.github.nautiam.cuebo\` | `%APPDATA%\io.github.nautiam.cuebo\` | `%LOCALAPPDATA%\io.github.nautiam.cuebo\logs\` |
 | macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` | `~/Library/Application Support/io.github.nautiam.cuebo/` | `~/Library/Logs/io.github.nautiam.cuebo/` |
 | Linux | `~/.config/io.github.nautiam.cuebo/` | `~/.local/share/io.github.nautiam.cuebo/` | `~/.local/share/io.github.nautiam.cuebo/logs/` |
+
+Trên Windows, WebView2 giữ file riêng của nó cho Cuebo trong
+`%LOCALAPPDATA%\io.github.nautiam.cuebo\EBWebView\`, khoảng 33 MB, và gỡ cài đặt không xóa
+thư mục này.
 
 Cuebo không có tài khoản và không gửi gì đi đâu. Nó chỉ đưa lên mạng Art-Net timecode, khi
 **Gửi Art-Net timecode** đang bật, và các thông điệp OSC của cue, khi **Gửi OSC** đang bật,

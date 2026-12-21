@@ -76,8 +76,8 @@ below before you rely on it.
 
 ### Fixed
 
-- Allowed senders for OSC in in which none is an IPv4 address, say a computer name typed into
-  settings.json, no longer let every computer on the network send commands. Cuebo does not
+- An Allowed senders list for OSC in with no IPv4 address in it, say a computer name typed
+  into settings.json, no longer lets every computer on the network send commands. Cuebo does not
   listen and says why; an empty list still takes every computer, and a list with some
   addresses takes only those.
 - A save that finishes after another project was opened, a new one started or the project
