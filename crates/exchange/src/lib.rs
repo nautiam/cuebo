@@ -3,7 +3,7 @@
 
 use std::fmt;
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -248,23 +248,6 @@ fn tab_cell(cell: &str) -> String {
     }
 }
 
-// Temp files are created private (0600); an exported table should be as readable as any document.
-#[cfg(unix)]
-fn keep_mode(temp: &Path, target: &Path) -> Result<(), ExchangeError> {
-    use std::os::unix::fs::PermissionsExt;
-
-    let permissions = match fs::metadata(target) {
-        Ok(metadata) if metadata.is_file() => metadata.permissions(),
-        _ => fs::Permissions::from_mode(0o644),
-    };
-    fs::set_permissions(temp, permissions).map_err(io_error)
-}
-
-#[cfg(not(unix))]
-fn keep_mode(_temp: &Path, _target: &Path) -> Result<(), ExchangeError> {
-    Ok(())
-}
-
 /// Writes the table as CSV (comma, CRLF) or TAB (LF). With `create_new` a file already at
 /// `path` is left alone and the call fails with `Exists`.
 pub fn write_table(
@@ -273,36 +256,22 @@ pub fn write_table(
     bom: bool,
     create_new: bool,
 ) -> Result<(), ExchangeError> {
-    let body = match table.delimiter {
+    let mut body = match table.delimiter {
         Delimiter::Semicolon => return Err(ExchangeError::Io("semicolon is not written".into())),
         Delimiter::Comma => comma_text(&table.rows)?,
         Delimiter::Tab => tab_text(&table.rows),
     };
 
-    let dir = match path.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent,
-        _ => Path::new("."),
-    };
-    // Written beside the target and renamed, so a failed write never damages an old file.
-    let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(io_error)?;
     if bom {
-        temp.write_all(&UTF8_BOM).map_err(io_error)?;
+        body.splice(0..0, UTF8_BOM);
     }
-    temp.write_all(&body).map_err(io_error)?;
-    temp.as_file().sync_all().map_err(io_error)?;
-    keep_mode(temp.path(), path)?;
-    if create_new {
-        temp.persist_noclobber(path).map_err(|error| {
-            if error.error.kind() == std::io::ErrorKind::AlreadyExists {
-                ExchangeError::Exists
-            } else {
-                io_error(error.error)
-            }
-        })?;
-    } else {
-        temp.persist(path).map_err(|error| io_error(error.error))?;
-    }
-    Ok(())
+    cuebo_project::write_atomic(path, &body, create_new).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::AlreadyExists {
+            ExchangeError::Exists
+        } else {
+            io_error(error)
+        }
+    })
 }
 
 #[cfg(test)]

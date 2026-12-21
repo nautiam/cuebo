@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::io::write_atomic;
+use crate::io::{write_atomic, write_error};
 use crate::model::{check_color, fits_cell};
 use crate::names::safe_file_stem;
 use crate::ProjectError;
@@ -137,5 +137,5 @@ pub fn save_template(
         .map_err(|error| ProjectError::Invalid(error.to_string()))?;
     text.push('\n');
     fs::create_dir_all(dir).map_err(io_error)?;
-    write_atomic(&path, text.as_bytes(), create_new)
+    write_atomic(&path, text.as_bytes(), create_new).map_err(write_error)
 }

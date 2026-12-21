@@ -20,6 +20,9 @@ builds of `main` come from CI.
   device, volume and routing, the shortcuts or the timecode output, at the next save. That
   channel plays nothing, the nudge step counts frames and Art-Net broadcasts; the next save
   writes those in place of the newer value.
+- On Linux and macOS a save of the settings keeps the permissions of settings.json, as a save
+  of a project or an export already did. A new settings.json can be read by others, like any
+  document; before, each save made it private to its owner, and one made so stays private.
 - Backups of two projects with the same file name in different folders no longer delete each
   other: a backup's name now has eight letters and digits from where the project file is.
   Backups of such a project named before are left alone (see the user guide's *Backups*).

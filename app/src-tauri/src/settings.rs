@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
@@ -1265,12 +1265,7 @@ fn put_id(
 fn write_file(dir: &Path, mut text: String) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     text.push('\n');
-    // Written beside the target and renamed, so a crash cannot leave half a file.
-    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-    temp.write_all(text.as_bytes())?;
-    temp.as_file().sync_all()?;
-    temp.persist(dir.join(FILE)).map_err(|error| error.error)?;
-    Ok(())
+    cuebo_project::write_atomic(&dir.join(FILE), text.as_bytes(), false)
 }
 
 #[cfg(test)]
@@ -1594,6 +1589,20 @@ mod tests {
             read(&dir.path().join("not-made-yet")).unwrap(),
             Settings::default()
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_save_keeps_the_mode_of_the_file_and_a_new_file_is_readable() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        let mode = || fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+        save(dir.path(), &Settings::default()).unwrap();
+        assert_eq!(mode(), 0o644);
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
+        save(dir.path(), &Settings::default()).unwrap();
+        assert_eq!(mode(), 0o640);
     }
 
     #[cfg(unix)]
