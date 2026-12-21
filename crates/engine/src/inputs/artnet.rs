@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use timecode::artnet::ARTNET_PORT;
-use timecode::parse_artnet_timecode;
+use timecode::{parse_artnet_timecode, FrameRate};
 
 use super::ProblemFlag;
 use crate::chase::{InputProblem, SampleKind, TimecodeSample, TimecodeSource};
@@ -87,25 +87,29 @@ fn read(socket: UdpSocket, filter: Filter, samples: SyncSender<TimecodeSample>, 
             }
         };
         let now = Instant::now();
+        let Some((frame, rate)) = timecode_in(&buffer[..length.min(BUFFER)], filter.stream) else {
+            continue;
+        };
+        // Last: it locks and copies Cuebo's own senders, which only a timecode is worth.
         if !filter.accepts_source(from) {
             continue;
         }
-        let Some(read) = parse_artnet_timecode(&buffer[..length.min(BUFFER)]) else {
-            continue;
-        };
-        if filter.stream.is_some_and(|stream| stream != read.stream_id) {
-            continue;
-        }
-        let Ok(frame) = read.timecode.to_frame_number(read.rate) else {
-            continue;
-        };
         let _ = samples.try_send(TimecodeSample {
             at: now,
             frame,
-            rate: read.rate,
+            rate,
             kind: SampleKind::Running,
         });
     }
+}
+
+fn timecode_in(packet: &[u8], stream: Option<u8>) -> Option<(u64, FrameRate)> {
+    let read = parse_artnet_timecode(packet)?;
+    if stream.is_some_and(|stream| stream != read.stream_id) {
+        return None;
+    }
+    let frame = read.timecode.to_frame_number(read.rate).ok()?;
+    Some((frame, read.rate))
 }
 
 /// Listens on every interface, because Linux and macOS deliver no broadcast to a socket bound
@@ -220,6 +224,19 @@ mod tests {
             frames.extend(found.iter().map(|sample| sample.frame));
         }
         frames
+    }
+
+    #[test]
+    fn only_a_timecode_of_the_chosen_stream_is_read() {
+        let good = packet("01:02:03:04", 3);
+        let read = Some((frame("01:02:03:04"), FrameRate::F25));
+        assert_eq!(timecode_in(&good, None), read);
+        assert_eq!(timecode_in(&good, Some(3)), read);
+        assert_eq!(timecode_in(&good, Some(4)), None);
+        let mut dmx = good;
+        dmx[8..10].copy_from_slice(&0x5000u16.to_le_bytes());
+        assert_eq!(timecode_in(&dmx, None), None);
+        assert_eq!(timecode_in(&good[..18], None), None);
     }
 
     #[test]
