@@ -1,7 +1,7 @@
 import type { Settings, Track, TriggerKind } from "../backend/port";
 import { trackCues } from "../document/cueQueries";
 import { moveCues } from "../document/cues";
-import { parseCueNumber, parseFade, parseRenumber } from "../document/cueText";
+import { numberSeries, parseCueNumber, parseFade, parseRenumber } from "../document/cueText";
 import { MAX_TRIGGER_DELAY_SECONDS, resolveFollowers } from "../document/followers";
 import { useDocument } from "../document/store";
 import { fitsCell } from "../osc/syntax";
@@ -186,7 +186,10 @@ export function commitCell(cueId: string, cell: CueCell, text: string): CellProb
     case "number": {
       const series = parseRenumber(text);
       if (series) {
-        store.renumberCues(renumberTargets(cueId), series.start, series.step);
+        const ids = renumberTargets(cueId);
+        const last = numberSeries(series.start, series.step, ids.length).at(-1) ?? series.start;
+        if (!parseCueNumber(last).ok) return "number";
+        store.renumberCues(ids, series.start, series.step);
         return null;
       }
       const number = parseCueNumber(text);
