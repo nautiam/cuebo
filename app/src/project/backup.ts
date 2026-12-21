@@ -1,5 +1,5 @@
 import i18n from "i18next";
-import type { Backend, BackendError, ProjectDocument } from "../backend/port";
+import { type Backend, type BackendError, type ProjectDocument, toError } from "../backend/port";
 import { useDocument } from "../document/store";
 import { safeFileName } from "../exchange/exportRows";
 import { useSettings } from "../settings/store";
@@ -14,13 +14,6 @@ export function backupStamp(date: Date): string {
 }
 
 export type BackupResult = { ok: true; path: string } | { ok: false; error: BackendError };
-
-function toError(reason: unknown): BackendError {
-  if (typeof reason === "object" && reason !== null && "code" in reason && "message" in reason) {
-    return reason as BackendError;
-  }
-  return { code: "io", message: String(reason) };
-}
 
 // The backup folder takes only names that are safe on every system, so the name is repaired
 // here: a project that cannot be backed up under its own name is backed up under a close one.

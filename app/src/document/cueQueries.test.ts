@@ -3,7 +3,7 @@ import {
   cueByNumber,
   currentCueIndex,
   dropSlots,
-  fadeFrames,
+  fadeFramesBefore,
   formatCountdown,
   nextCueIndex,
   shownTypes,
@@ -144,18 +144,19 @@ test("only a number the cue cell takes finds a cue", () => {
   expect(cueByNumber(cues, "010")?.id).toBe("t");
 });
 
-test("a fade to the next cue stops at the next cue of the same type", () => {
+test("a fade to the next cue stops at the next cue, and with none has no width", () => {
   const first = cue("x", 10, "a", { fadeToNext: true });
-  const cues = [first, cue("other", 20, "b"), cue("next", 70, "a")];
-  expect(fadeFrames(cues, first, "30")).toBe(60);
-  expect(fadeFrames([first], first, "30")).toBe(0);
+  expect(fadeFramesBefore(first, "30", 70)).toBe(60);
+  expect(fadeFramesBefore(first, "30", undefined)).toBe(0);
 });
 
 test("a fade in seconds becomes whole frames at the track's rate", () => {
-  expect(fadeFrames([], cue("x", 0, "a", { fadeUp: 2 }), "30")).toBe(60);
-  expect(fadeFrames([], cue("x", 0, "a", { fadeUp: 1 }), "29.97")).toBe(29);
-  expect(fadeFrames([], cue("x", 0, "a", { fadeUp: 0.05 }), "25")).toBe(1);
-  expect(fadeFrames([], cue("x", 0), "25")).toBe(0);
+  expect(fadeFramesBefore(cue("x", 0, "a", { fadeUp: 2 }), "30", undefined)).toBe(60);
+  expect(fadeFramesBefore(cue("x", 0, "a", { fadeUp: 1 }), "29.97", undefined)).toBe(29);
+  expect(fadeFramesBefore(cue("x", 0, "a", { fadeUp: 0.05 }), "25", undefined)).toBe(1);
+  expect(fadeFramesBefore(cue("x", 0), "25", undefined)).toBe(0);
+  // A later cue does not cut a fade in seconds.
+  expect(fadeFramesBefore(cue("x", 0, "a", { fadeUp: 2 }), "30", 10)).toBe(60);
 });
 
 test("countdown text", () => {

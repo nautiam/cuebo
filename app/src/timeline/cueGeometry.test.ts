@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Cue, CueType } from "../backend/port";
-import { fadeFrames } from "../document/cueQueries";
+import { fadeFramesBefore } from "../document/cueQueries";
 import { sampleAtFrame } from "../timecode/timecode";
 import { frameDelta, type Marker, markers, pinAt, rangeBetween } from "./cueGeometry";
 import { type View, xAtSample } from "./geometry";
@@ -77,7 +77,7 @@ test("a range runs between the anchor and the target in time order", () => {
   expect(rangeBetween(cues, "gone", "c")).toEqual(["c"]);
 });
 
-test("fade widths match fadeFrames cue by cue, with mixed types, shared frames and fades", () => {
+test("fade widths match a plain search for the next cue, with mixed types, shared frames and fades", () => {
   const all: CueType[] = [
     ...types,
     { id: "smoke", name: "Smoke", color: "#999999", hidden: false, locked: false, osc: "" },
@@ -96,7 +96,11 @@ test("fade widths match fadeFrames cue by cue, with mixed types, shared frames a
   const shown = markers(list, all, wide, 48000, "30", []);
   expect(shown).toHaveLength(300);
   for (const marker of shown) {
-    const fade = fadeFrames(list, marker.cue, "30");
+    const shownCue = marker.cue;
+    const next = list.find(
+      (other) => other.typeId === shownCue.typeId && other.frame > shownCue.frame,
+    );
+    const fade = fadeFramesBefore(shownCue, "30", next?.frame);
     const x = xAtSample(wide, sampleAtFrame(marker.cue.frame, 48000, "30"));
     const end = xAtSample(wide, sampleAtFrame(marker.cue.frame + fade, 48000, "30"));
     expect(marker.fadeWidthPx).toBe(fade > 0 ? end - x : 0);
