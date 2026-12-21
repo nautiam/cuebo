@@ -484,6 +484,54 @@ mod tests {
         }
     }
 
+    /// Fails its first sends, as a socket does while its network is briefly gone.
+    struct Blip {
+        failures: u32,
+        sent: Sent,
+    }
+
+    impl PacketSink for Blip {
+        fn send(&mut self, packet: &[u8; 19]) -> Result<(), String> {
+            if self.failures > 0 {
+                self.failures -= 1;
+                return Err("network is unreachable".into());
+            }
+            self.sent.lock().unwrap().push((Instant::now(), *packet));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn packets_go_out_again_once_the_network_is_back() {
+        let epoch = Instant::now();
+        let map = Arc::new(TimeMap::default());
+        let sent: Sent = Arc::default();
+        let blip = Blip {
+            failures: 5,
+            sent: sent.clone(),
+        };
+        let sender = start_sender(Box::new(blip), epoch).unwrap();
+        sender.feed(feed(&map));
+        for k in 0..50u64 {
+            map.publish(Anchor {
+                position: 480 * k as i64,
+                at_nanos: nanos(epoch),
+                playing: true,
+                generation: 1,
+                loads: 0,
+            });
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let failed = sender.failed();
+        drop(sender);
+        assert!(
+            sent.lock().unwrap().len() > 5,
+            "{} packets after the blip",
+            sent.lock().unwrap().len()
+        );
+        assert_eq!(failed, None);
+    }
+
     #[test]
     fn pause_sends_one_last_packet() {
         let epoch = Instant::now();

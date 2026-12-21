@@ -1136,6 +1136,17 @@ fn chase_heard(now: Instant, lead: f64) -> Instant {
     now + Duration::from_secs_f64(lead.max(0.0))
 }
 
+fn sending_state<T: Send + 'static>(sender: &TimecodeSender<T>) -> OutputState {
+    sender
+        .failed()
+        .map_or(OutputState::Running, OutputState::Failed)
+}
+
+/// A failing sender is kept to come back on its own: the same settings saved again reopen it.
+fn sending<T: Send + 'static>(sender: Option<&TimecodeSender<T>>) -> bool {
+    sender.is_some_and(|sender| sender.failed().is_none())
+}
+
 /// The music is heard later or sooner by as much as the delay moved.
 fn shifted_lead(lead: f64, from_nanos: u64, to_nanos: u64) -> f64 {
     let moved = (to_nanos as f64 - from_nanos as f64) / 1e9;
@@ -3228,7 +3239,11 @@ impl Control {
     fn set_mtc(&mut self, config: MtcConfig, sink: Option<Box<dyn MidiSink>>) {
         let change = match sink {
             Some(_) => Change::Reopen,
-            None => mtc_change(self.mtc.is_some(), self.mtc_config.as_ref(), &config),
+            None => mtc_change(
+                sending(self.mtc.as_ref()),
+                self.mtc_config.as_ref(),
+                &config,
+            ),
         };
         let enabled = config.enabled;
         self.mtc_config = Some(config);
@@ -3269,7 +3284,11 @@ impl Control {
     fn set_artnet(&mut self, config: ArtnetConfig, sink: Option<Box<dyn PacketSink>>) {
         let change = match sink {
             Some(_) => Change::Reopen,
-            None => artnet_change(self.artnet.is_some(), self.artnet_config.as_ref(), &config),
+            None => artnet_change(
+                sending(self.artnet.as_ref()),
+                self.artnet_config.as_ref(),
+                &config,
+            ),
         };
         self.artnet_config = Some(config.clone());
         match change {
@@ -6595,15 +6614,18 @@ impl Control {
         }
         self.retired_maps.retain(|map| Arc::strong_count(map) > 1);
         self.flush();
-        if let Some(why) = self.mtc.as_ref().and_then(TimecodeSender::failed) {
-            self.mtc = None;
-            self.mtc_state = OutputState::Failed(why);
-            self.publish_status();
+        // A sender that fails keeps sending: shown failed while it does, running once it is back.
+        if let Some(state) = self.mtc.as_ref().map(sending_state) {
+            if state != self.mtc_state {
+                self.mtc_state = state;
+                self.publish_status();
+            }
         }
-        if let Some(why) = self.artnet.as_ref().and_then(TimecodeSender::failed) {
-            self.artnet = None;
-            self.artnet_state = OutputState::Failed(why);
-            self.publish_status();
+        if let Some(state) = self.artnet.as_ref().map(sending_state) {
+            if state != self.artnet_state {
+                self.artnet_state = state;
+                self.publish_status();
+            }
         }
         let counted = self.osc_counted();
         if counted != self.osc_counted {

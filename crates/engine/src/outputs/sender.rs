@@ -146,7 +146,7 @@ impl<T: Send + 'static> TimecodeSender<T> {
         let _ = self.feeds.send(feed);
     }
 
-    /// Why the sender gave up, once it has.
+    /// Why sending fails, while it does.
     pub(crate) fn failed(&self) -> Option<String> {
         self.failed
             .lock()
@@ -447,9 +447,7 @@ impl<S: Schedule> Run<S> {
                 let now = self.epoch.elapsed().as_nanos() as u64;
                 let held = until != u64::MAX && at > until.saturating_add(leads.slack());
                 if at < break_at && now < break_at && !held {
-                    if !self.deliver(&packet, &mut failures) {
-                        return;
-                    }
+                    self.deliver(&packet, &mut failures);
                     schedule.sent();
                 }
             }
@@ -515,30 +513,30 @@ impl<S: Schedule> Run<S> {
                 thread::sleep(IDLE);
                 continue;
             }
-            let delivered = self.deliver(packet, &mut failures);
+            self.deliver(packet, &mut failures);
             if scheduled.is_some() {
                 schedule.sent();
             }
             pending = None;
-            if !delivered {
-                return;
-            }
         }
     }
 
-    /// False once sending has failed too often and the sender gives up.
-    fn deliver(&mut self, packet: &S::Packet, failures: &mut u32) -> bool {
+    /// Never gives up: a network back after a blip gets its timecode again.
+    fn deliver(&mut self, packet: &S::Packet, failures: &mut u32) {
         match (self.send)(packet) {
-            Ok(()) => *failures = 0,
+            Ok(()) => {
+                if *failures >= FAILURES {
+                    *self.failed.lock().unwrap_or_else(PoisonError::into_inner) = None;
+                }
+                *failures = 0;
+            }
             Err(why) => {
                 *failures += 1;
                 if *failures >= FAILURES {
                     *self.failed.lock().unwrap_or_else(PoisonError::into_inner) = Some(why);
-                    return false;
                 }
             }
         }
-        true
     }
 }
 
