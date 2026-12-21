@@ -19,7 +19,7 @@
   gap: var(--space-2);
   height: 28px;
   padding: 0 var(--space-2);
-  border-radius: var(--radius);
+  border-radius: var(--radius-input);
   cursor: default;
   touch-action: none;
 }
@@ -64,8 +64,8 @@
   height: 22px;
   padding: 0 var(--space-1);
   border: 1px solid var(--accent);
-  border-radius: 3px;
-  background: var(--bg);
+  border-radius: var(--radius-input);
+  background: var(--sunken);
 }
 
 .track-warning {
@@ -136,7 +136,7 @@
 
 .video-slot {
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-input);
   padding: var(--space-2);
 }
 
@@ -200,8 +200,8 @@
   display: block;
   margin-top: var(--space-2);
   padding: var(--space-2);
-  border-radius: var(--radius);
-  background: var(--bg);
+  border-radius: var(--radius-input);
+  background: var(--sunken);
   color: var(--text);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;

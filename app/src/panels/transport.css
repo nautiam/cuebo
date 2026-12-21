@@ -145,7 +145,7 @@
   flex: none;
   padding: 2px var(--space-2);
   border: 1px solid var(--accent);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   /* The accent is under AA on --raised. */
   background: var(--bg);
   color: var(--accent);
@@ -159,7 +159,7 @@
   flex: none;
   padding: 2px var(--space-2);
   border: 1px solid var(--accent);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   background: var(--accent);
   color: var(--on-accent);
   font-size: var(--text-xs);

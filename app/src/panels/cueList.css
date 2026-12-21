@@ -136,8 +136,8 @@
   height: calc(var(--row-height) - 4px);
   padding: 0 4px;
   border: 1px solid var(--accent);
-  border-radius: 3px;
-  background: var(--bg);
+  border-radius: var(--radius-input);
+  background: var(--sunken);
   color: var(--text);
   user-select: text;
 }

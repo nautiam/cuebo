@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
-  <rect width="16" height="16" rx="3.5" fill="#F04E23" shape-rendering="geometricPrecision"/>
-  <rect x="1" y="3" width="2" height="10" fill="#0B0B0B"/>
-  <rect x="4" y="3" width="2" height="4" fill="#0B0B0B"/>
-  <rect x="4" y="9" width="2" height="4" fill="#0B0B0B"/>
-  <rect x="7" y="3" width="2" height="10" fill="#0B0B0B"/>
-  <rect x="10" y="3" width="2" height="5" fill="#F2F0EC"/>
-  <rect x="13" y="3" width="2" height="10" fill="#0B0B0B"/>
+  <title>Cuebo app icon, 16 px</title>
+  <rect width="16" height="16" rx="3.69" fill="#F04E23" shape-rendering="geometricPrecision"/>
+  <rect x="3" y="4" width="1" height="9" fill="#0B0B0B"/>
+  <rect x="5" y="4" width="1" height="4" fill="#0B0B0B"/>
+  <rect x="5" y="9" width="1" height="4" fill="#0B0B0B"/>
+  <rect x="7" y="4" width="1" height="9" fill="#0B0B0B"/>
+  <rect x="9" y="4" width="1" height="5" fill="#F2F0EC"/>
+  <rect x="11" y="4" width="1" height="9" fill="#0B0B0B"/>
 </svg>
