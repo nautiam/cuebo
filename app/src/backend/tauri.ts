@@ -17,6 +17,8 @@ import {
   type CacheCleared,
   DEFAULT_SETTINGS,
   type EngineStatus,
+  type EosMessage,
+  type EosReport,
   fileNameOf,
   type LtcHint,
   type LtcReport,
@@ -55,6 +57,8 @@ const CODES: readonly BackendErrorCode[] = [
   "notText",
   "busy",
   "notFound",
+  "unreachable",
+  "notLive",
 ];
 
 function toBackendError(reason: unknown): BackendError {
@@ -452,6 +456,10 @@ export class TauriBackend implements Backend {
 
   async cancelAudioExport(): Promise<void> {
     await call("audio_export_cancel", {});
+  }
+
+  eosSend(host: string, port: number, messages: EosMessage[]): Promise<EosReport> {
+    return call("eos_send", { host, port, messages });
   }
 
   onFilesDropped(handler: (paths: string[]) => void): () => void {

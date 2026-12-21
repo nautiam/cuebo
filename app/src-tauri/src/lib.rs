@@ -3,6 +3,7 @@ mod awake;
 #[cfg(test)]
 mod bundle;
 mod commands;
+mod eos;
 mod export;
 mod log;
 mod main_window;
@@ -85,6 +86,7 @@ pub fn run() {
             commands::template_save,
             commands::settings_load,
             commands::settings_save,
+            eos::eos_send,
             audio::audio_devices,
             audio::midi_ports,
             audio::audio_input_devices,

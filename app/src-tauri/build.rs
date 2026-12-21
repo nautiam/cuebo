@@ -42,6 +42,7 @@ const COMMANDS: &[&str] = &[
     "meter_watch",
     "audio_export",
     "audio_export_cancel",
+    "eos_send",
     "video_serve",
     "video_unserve",
     "video_clear",

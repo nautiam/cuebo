@@ -47,6 +47,7 @@
     "allow-meter-watch",
     "allow-audio-export",
     "allow-audio-export-cancel",
+    "allow-eos-send",
     "allow-video-serve",
     "allow-video-unserve",
     "allow-video-clear",
