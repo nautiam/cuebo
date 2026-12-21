@@ -209,6 +209,12 @@ impl SwitchWatch {
         carried.then_some(*from)
     }
 
+    /// The new core numbers its loads from 0 again: a switch promised on the old one would match
+    /// a load of its own.
+    fn new_clock(&mut self) {
+        self.carried.clear();
+    }
+
     /// The first sample of the next track and when the last anchor before it was heard, once
     /// `anchor` is the first one seen of that track.
     fn see<T>(&mut self, feed: &Feed<T>, anchor: Anchor) -> Option<(i64, u64)> {
@@ -327,9 +333,7 @@ impl<S: Schedule> Run<S> {
                     rendered = u64::MAX;
                     leads = Leads::default();
                     upcoming = None;
-                    if let Some(old) = &feed {
-                        watch.feed_changed(old, &next);
-                    }
+                    watch.new_clock();
                     before_switch.clear();
                 } else if !same_clock {
                     line_before = None;
@@ -707,6 +711,37 @@ mod tests {
         };
         assert_eq!(watch.feed_changed(&b, &other), None);
         assert_eq!(watch.see(&other, heard(3, 0, 1_030_000_000)), None);
+    }
+
+    #[test]
+    fn a_switch_carried_on_the_clock_before_is_not_spotted_on_the_new_one() {
+        let map = Arc::new(TimeMap::default());
+        let a = feed(&map, 1, Some((2, -1_200)));
+        let mut watch = SwitchWatch::default();
+        assert_eq!(watch.see(&a, heard(1, 96_000, 1_000_000_000)), None);
+        let b = feed(&map, 2, None);
+        assert_eq!(watch.feed_changed(&a, &b), Some(2));
+        // Lost before B is heard: the silent clock numbers its loads from 0 again.
+        watch.new_clock();
+        let silent = Arc::new(TimeMap::default());
+        let on = feed(&silent, 1, None);
+        assert_eq!(watch.see(&on, heard(1, 2_400, 1_100_000_000)), None);
+        let loaded = feed(&silent, 2, None);
+        assert_eq!(watch.see(&loaded, heard(2, 0, 1_150_000_000)), None);
+    }
+
+    #[test]
+    fn a_switch_promised_again_by_the_feed_wins_over_the_one_carried() {
+        let map = Arc::new(TimeMap::default());
+        let a = feed(&map, 1, Some((2, -1_200)));
+        let mut watch = SwitchWatch::default();
+        assert_eq!(watch.see(&a, heard(1, 96_000, 1_000_000_000)), None);
+        let b = feed(&map, 2, Some((2, -2_400)));
+        assert_eq!(watch.feed_changed(&a, &b), Some(2));
+        assert_eq!(
+            watch.see(&b, heard(2, 1_200, 1_030_000_000)),
+            Some((-2_400, 1_000_000_000))
+        );
     }
 
     #[test]
