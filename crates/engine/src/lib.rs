@@ -55,9 +55,7 @@ pub use outputs::osc::{
 };
 pub use outputs::own::from_own_socket;
 pub use route::{default_routing, ChannelSource, MAX_CHANNELS};
-pub use slot_follow::{
-    follow, FollowConfig, FollowMode, FollowReading, FollowStats, FollowTap, Follower,
-};
+pub use slot_follow::{follow, FollowConfig, FollowReading, FollowStats, FollowTap, Follower};
 pub use stream::{Preparing, StreamConfig};
 pub use timemap::{Anchor, InEffect, Smoother, TimeMap};
 pub use units::{to_engine, to_track};

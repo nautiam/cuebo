@@ -616,7 +616,7 @@ impl LtcRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::slot_follow::{follow, FollowConfig, FollowMode, FollowTap, Follower};
+    use crate::slot_follow::{follow, FollowConfig, FollowTap, Follower};
 
     fn pair() -> (FollowTap, Box<Follower>) {
         let (tap, follower) = follow(FollowConfig {
@@ -625,7 +625,6 @@ mod tests {
             max_block: 512,
             ring_frames: 1 << 16,
             delay_nanos: 0,
-            mode: FollowMode::Async,
         });
         (tap, Box::new(follower))
     }

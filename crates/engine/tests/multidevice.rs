@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cuebo_engine::{
-    follow, Anchor, ChannelSource, Command, Core, FollowConfig, FollowMode, LoadedTrack, Media,
-    Smoother, TimeMap, MAX_CHANNELS,
+    follow, Anchor, ChannelSource, Command, Core, FollowConfig, LoadedTrack, Media, Smoother,
+    TimeMap, MAX_CHANNELS,
 };
 use timecode::ltc::{render_ltc, LtcDecoder};
 use timecode::{sample_at_frame, FrameRate};
@@ -1445,7 +1445,6 @@ fn tone(sample: f64, sample_rate: u32) -> f64 {
 struct FollowSetup {
     source: FakeClock,
     own: FakeClock,
-    mode: FollowMode,
     /// Slot 1 skips writing the block that starts after this.
     hole_s: Option<f64>,
     /// The second device's timestamps jump this much later from then on, as after an xrun.
@@ -1453,7 +1452,7 @@ struct FollowSetup {
 }
 
 impl FollowSetup {
-    fn new(own_rate: u32, ppm: f64, own_block: usize, mode: FollowMode) -> Self {
+    fn new(own_rate: u32, ppm: f64, own_block: usize) -> Self {
         FollowSetup {
             source: FakeClock {
                 sample_rate: 48_000,
@@ -1471,7 +1470,6 @@ impl FollowSetup {
                 jitter_ns: 100e3,
                 start_ns: 3.7e6,
             },
-            mode,
             hole_s: None,
             own_jump: None,
         }
@@ -1484,7 +1482,6 @@ struct Followed {
     out: Vec<f32>,
     /// When each callback's first sample was really heard, and the ratio the follower had.
     callbacks: Vec<(f64, Option<f64>)>,
-    mode: FollowMode,
 }
 
 fn follow_for(setup: FollowSetup, seconds: f64) -> Followed {
@@ -1499,7 +1496,6 @@ fn follow_timed(setup: FollowSetup, seconds: f64, mut timed: impl FnMut(Duration
         max_block: 512,
         ring_frames: 1 << 15,
         delay_nanos: 0,
-        mode: setup.mode,
     });
     let source = setup.source;
     let mut own = setup.own;
@@ -1552,7 +1548,6 @@ fn follow_timed(setup: FollowSetup, seconds: f64, mut timed: impl FnMut(Duration
         setup,
         out,
         callbacks,
-        mode: follower.mode(),
     }
 }
 
@@ -1725,19 +1720,13 @@ fn solve(matrix: &mut [[f64; 6]; 5], terms: usize) -> [f64; 5] {
 #[test]
 fn the_follower_locks_to_a_second_device_within_a_sample() {
     let mut failed = Vec::new();
-    for (own_rate, block, mode) in [
-        (44_100, 441, FollowMode::Async),
-        (48_000, 64, FollowMode::Async),
-        (48_000, 256, FollowMode::Slip),
-    ] {
-        // 3 ppm: clocks so close that Slip slips once in seconds.
+    for (own_rate, block) in [(44_100, 441), (48_000, 64)] {
         for ppm in [200.0, -200.0, 3.0] {
-            let run = follow_for(FollowSetup::new(own_rate, ppm, block, mode), 90.0);
-            assert_eq!(run.mode, mode);
+            let run = follow_for(FollowSetup::new(own_rate, ppm, block), 90.0);
             let lag = run.worst_lag(SETTLED_S, 90.0);
             let ratio = run.worst_ratio_ppm(SETTLED_S);
             let mean = run.mean_lag(SETTLED_S, 90.0);
-            let line = format!("{own_rate} Hz, block {block}, {mode:?}, {ppm} ppm: lag {lag:.3} samples (mean {mean:.3}), ratio {ratio:.2} ppm");
+            let line = format!("{own_rate} Hz, block {block}, {ppm} ppm: lag {lag:.3} samples (mean {mean:.3}), ratio {ratio:.2} ppm");
             println!("{line}");
             if lag.abs() > 1.0 || ratio.abs() > 20.0 {
                 failed.push(line);
@@ -1750,7 +1739,7 @@ fn the_follower_locks_to_a_second_device_within_a_sample() {
 /// Slot 1 heard 12 ms after its callback, then `delay_ns` later through the output delay;
 /// the follower 30 ms after its own.
 fn behind_a_slow_follower(delay_ns: f64) -> Followed {
-    let mut setup = FollowSetup::new(44_100, 50.0, 441, FollowMode::Async);
+    let mut setup = FollowSetup::new(44_100, 50.0, 441);
     setup.source.latency_ns = 12e6 + delay_ns;
     setup.own.latency_ns = 30e6;
     follow_for(setup, 45.0)
@@ -1776,7 +1765,7 @@ fn a_follower_fed_by_slot_1_plays_on_time_with_a_delay() {
 #[test]
 fn a_1_khz_tone_through_async_keeps_its_noise_under_minus_90_db() {
     for ppm in [200.0, -200.0] {
-        let run = follow_for(FollowSetup::new(44_100, ppm, 441, FollowMode::Async), 40.0);
+        let run = follow_for(FollowSetup::new(44_100, ppm, 441), 40.0);
         let noise = run.worst_noise_db(SETTLED_S, 40.0);
         println!("{ppm} ppm: {noise:.1} dB");
         assert!(noise < -90.0, "{ppm} ppm: {noise} dB");
@@ -1806,25 +1795,18 @@ fn assert_no_garbage(run: &Followed, from_s: f64, to_s: f64) {
 
 #[test]
 fn a_hole_in_the_ring_fades_out_and_in_again_on_time() {
-    for mode in [FollowMode::Async, FollowMode::Slip] {
-        let mut setup = FollowSetup::new(48_000, 200.0, 256, mode);
-        setup.hole_s = Some(40.0);
-        let run = follow_for(setup, 60.0);
-        assert_no_garbage(&run, 39.9, 40.5);
-        let lag = run.worst_lag(40.5, 60.0);
-        println!("{mode:?}: lag {lag:.3} after the hole");
-        assert!(lag.abs() <= 1.0, "{mode:?}: {lag}");
-    }
+    let mut setup = FollowSetup::new(48_000, 200.0, 256);
+    setup.hole_s = Some(40.0);
+    let run = follow_for(setup, 60.0);
+    assert_no_garbage(&run, 39.9, 40.5);
+    let lag = run.worst_lag(40.5, 60.0);
+    assert!(lag.abs() <= 1.0, "lag {lag} after the hole");
 }
 
 #[test]
 fn an_xrun_on_the_second_device_fades_out_and_in_again_on_time() {
-    for (mode, jump) in [
-        (FollowMode::Async, 30e6),
-        (FollowMode::Slip, 30e6),
-        (FollowMode::Async, 10e6),
-    ] {
-        let mut setup = FollowSetup::new(48_000, -200.0, 256, mode);
+    for jump in [30e6, 10e6] {
+        let mut setup = FollowSetup::new(48_000, -200.0, 256);
         setup.own_jump = Some((40.0, jump));
         let run = follow_for(setup, 70.0);
         assert_no_garbage(&run, 39.9, 40.5);
@@ -1833,17 +1815,11 @@ fn an_xrun_on_the_second_device_fades_out_and_in_again_on_time() {
         let early = run.worst_lag(40.5, 50.0);
         let lag = run.worst_lag(50.0, 70.0);
         println!(
-            "{mode:?}, {} ms: lag {early:.3} in the first 10 s, then {lag:.3}",
+            "{} ms: lag {early:.3} in the first 10 s, then {lag:.3}",
             jump / 1e6
         );
-        assert!(lag.abs() <= 1.0, "{mode:?}: {lag}");
+        assert!(lag.abs() <= 1.0, "{} ms: {lag}", jump / 1e6);
     }
-}
-
-#[test]
-fn slip_falls_back_to_async_between_two_rates() {
-    let run = follow_for(FollowSetup::new(44_100, 0.0, 441, FollowMode::Slip), 1.0);
-    assert_eq!(run.mode, FollowMode::Async);
 }
 
 /// The numbers for the report: `cargo test --release -p cuebo-engine --test multidevice
@@ -1852,16 +1828,13 @@ fn slip_falls_back_to_async_between_two_rates() {
 #[ignore]
 fn follower_numbers_with_more_jitter() {
     for jitter_ns in [100e3, 200e3, 1e6] {
-        for (own_rate, block, mode) in [
-            (44_100, 441, FollowMode::Async),
-            (48_000, 256, FollowMode::Slip),
-        ] {
-            let mut setup = FollowSetup::new(own_rate, 200.0, block, mode);
+        for (own_rate, block) in [(44_100, 441), (48_000, 256)] {
+            let mut setup = FollowSetup::new(own_rate, 200.0, block);
             setup.source.jitter_ns = jitter_ns;
             setup.own.jitter_ns = jitter_ns;
             let run = follow_for(setup, 90.0);
             println!(
-                "jitter {} µs, {mode:?}: lag {:.2} / {:.2} / {:.2} / {:.2} samples (0-10, 10-20, 20-30, 30-90 s), ratio {:.1} ppm after 30 s",
+                "jitter {} µs, {own_rate} Hz: lag {:.2} / {:.2} / {:.2} / {:.2} samples (0-10, 10-20, 20-30, 30-90 s), ratio {:.1} ppm after 30 s",
                 jitter_ns / 1e3,
                 run.worst_lag(0.5, 10.0),
                 run.worst_lag(10.0, 20.0),
@@ -1914,7 +1887,6 @@ fn two_followers_of_192_khz_on_44_1_khz_devices_with_blocks_of_64() {
             max_block: 512,
             ring_frames: 1 << 17,
             delay_nanos: 0,
-            mode: FollowMode::Async,
         })
     });
     let mut jitter = Lcg(21);
@@ -1971,14 +1943,10 @@ fn two_followers_of_192_khz_on_44_1_khz_devices_with_blocks_of_64() {
 #[test]
 #[ignore]
 fn follower_cpu_per_callback() {
-    for (own_rate, mode) in [
-        (48_000, FollowMode::Slip),
-        (48_000, FollowMode::Async),
-        (44_100, FollowMode::Async),
-    ] {
+    for own_rate in [48_000, 44_100] {
         for block in [64, 512] {
             let mut times = Vec::new();
-            let mut setup = FollowSetup::new(own_rate, 200.0, block, mode);
+            let mut setup = FollowSetup::new(own_rate, 200.0, block);
             setup.source.latency_ns = 40e6;
             follow_timed(setup, 20.0, |took| times.push(took.as_secs_f64() * 1e6));
             let settled = times.split_off(times.len() / 4);
@@ -1988,7 +1956,7 @@ fn follower_cpu_per_callback() {
             let p99 = sorted[sorted.len() * 99 / 100];
             let period = block as f64 / f64::from(own_rate) * 1e6;
             println!(
-                "{mode:?} 48000 -> {own_rate} Hz, block {block}: mean {mean:.1} µs, p99 {p99:.1} µs, max {:.1} µs, {:.2} % of the callback",
+                "48000 -> {own_rate} Hz, block {block}: mean {mean:.1} µs, p99 {p99:.1} µs, max {:.1} µs, {:.2} % of the callback",
                 sorted[sorted.len() - 1],
                 mean / period * 100.0,
             );

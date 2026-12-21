@@ -3,6 +3,7 @@
 
 use std::any::Any;
 use std::collections::{HashMap, VecDeque};
+use std::ops::Deref;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -44,8 +45,7 @@ use crate::pcm_cache::{self, Build, CacheKey, Evicted, PcmCache};
 use crate::route::{ChannelSource, MAX_CHANNELS};
 use crate::silent::{Silent, HEARD_AFTER, SILENT_CHANNELS, SILENT_RATE};
 use crate::slot_follow::{
-    first_need, follow, plan_output_delay, DelayPlan, FollowConfig, FollowMode, FollowStats,
-    FollowTap, Need,
+    first_need, follow, plan_output_delay, DelayPlan, FollowConfig, FollowStats, FollowTap, Need,
 };
 use crate::stream::{Preparing, StreamConfig};
 use crate::timemap::{Anchor, SeqCell, Smoother, TimeMap};
@@ -2229,7 +2229,10 @@ fn load_aux(
 /// Waits for the blocks at `position`, at most `SEEK_WAIT`; false when they did not come.
 /// Gives up early on a newer seek; a stream that keeps failing is given up alone.
 /// One wait for them all, as long as for one.
-fn wait_for_all_blocks(targets: &[(&BlockStream, i64)], newer: impl Fn() -> bool) -> bool {
+fn wait_for_all_blocks<S: Deref<Target = BlockStream>>(
+    targets: &[(S, i64)],
+    newer: impl Fn() -> bool,
+) -> bool {
     let until = Instant::now() + SEEK_WAIT;
     let failing = |stream: &BlockStream| {
         stream
@@ -2237,8 +2240,8 @@ fn wait_for_all_blocks(targets: &[(&BlockStream, i64)], newer: impl Fn() -> bool
             .is_some_and(|(tries, _)| tries >= FAULT_TRIES)
     };
     let mut all = true;
-    for &(stream, position) in targets {
-        while !stream.holds(position) {
+    for (stream, position) in targets {
+        while !stream.holds(*position) {
             if Instant::now() >= until || newer() {
                 return false;
             }
@@ -3866,7 +3869,6 @@ impl Control {
                     max_block: MUSIC_PART,
                     ring_frames,
                     delay_nanos: i64::from(delay_ms) * 1_000_000,
-                    mode: FollowMode::Async,
                 });
                 let mut link = MusicLink::new(out.control.stats(), tap.dropped_frames(), joining());
                 // Muted in the box: a `Music(false)` lost to a full queue would leave it loud.
@@ -5181,7 +5183,7 @@ impl Control {
             stream.pin(Some(*at));
         }
         if wait {
-            self.wait_for_all(&targets);
+            self.wait_for_refs(&targets);
             // Sent on, the audio side would play blocks nobody waited for until the newer one.
             if self.newer_seek_queued() {
                 return;
@@ -5205,19 +5207,15 @@ impl Control {
         self.wait_for_refs(&[(stream, position)])
     }
 
-    fn wait_for_all(&self, targets: &[(Arc<BlockStream>, i64)]) -> bool {
-        let targets: Vec<(&BlockStream, i64)> = targets
-            .iter()
-            .map(|(stream, at)| (stream.as_ref(), *at))
-            .collect();
-        self.wait_for_refs(&targets)
-    }
-
-    fn wait_for_refs(&self, targets: &[(&BlockStream, i64)]) -> bool {
+    fn wait_for_refs<S: Deref<Target = BlockStream>>(&self, targets: &[(S, i64)]) -> bool {
         self.wait_for_refs_or(targets, || false)
     }
 
-    fn wait_for_refs_or(&self, targets: &[(&BlockStream, i64)], newer: impl Fn() -> bool) -> bool {
+    fn wait_for_refs_or<S: Deref<Target = BlockStream>>(
+        &self,
+        targets: &[(S, i64)],
+        newer: impl Fn() -> bool,
+    ) -> bool {
         if self.driver == Driver::Chase {
             return false;
         }
@@ -5606,11 +5604,7 @@ impl Control {
         for (stream, at) in &moved {
             stream.pin(Some(*at));
         }
-        let targets: Vec<(&BlockStream, i64)> = moved
-            .iter()
-            .map(|(stream, at)| (stream.as_ref(), *at))
-            .collect();
-        self.wait_for_refs_or(&targets, || {
+        self.wait_for_refs_or(&moved, || {
             self.public.slot_mixes.load(Ordering::Relaxed) > number
         });
         let loads = self.current;
@@ -7697,7 +7691,7 @@ mod midnight_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::slot_follow::{follow, FollowConfig, FollowMode};
+    use crate::slot_follow::{follow, FollowConfig};
     use std::io::Write;
 
     #[cfg(windows)]
@@ -8729,7 +8723,6 @@ mod tests {
                         max_block: 512,
                         ring_frames: 4_096,
                         delay_nanos: 0,
-                        mode: FollowMode::Async,
                     });
                     followers.push(follower);
                     let slot = usize::from(block == 51);
@@ -8771,7 +8764,6 @@ mod tests {
             max_block: 512,
             ring_frames: 1 << 10,
             delay_nanos: 0,
-            mode: FollowMode::Async,
         });
         Box::new(tap)
     }
