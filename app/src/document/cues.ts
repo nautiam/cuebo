@@ -180,7 +180,11 @@ export function copyCues(
   const originals = doc.cues.filter((cue) => copying.has(cue.id));
   const delta = groupDelta(originals, deltaFrames, maxFrame);
   if (delta === 0) return { doc, ids: [] };
-  const copies = originals.map((cue) => ({ ...cue, id: newId(), frame: cue.frame + delta }));
+  const taken = new Set(doc.cues.map((cue) => `${cue.trackId}@${cue.typeId}@${cue.frame}`));
+  const copies = originals
+    .filter((cue) => !taken.has(`${cue.trackId}@${cue.typeId}@${cue.frame + delta}`))
+    .map((cue) => ({ ...cue, id: newId(), frame: cue.frame + delta }));
+  if (copies.length === 0) return { doc, ids: [] };
   return { doc: { ...doc, cues: [...doc.cues, ...copies] }, ids: copies.map((cue) => cue.id) };
 }
 
