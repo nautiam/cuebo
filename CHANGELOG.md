@@ -7,6 +7,11 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+Still early and not yet ready for a show: read *Not yet tried* and *Known limits* in the
+notes of 0.1.0 before you rely on it.
+
 ### Added
 
 - The video window shows the Cuebo logo in its top-right corner, over the picture, sized to
@@ -1291,5 +1296,6 @@ that were never released. It is kept for reference; a new user does not need it.
   address and whose URL holds the token made at that start, and only for the files the open
   project registered. A URL holds no file path.
 
-[Unreleased]: https://github.com/nautiam/cuebo/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/nautiam/cuebo/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/nautiam/cuebo/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/nautiam/cuebo/releases/tag/v0.1.0

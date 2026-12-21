@@ -14,7 +14,7 @@ Tiếng Việt: [README.vi.md](README.vi.md).
 
 ## Status
 
-Early, and not ready for a show. The first release, 0.1.0, is a pre-release on the
+Early, and not ready for a show. The newest release, 0.2.0, is a pre-release on the
 [Releases](https://github.com/nautiam/cuebo/releases) page; test builds of `main` come from CI.
 
 | Part | State |
@@ -54,7 +54,7 @@ What comes next is in the [roadmap](docs/roadmap.md).
 
 Open the [Releases](https://github.com/nautiam/cuebo/releases) page and, under the newest
 release, download the file for your machine (`<version>` is the release's number, for
-example `0.1.0`):
+example `0.2.0`):
 
 | For | File |
 |---|---|
