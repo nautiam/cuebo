@@ -180,6 +180,17 @@ test("a copy does not land on a cue of its type, and the rest of the copy does",
   expect(new Set(keys).size).toBe(keys.length);
 });
 
+test("a copy still lands on a cue of another type, or of its type on another track", () => {
+  const base = doc([
+    cue("a", 100),
+    cue("b", 130, "sound"),
+    cue("c", 130, "light", { trackId: "t2" }),
+  ]);
+  const result = copyCues(base, ["a"], 30, null, ids());
+  expect(result.ids).toEqual(["n1"]);
+  expect(result.doc.cues.map((c) => [c.id, c.frame])).toContainEqual(["n1", 130]);
+});
+
 test("a copy where every cue would land on one of its type changes nothing", () => {
   const base = doc([cue("a", 100), cue("b", 130)]);
   const result = copyCues(base, ["a"], 30, null, ids());

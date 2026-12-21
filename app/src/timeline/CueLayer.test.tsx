@@ -271,6 +271,19 @@ test("Alt-drag leaves the originals and selects the copies", async () => {
   expect(steps()).toBe(before + 1);
 });
 
+test("an Alt-drag whose copies all land on cues of their type changes nothing and keeps the selection", async () => {
+  await showLayer([
+    ["a", 30],
+    ["b", 39],
+  ]);
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  const before = steps();
+  drag("a", 100, 130, { altKey: true });
+  expect(frames()).toEqual({ a: 30, b: 39 });
+  expect(selected()).toEqual(["a"]);
+  expect(steps()).toBe(before);
+});
+
 test("a locked cue's marker cannot be dragged", async () => {
   const { doc } = await showLayer([
     ["a", 30],

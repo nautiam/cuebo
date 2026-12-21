@@ -210,7 +210,8 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
         }
         const after = useDocument.getState();
         if (delta !== 0 && copy) {
-          after.selectCues(after.copyCues(editable, delta, maxFrame));
+          const ids = after.copyCues(editable, delta, maxFrame);
+          if (ids.length > 0) after.selectCues(ids);
         } else if (delta !== 0) {
           after.moveCues(editable, delta, maxFrame);
         } else if (mod) {
