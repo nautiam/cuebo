@@ -15,6 +15,11 @@ builds of `main` come from CI.
 - A settings file that is there but cannot be read, say while another program holds it, is
   no longer written over with the defaults. Cuebo says the settings could not be read and
   leaves the file alone until it starts again.
+- A settings file from a newer Cuebo with an output channel kind, a nudge unit or an Art-Net
+  mode this version does not know no longer loses the whole section, and with it the output
+  device, volume and routing, the shortcuts or the timecode output, at the next save. That
+  channel plays nothing, the nudge step counts frames and Art-Net broadcasts; the next save
+  writes those in place of the newer value.
 - Backups of two projects with the same file name in different folders no longer delete each
   other: a backup's name now has eight letters and digits from where the project file is.
   Backups of such a project named before are left alone (see the user guide's *Backups*).
