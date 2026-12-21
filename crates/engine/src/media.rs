@@ -92,51 +92,129 @@ fn resample(
     to: u32,
     cancel: &AtomicBool,
 ) -> Result<(Vec<f32>, Vec<f32>), MediaError> {
-    let failed = |error: &dyn std::fmt::Display| MediaError::Decode(error.to_string());
-    let frames = left.len();
-    let wanted = ((frames as u128 * u128::from(to) * 2 + u128::from(from)) / (2 * u128::from(from)))
-        as usize;
-    let mut resampler = Fft::<f32>::new(from as usize, to as usize, 1024, 2, FixedSync::Input)
-        .map_err(|e| failed(&e))?;
-    let delay = resampler.output_delay();
-    let channels = [left, right];
-    let input = SequentialSliceOfVecs::new(&channels, 2, frames).map_err(|e| failed(&e))?;
-    let chunk_out = resampler.output_frames_max();
-    let mut block = vec![vec![0.0; chunk_out]; 2];
-    let (mut left, mut right) = (
-        Vec::with_capacity(wanted + delay + chunk_out),
-        Vec::with_capacity(wanted + delay + chunk_out),
-    );
-    let mut read = 0;
-    // Chunk by chunk rather than `process_all`, so that a cancel stops it part way.
-    while left.len() < wanted + delay {
+    const PIECE: usize = 1 << 14;
+    let mut stage = Resampling::new(from, to)?;
+    let frames = left.len() as u64;
+    let wanted = stage.wanted(frames) as usize;
+    let (mut out_left, mut out_right) = (Vec::with_capacity(wanted), Vec::with_capacity(wanted));
+    let mut keep = |l: &[f32], r: &[f32]| {
+        out_left.extend_from_slice(l);
+        out_right.extend_from_slice(r);
+        Ok(())
+    };
+    // Piece by piece, so that a cancel stops it part way.
+    for (l, r) in left.chunks(PIECE).zip(right.chunks(PIECE)) {
         if cancel.load(Ordering::Relaxed) {
             return Err(MediaError::Cancelled);
         }
-        let needed = resampler.input_frames_next();
-        let partial = (frames - read < needed).then_some(frames - read);
+        stage.push(l, r, &mut keep)?;
+    }
+    stage.finish(frames, &mut keep)?;
+    Ok((out_left, out_right))
+}
+
+/// The one resampler of the music, in memory or in a cache: the two must play the same bits.
+pub(crate) struct Resampling {
+    resampler: Fft<f32>,
+    input: [Vec<f32>; 2],
+    block: Vec<Vec<f32>>,
+    from: u32,
+    to: u32,
+    /// Frames out so far, the resampler's delay included.
+    made: u64,
+    delay: u64,
+}
+
+fn resample_error(error: &dyn std::fmt::Display) -> MediaError {
+    MediaError::Decode(error.to_string())
+}
+
+impl Resampling {
+    pub(crate) fn new(from: u32, to: u32) -> Result<Resampling, MediaError> {
+        let resampler = Fft::<f32>::new(from as usize, to as usize, 1024, 2, FixedSync::Input)
+            .map_err(|e| resample_error(&e))?;
+        let delay = resampler.output_delay() as u64;
+        let chunk_out = resampler.output_frames_max();
+        Ok(Resampling {
+            resampler,
+            input: [Vec::new(), Vec::new()],
+            block: vec![vec![0.0; chunk_out]; 2],
+            from,
+            to,
+            made: 0,
+            delay,
+        })
+    }
+
+    /// The track's length out: `frames_in` at the new rate, rounded.
+    fn wanted(&self, frames_in: u64) -> u64 {
+        let (from, to) = (u128::from(self.from), u128::from(self.to));
+        ((u128::from(frames_in) * to * 2 + from) / (2 * from)) as u64
+    }
+
+    pub(crate) fn push(
+        &mut self,
+        left: &[f32],
+        right: &[f32],
+        out: &mut impl FnMut(&[f32], &[f32]) -> Result<(), MediaError>,
+    ) -> Result<(), MediaError> {
+        self.input[0].extend_from_slice(left);
+        self.input[1].extend_from_slice(right);
+        while self.input[0].len() >= self.resampler.input_frames_next() {
+            self.process(out, u64::MAX)?;
+        }
+        Ok(())
+    }
+
+    /// The rest, until the track is its rounded length after the resampler's delay.
+    pub(crate) fn finish(
+        &mut self,
+        frames_in: u64,
+        out: &mut impl FnMut(&[f32], &[f32]) -> Result<(), MediaError>,
+    ) -> Result<(), MediaError> {
+        let wanted = self.wanted(frames_in);
+        while self.made < wanted + self.delay {
+            self.process(out, wanted)?;
+        }
+        Ok(())
+    }
+
+    fn process(
+        &mut self,
+        out: &mut impl FnMut(&[f32], &[f32]) -> Result<(), MediaError>,
+        wanted: u64,
+    ) -> Result<(), MediaError> {
+        let frames = self.input[0].len();
+        let needed = self.resampler.input_frames_next();
         let indexing = Indexing {
-            input_offset: read,
+            input_offset: 0,
             output_offset: 0,
             active_channels_mask: None,
-            partial_len: partial,
+            partial_len: (frames < needed).then_some(frames),
         };
-        let mut output =
-            SequentialSliceOfVecs::new_mut(&mut block, 2, chunk_out).map_err(|e| failed(&e))?;
-        let (used, made) = resampler
+        let chunk_out = self.block[0].len();
+        let input =
+            SequentialSliceOfVecs::new(&self.input, 2, frames).map_err(|e| resample_error(&e))?;
+        let mut output = SequentialSliceOfVecs::new_mut(&mut self.block, 2, chunk_out)
+            .map_err(|e| resample_error(&e))?;
+        let (used, made) = self
+            .resampler
             .process_into_buffer(&input, &mut output, Some(&indexing))
-            .map_err(|e| failed(&e))?;
-        read = (read + used).min(frames);
-        left.extend_from_slice(&block[0][..made]);
-        right.extend_from_slice(&block[1][..made]);
+            .map_err(|e| resample_error(&e))?;
+        for channel in &mut self.input {
+            channel.drain(..used.min(frames));
+        }
+        let first = self.made;
+        self.made += made as u64;
+        // Skip the delay, and stop at the track's length.
+        let start = self.delay.saturating_sub(first).min(made as u64) as usize;
+        let end =
+            (wanted.saturating_add(self.delay).saturating_sub(first)).min(made as u64) as usize;
+        if start < end {
+            out(&self.block[0][start..end], &self.block[1][start..end])?;
+        }
+        Ok(())
     }
-    drop(channels);
-    // The resampler's own delay comes first; the track is the rounded length after it.
-    left.drain(..delay);
-    right.drain(..delay);
-    left.truncate(wanted);
-    right.truncate(wanted);
-    Ok((left, right))
 }
 
 #[cfg(test)]

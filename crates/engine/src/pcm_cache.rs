@@ -9,11 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use rubato::audioadapter_buffers::direct::SequentialSliceOfVecs;
-use rubato::{Fft, FixedSync, Indexing, Resampler};
-
 use crate::block_stream::BlockSource;
-use crate::media::{music_channels, CacheFault, MediaError, MusicLayout, MAX_FILE_RATE};
+use crate::media::{
+    music_channels, CacheFault, MediaError, MusicLayout, Resampling, MAX_FILE_RATE,
+};
 use crate::stream::StreamConfig;
 
 const MAGIC: &[u8; 8] = b"CUEBOPCM";
@@ -384,7 +383,7 @@ fn write_temp(
                     Some(stage) => Ok(stage),
                     None => Resampling::new(rate, key.rate).map(|stage| resampling.insert(stage)),
                 };
-                stage.and_then(|stage| stage.push(&left, &right, &mut out))
+                stage.and_then(|stage| stage.push(&left, &right, &mut |l, r| out.write(l, r)))
             };
             if let Err(error) = written {
                 failed = Some(error);
@@ -413,7 +412,7 @@ fn write_temp(
         return Err(MediaError::Cancelled);
     }
     if let Some(stage) = &mut resampling {
-        stage.finish(input_frames, &mut out)?;
+        stage.finish(input_frames, &mut |l, r| out.write(l, r))?;
     }
     let frames = out.frames;
     let mut writer = out.writer;
@@ -483,92 +482,6 @@ impl Pacer {
         if let Some(early) = due.checked_sub(start.elapsed()) {
             std::thread::sleep(early);
         }
-    }
-}
-
-/// The resampler of `load_media`, fed the decoder's blocks as they come.
-struct Resampling {
-    resampler: Fft<f32>,
-    input: [Vec<f32>; 2],
-    block: Vec<Vec<f32>>,
-    from: u32,
-    to: u32,
-    /// Frames out so far, the resampler's delay included.
-    made: u64,
-    delay: u64,
-}
-
-fn resample_error(error: &dyn std::fmt::Display) -> MediaError {
-    MediaError::Decode(error.to_string())
-}
-
-impl Resampling {
-    fn new(from: u32, to: u32) -> Result<Resampling, MediaError> {
-        let resampler = Fft::<f32>::new(from as usize, to as usize, 1024, 2, FixedSync::Input)
-            .map_err(|e| resample_error(&e))?;
-        let delay = resampler.output_delay() as u64;
-        let chunk_out = resampler.output_frames_max();
-        Ok(Resampling {
-            resampler,
-            input: [Vec::new(), Vec::new()],
-            block: vec![vec![0.0; chunk_out]; 2],
-            from,
-            to,
-            made: 0,
-            delay,
-        })
-    }
-
-    fn push(&mut self, left: &[f32], right: &[f32], out: &mut Output) -> Result<(), MediaError> {
-        self.input[0].extend_from_slice(left);
-        self.input[1].extend_from_slice(right);
-        while self.input[0].len() >= self.resampler.input_frames_next() {
-            self.process(out, u64::MAX)?;
-        }
-        Ok(())
-    }
-
-    /// The rest, until the track is its rounded length after the resampler's delay.
-    fn finish(&mut self, frames_in: u64, out: &mut Output) -> Result<(), MediaError> {
-        let (from, to) = (u128::from(self.from), u128::from(self.to));
-        let wanted = ((u128::from(frames_in) * to * 2 + from) / (2 * from)) as u64;
-        while self.made < wanted + self.delay {
-            self.process(out, wanted)?;
-        }
-        Ok(())
-    }
-
-    fn process(&mut self, out: &mut Output, wanted: u64) -> Result<(), MediaError> {
-        let frames = self.input[0].len();
-        let needed = self.resampler.input_frames_next();
-        let indexing = Indexing {
-            input_offset: 0,
-            output_offset: 0,
-            active_channels_mask: None,
-            partial_len: (frames < needed).then_some(frames),
-        };
-        let chunk_out = self.block[0].len();
-        let input =
-            SequentialSliceOfVecs::new(&self.input, 2, frames).map_err(|e| resample_error(&e))?;
-        let mut output = SequentialSliceOfVecs::new_mut(&mut self.block, 2, chunk_out)
-            .map_err(|e| resample_error(&e))?;
-        let (used, made) = self
-            .resampler
-            .process_into_buffer(&input, &mut output, Some(&indexing))
-            .map_err(|e| resample_error(&e))?;
-        for channel in &mut self.input {
-            channel.drain(..used.min(frames));
-        }
-        let first = self.made;
-        self.made += made as u64;
-        // Skip the delay, and stop at the track's length.
-        let start = self.delay.saturating_sub(first).min(made as u64) as usize;
-        let end =
-            (wanted.saturating_add(self.delay).saturating_sub(first)).min(made as u64) as usize;
-        if start < end {
-            out.write(&self.block[0][start..end], &self.block[1][start..end])?;
-        }
-        Ok(())
     }
 }
 
@@ -838,6 +751,37 @@ mod tests {
         assert_eq!(left.len(), 441_000);
         assert!(left == *media.left, "the left differs");
         assert!(right == *media.right, "the right differs");
+    }
+
+    #[test]
+    fn a_resampled_cache_and_load_media_agree_bit_for_bit() {
+        // Lengths that leave a part chunk at the end, up and down, mono and stereo.
+        let cases = [
+            (44_100, 48_000, 2, 100_003),
+            (48_000, 44_100, 2, 77_777),
+            (44_100, 48_000, 1, 50_001),
+            (48_000, 44_100, 1, 96_011),
+            (96_000, 48_000, 2, 100_001),
+        ];
+        let dirs = dirs();
+        for (from, to, channels, frames) in cases {
+            let name = format!("{from}-{to}-{channels}.wav");
+            let source = wav(&dirs.music, &name, from, channels, frames, value);
+            let key = CacheKey::of(&source, &[], to).unwrap();
+            let (left, right) = read_all(&make(&config(&dirs.cache), &key).unwrap());
+            let (media, _) = load_media(&source, &[], to, &AtomicBool::new(false)).unwrap();
+            for (side, cached, memory) in [
+                ("left", &left, &media.left),
+                ("right", &right, &media.right),
+            ] {
+                assert_eq!(cached.len(), memory.len(), "{name} {side}");
+                let differs = cached
+                    .iter()
+                    .zip(memory.iter())
+                    .position(|(a, b)| a.to_bits() != b.to_bits());
+                assert_eq!(differs, None, "{name} {side}");
+            }
+        }
     }
 
     #[test]
