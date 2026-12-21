@@ -186,15 +186,17 @@ fn restart(anchor: &Anchor, smoother: &Smoother, switched: Option<(i64, u64)>) -
 #[derive(Default)]
 struct SwitchWatch {
     last: Option<Anchor>,
-    /// The switch the feed before promised, when the feed for the track after it came before
-    /// this thread saw the switch: from which load, and the track's first sample.
-    carried: Option<(u64, i64)>,
+    /// The switches the feeds before promised, in order, when the feed for the track after each
+    /// came before this thread saw it: from which load, and the track's first sample.
+    carried: Vec<(u64, i64)>,
 }
 
 impl SwitchWatch {
     /// A new feed on the same clock replaces `old`: when it is the switch `old` promised, the
     /// loads that switch starts from.
     fn feed_changed<T: PartialEq>(&mut self, old: &Feed<T>, new: &Feed<T>) -> Option<u64> {
+        // A load asked for after a switch was promised replaces the track it switched to.
+        self.carried.retain(|(from, _)| new.loaded < *from);
         let (track, from, first) = old.next.as_ref()?;
         let unseen = self.last.is_none_or(|last| last.loads < *from);
         let carried = unseen
@@ -202,9 +204,15 @@ impl SwitchWatch {
             && new.loaded == old.loaded
             && new.track.as_ref() == Some(track);
         if carried {
-            self.carried = Some((*from, *first));
+            self.carried.push((*from, *first));
         }
         carried.then_some(*from)
+    }
+
+    /// The new core numbers its loads from 0 again: a switch promised on the old one would match
+    /// a load of its own.
+    fn new_clock(&mut self) {
+        self.carried.clear();
     }
 
     /// The first sample of the next track and when the last anchor before it was heard, once
@@ -213,15 +221,13 @@ impl SwitchWatch {
         let promised = feed.next.as_ref().map(|(_, from, first)| (*from, *first));
         let mut switched = None;
         if let Some(before) = self.last {
-            for (from, first) in [self.carried, promised].into_iter().flatten() {
+            for (from, first) in self.carried.iter().copied().chain(promised) {
                 if before.loads < from && anchor.loads >= from {
                     switched = Some((first, before.at_nanos));
                 }
             }
         }
-        if self.carried.is_some_and(|(from, _)| anchor.loads >= from) {
-            self.carried = None;
-        }
+        self.carried.retain(|(from, _)| anchor.loads < *from);
         self.last = Some(anchor);
         switched
     }
@@ -327,9 +333,7 @@ impl<S: Schedule> Run<S> {
                     rendered = u64::MAX;
                     leads = Leads::default();
                     upcoming = None;
-                    if let Some(old) = &feed {
-                        watch.feed_changed(old, &next);
-                    }
+                    watch.new_clock();
                     before_switch.clear();
                 } else if !same_clock {
                     line_before = None;
@@ -667,6 +671,77 @@ mod tests {
             Some((-1_200, 1_000_000_000))
         );
         assert_eq!(watch.see(&b, heard(2, 2_400, 1_055_000_000)), None);
+    }
+
+    #[test]
+    fn two_switches_fed_before_the_first_is_heard_are_both_spotted() {
+        let map = Arc::new(TimeMap::default());
+        let a = feed(&map, 1, Some((2, -1_200)));
+        let mut watch = SwitchWatch::default();
+        assert_eq!(watch.see(&a, heard(1, 96_000, 1_000_000_000)), None);
+        // B is shorter than what is rendered ahead: C follows it before B's first anchor is read.
+        let b = feed(&map, 2, Some((3, -2_400)));
+        assert_eq!(watch.feed_changed(&a, &b), Some(2));
+        let c = feed(&map, 3, None);
+        assert_eq!(watch.feed_changed(&b, &c), Some(3));
+        assert_eq!(
+            watch.see(&c, heard(2, 1_200, 1_030_000_000)),
+            Some((-1_200, 1_000_000_000))
+        );
+        assert_eq!(watch.see(&c, heard(2, 2_400, 1_055_000_000)), None);
+        assert_eq!(
+            watch.see(&c, heard(3, 3_600, 1_130_000_000)),
+            Some((-2_400, 1_055_000_000))
+        );
+        assert_eq!(watch.see(&c, heard(3, 4_800, 1_155_000_000)), None);
+    }
+
+    #[test]
+    fn loading_another_track_after_the_switch_was_fed_is_not_that_switch() {
+        let map = Arc::new(TimeMap::default());
+        let a = feed(&map, 1, Some((2, -1_200)));
+        let mut watch = SwitchWatch::default();
+        assert_eq!(watch.see(&a, heard(1, 96_000, 1_000_000_000)), None);
+        let b = feed(&map, 2, None);
+        assert_eq!(watch.feed_changed(&a, &b), Some(2));
+        let other = Feed {
+            track: Some((FrameRate::F25, 90_000)),
+            loaded: 3,
+            ..feed(&map, 3, None)
+        };
+        assert_eq!(watch.feed_changed(&b, &other), None);
+        assert_eq!(watch.see(&other, heard(3, 0, 1_030_000_000)), None);
+    }
+
+    #[test]
+    fn a_switch_carried_on_the_clock_before_is_not_spotted_on_the_new_one() {
+        let map = Arc::new(TimeMap::default());
+        let a = feed(&map, 1, Some((2, -1_200)));
+        let mut watch = SwitchWatch::default();
+        assert_eq!(watch.see(&a, heard(1, 96_000, 1_000_000_000)), None);
+        let b = feed(&map, 2, None);
+        assert_eq!(watch.feed_changed(&a, &b), Some(2));
+        // Lost before B is heard: the silent clock numbers its loads from 0 again.
+        watch.new_clock();
+        let silent = Arc::new(TimeMap::default());
+        let on = feed(&silent, 1, None);
+        assert_eq!(watch.see(&on, heard(1, 2_400, 1_100_000_000)), None);
+        let loaded = feed(&silent, 2, None);
+        assert_eq!(watch.see(&loaded, heard(2, 0, 1_150_000_000)), None);
+    }
+
+    #[test]
+    fn a_switch_promised_again_by_the_feed_wins_over_the_one_carried() {
+        let map = Arc::new(TimeMap::default());
+        let a = feed(&map, 1, Some((2, -1_200)));
+        let mut watch = SwitchWatch::default();
+        assert_eq!(watch.see(&a, heard(1, 96_000, 1_000_000_000)), None);
+        let b = feed(&map, 2, Some((2, -2_400)));
+        assert_eq!(watch.feed_changed(&a, &b), Some(2));
+        assert_eq!(
+            watch.see(&b, heard(2, 1_200, 1_030_000_000)),
+            Some((-2_400, 1_000_000_000))
+        );
     }
 
     #[test]
