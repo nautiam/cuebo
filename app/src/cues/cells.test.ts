@@ -105,6 +105,64 @@ test("typing 10+1 renumbers this row and the rows of its type below", () => {
   expect(numbers()).toEqual(["1", null, "1.5", "2"]);
 });
 
+function loadTwenty() {
+  const base = sampleProject([null]);
+  const doc = {
+    ...base,
+    cues: Array.from({ length: 20 }, (_, index) => cue(base, `c${index}`, 10 + index, 0)),
+  };
+  act(() => {
+    exitSolo();
+    useDocument.getState().reset(doc, true);
+    useDocument.getState().selectTrack(doc.tracks[0]?.id ?? null);
+  });
+}
+
+test("a series that would pass five digits is refused and changes nothing", () => {
+  loadTwenty();
+  const before = steps();
+  expect(commitCell("c0", "number", "99990+1")).toBe("number");
+  expect(numbers()).toEqual(Array(20).fill(null));
+  expect(steps()).toBe(before);
+});
+
+test("a series counts only the cues that can be renumbered", () => {
+  const base = sampleProject([null]);
+  const doc = {
+    ...base,
+    cues: Array.from({ length: 20 }, (_, index) => cue(base, `c${index}`, 10 + index, index % 2)),
+  };
+  act(() => {
+    exitSolo();
+    useDocument.getState().reset(doc, true);
+    useDocument.getState().selectTrack(doc.tracks[0]?.id ?? null);
+    useDocument.getState().setCueTypeLocked(doc.cueTypes[0]?.id ?? "", true);
+    useDocument.getState().selectCues(doc.cues.map((c) => c.id));
+  });
+  expect(commitCell("c1", "number", "99990+1")).toBeNull();
+  const open = numbers().filter((n) => n !== null);
+  expect(open).toEqual(Array.from({ length: 10 }, (_, i) => String(99990 + i)));
+});
+
+test("a series that passes 99999 with a half step is refused", () => {
+  const base = sampleProject([null]);
+  const doc = { ...base, cues: [cue(base, "c0", 10, 0), cue(base, "c1", 20, 0)] };
+  act(() => {
+    exitSolo();
+    useDocument.getState().reset(doc, true);
+    useDocument.getState().selectTrack(doc.tracks[0]?.id ?? null);
+  });
+  expect(commitCell("c0", "number", "99999.5+0.5")).toBe("number");
+  expect(numbers()).toEqual([null, null]);
+});
+
+test("a series that ends on 99999 is written", () => {
+  loadTwenty();
+  expect(commitCell("c0", "number", "99980+1")).toBeNull();
+  expect(numbers()[0]).toBe("99980");
+  expect(numbers()[19]).toBe("99999");
+});
+
 test("typing 10+1 with several rows selected renumbers the selection", () => {
   act(() => useDocument.getState().selectCues(["l3", "s1", "l1"]));
   expect(commitCell("s1", "number", "10+1")).toBeNull();
