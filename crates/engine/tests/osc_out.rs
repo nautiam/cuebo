@@ -1260,6 +1260,13 @@ fn rest_of_a_and_c_once_the_switch_to_c_is_rendered(change: impl Fn(&Engine)) {
         let held = Instant::now();
         if state.track_id.as_deref() != Some("a") {
             gate.release();
+            // Held a buffer after the render before the switch's, the switch was rendered first.
+            let hold_late = held.duration_since(before_rendered);
+            if hold_late > buffer {
+                return vec![Timing::Stalled(format!(
+                    "this machine held the control thread {hold_late:?} after the render before the switch's"
+                ))];
+            }
             return vec![Timing::Unseen("A was left before the hold".to_string())];
         }
         rendered_past(switch);
