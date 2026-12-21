@@ -100,6 +100,18 @@ test("cues without a plain Eos number are numbered on from the track's largest, 
   expect(labels.map((m) => m.text)).toEqual(["3.5", "no number", "2", "A1"]);
 });
 
+test("a plain number used twice on a track is sent for both cues, with one warning", () => {
+  const doc = build((d) => [
+    cueOf(d, "a", 0, 0, { number: "2" }),
+    cueOf(d, "b", 25, 1, { number: "2" }),
+    cueOf(d, "c", 50, 0, { number: "2" }),
+    cueOf(d, "d", 75, 0, { number: "3" }),
+  ]);
+  const { messages, warnings } = eosMessages(doc, doc.cues);
+  expect(messages.filter((m) => m.text.includes("Cue 1 / 2 Time"))).toHaveLength(3);
+  expect(warnings).toEqual(["duplicate-number:T1:2"]);
+});
+
 test("the frame rate is sent as Frame_Rate, with the underscore", () => {
   for (const rate of ["24", "25", "30"] as const) {
     const doc = build((d) => [cueOf(d, "a", 0, 0)], 1, rate);

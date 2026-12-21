@@ -58,6 +58,8 @@ export interface EosMessage {
 export interface EosReport {
   sent: number;
   errors: string[];
+  /** False when the wait for replies ran out, so some may not have been read. */
+  complete: boolean;
 }
 
 export interface Cue {

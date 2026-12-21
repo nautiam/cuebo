@@ -590,7 +590,7 @@ export class MemoryBackend implements Backend {
 
   async eosSend(host: string, port: number, messages: EosMessage[]): Promise<EosReport> {
     this.eosSent.push({ host, port, messages });
-    return { sent: messages.length, errors: [] };
+    return { sent: messages.length, errors: [], complete: true };
   }
 
   onFilesDropped(handler: (paths: string[]) => void): () => void {

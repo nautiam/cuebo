@@ -871,6 +871,25 @@ test("an audio export that fails rejects with the shell's code", async () => {
   }
 });
 
+test("an Eos send reports what came back, or why it could not reach a Live console", async () => {
+  const backend = new TauriBackend();
+  const messages = [{ address: "/eos/newcmd", text: "Event 1 / #" }];
+  vi.mocked(invoke).mockResolvedValueOnce({ sent: 1, errors: [], complete: true });
+  expect(await backend.eosSend("10.0.0.5", 3037, messages)).toEqual({
+    sent: 1,
+    errors: [],
+    complete: true,
+  });
+  expect(invoke).toHaveBeenLastCalledWith("eos_send", { host: "10.0.0.5", port: 3037, messages });
+  for (const code of ["unreachable", "notLive", "invalid", "io"]) {
+    vi.mocked(invoke).mockRejectedValueOnce({ code, message: "m" });
+    await expect(backend.eosSend("10.0.0.5", 3037, messages)).rejects.toEqual({
+      code,
+      message: "m",
+    });
+  }
+});
+
 test("the audio save picker filters by wav", async () => {
   const backend = new TauriBackend();
   vi.mocked(save).mockResolvedValueOnce("/out/a LTC.wav");

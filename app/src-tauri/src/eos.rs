@@ -26,6 +26,8 @@ pub struct EosReport {
     pub sent: usize,
     /// Command-line replies from Eos that say "Error" or carry a code other than 0.
     pub errors: Vec<String>,
+    /// False when the wait for replies ran out, so some may not have been read.
+    pub complete: bool,
 }
 
 #[tauri::command(async)]
@@ -50,41 +52,64 @@ fn frame(address: &str, arg: Arg, out: &mut Vec<u8>) -> Result<(), CommandError>
     Ok(())
 }
 
-/// Each reply until `until` says stop or `limit` passes; also, with `quiet_ends`, once nothing
-/// comes for `QUIET`.
+/// Reads replies into `heard` until `until` says stop or `limit` passes; also, with
+/// `quiet_ends`, once nothing comes for `QUIET`. False when `limit` ran out.
 fn read_replies(
     stream: &mut TcpStream,
     decoder: &mut SlipDecoder,
+    heard: &mut Vec<Message>,
     limit: Duration,
     quiet_ends: bool,
     mut until: impl FnMut(&Message) -> bool,
-) -> Result<Vec<Message>, CommandError> {
+) -> Result<bool, CommandError> {
     let deadline = Instant::now() + limit;
-    let mut heard = Vec::new();
     let mut buf = [0; 4096];
     while Instant::now() < deadline {
         let n = match stream.read(&mut buf) {
-            Ok(0) => break,
+            Ok(0) => return Ok(true),
             Ok(n) => n,
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
                 if quiet_ends {
-                    break;
+                    return Ok(true);
                 }
                 continue;
             }
             Err(e) => return Err(CommandError::new("io", e)),
         };
-        for packet in decoder.push(&buf[..n]) {
-            for message in decode(&packet).unwrap_or_default() {
-                let stop = until(&message);
-                heard.push(message);
-                if stop {
-                    return Ok(heard);
-                }
-            }
+        let start = heard.len();
+        feed(decoder, &buf[..n], heard);
+        if heard[start..].iter().any(&mut until) {
+            return Ok(true);
         }
     }
-    Ok(heard)
+    Ok(false)
+}
+
+fn feed(decoder: &mut SlipDecoder, bytes: &[u8], heard: &mut Vec<Message>) {
+    for packet in decoder.push(bytes) {
+        heard.extend(decode(&packet).unwrap_or_default());
+    }
+}
+
+/// Whatever replies are waiting, without blocking: Eos answers as it reads, and if those answers
+/// are left unread it stops reading.
+fn drain_ready(
+    stream: &mut TcpStream,
+    decoder: &mut SlipDecoder,
+    heard: &mut Vec<Message>,
+) -> std::io::Result<()> {
+    stream.set_nonblocking(true)?;
+    let mut buf = [0; 4096];
+    let result = loop {
+        match stream.read(&mut buf) {
+            Ok(0) => break Ok(()),
+            Ok(n) => feed(decoder, &buf[..n], heard),
+            Err(e) if e.kind() == ErrorKind::WouldBlock => break Ok(()),
+            Err(e) => break Err(e),
+        }
+    };
+    stream.set_nonblocking(false)?;
+    result
 }
 
 fn text_of(message: &Message) -> Option<&str> {
@@ -113,9 +138,15 @@ fn send(host: &str, port: u16, messages: &[EosMessage]) -> Result<EosReport, Com
     let mut live = Vec::new();
     frame("/eos/key/live", Arg::Float(1.0), &mut live)?;
     frame("/eos/key/live", Arg::Float(0.0), &mut live)?;
-    let mut body = Vec::new();
+    let mut frames = Vec::with_capacity(messages.len());
     for message in messages {
-        frame(&message.address, Arg::Str(message.text.clone()), &mut body)?;
+        let mut framed = Vec::new();
+        frame(
+            &message.address,
+            Arg::Str(message.text.clone()),
+            &mut framed,
+        )?;
+        frames.push(framed);
     }
 
     let unreachable =
@@ -139,9 +170,15 @@ fn send(host: &str, port: u16, messages: &[EosMessage]) -> Result<EosReport, Com
     stream.write_all(&live).map_err(io)?;
     // An older command line may come first, so the wait is for a Live one.
     let is_cmd = |m: &Message| m.address == "/eos/out/cmd";
-    let heard = read_replies(&mut stream, &mut decoder, LIVE_WAIT, false, |m| {
-        is_cmd(m) && text_of(m).is_some_and(|t| t.starts_with("LIVE:"))
-    })?;
+    let mut heard = Vec::new();
+    read_replies(
+        &mut stream,
+        &mut decoder,
+        &mut heard,
+        LIVE_WAIT,
+        false,
+        |m| is_cmd(m) && text_of(m).is_some_and(|t| t.starts_with("LIVE:")),
+    )?;
     let mode = heard
         .iter()
         .rev()
@@ -155,8 +192,22 @@ fn send(host: &str, port: u16, messages: &[EosMessage]) -> Result<EosReport, Com
         ));
     }
 
-    stream.write_all(&body).map_err(io)?;
-    let errors = read_replies(&mut stream, &mut decoder, REPLY_LIMIT, true, |_| false)?
+    heard.clear();
+    for framed in &frames {
+        stream.write_all(framed).map_err(io)?;
+        drain_ready(&mut stream, &mut decoder, &mut heard).map_err(io)?;
+    }
+    // shortcut: a fixed window, so a very long list to a slow console may come back incomplete;
+    // scale it with the message count if part 2 sees that.
+    let complete = read_replies(
+        &mut stream,
+        &mut decoder,
+        &mut heard,
+        REPLY_LIMIT,
+        true,
+        |_| false,
+    )?;
+    let errors = heard
         .iter()
         .filter(|m| is_cmd(m))
         .filter_map(refusal)
@@ -164,6 +215,7 @@ fn send(host: &str, port: u16, messages: &[EosMessage]) -> Result<EosReport, Com
     Ok(EosReport {
         sent: messages.len(),
         errors,
+        complete,
     })
 }
 
@@ -247,7 +299,8 @@ mod tests {
             report,
             EosReport {
                 sent: 2,
-                errors: vec![]
+                errors: vec![],
+                complete: true,
             }
         );
         let got = heard.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -297,6 +350,44 @@ mod tests {
         assert_eq!(error.code, "notLive");
         let got = heard.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(got.iter().all(|m| m.address == "/eos/key/live"));
+    }
+
+    /// Answers every command with a long line: a sender that reads nothing until the end fills
+    /// both socket buffers, and then neither side moves.
+    #[test]
+    fn a_long_list_to_a_chatty_console_goes_through_whole() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (done, heard) = mpsc::channel();
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut decoder = SlipDecoder::default();
+            let mut count = 0;
+            let mut buf = [0; 512];
+            let long = format!("LIVE: {}", "x".repeat(240));
+            while let Ok(n @ 1..) = stream.read(&mut buf) {
+                for packet in decoder.push(&buf[..n]) {
+                    let message = decode(&packet).unwrap().remove(0);
+                    match &message.args[..] {
+                        [Arg::Float(v)] if *v == 0.0 => reply(&mut stream, "LIVE: ", 0),
+                        [Arg::Str(_)] => {
+                            count += 1;
+                            reply(&mut stream, &long, 0);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            done.send(count).unwrap();
+        });
+        // About 11 MB each way, past what the loopback buffers hold.
+        let count = 40_000;
+        let messages: Vec<EosMessage> = (0..count)
+            .map(|i| message("/eos/newcmd", &format!("{i} {}", "y".repeat(240))))
+            .collect();
+        let report = send("127.0.0.1", port, &messages).unwrap();
+        assert_eq!((report.sent, report.complete), (count, true));
+        assert_eq!(heard.recv_timeout(Duration::from_secs(30)).unwrap(), count);
     }
 
     #[test]

@@ -52,6 +52,12 @@ export function eosMessages(
       cmd(`Cue ${list} / Execute Timecode ${list} #`),
     );
     const numbers = consoleCueNumbers(timed.map(({ cue }) => cue));
+    // Allowed, since cues of different types may share a number, but both fire the one Eos cue.
+    const uses = new Map<string, number>();
+    for (const number of numbers.values()) uses.set(number, (uses.get(number) ?? 0) + 1);
+    for (const [number, count] of uses) {
+      if (count > 1) warnings.push(`duplicate-number:${track.name}:${number}`);
+    }
     timed.forEach(({ cue, position }, i) => {
       const number = numbers.get(cue.id) ?? "";
       const time = formatTimecode(timecodeFromFrameNumber(position, rate));
