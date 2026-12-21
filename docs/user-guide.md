@@ -45,6 +45,11 @@ it goes wrong is in the README, for each system:
 - [Report a problem](../README.md#report-a-problem)
 - [Try a release on real equipment](../README.md#try-a-release-on-real-equipment)
 
+The `.msi` installs Cuebo for every user of the computer, so it needs administrator rights. To
+install it silently, run it with those rights, for example in PowerShell:
+`Start-Process msiexec -Verb RunAs -ArgumentList '/i Cuebo_0.2.0_x64_en-US.msi /qn'`. Run with `/qn` and without
+them, it fails with code 1603 (Error 1925), and Windows shows no UAC prompt.
+
 ### What the system asks the first time
 
 The first time Cuebo uses some parts of the computer, the system asks you. Say yes to
