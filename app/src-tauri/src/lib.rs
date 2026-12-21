@@ -5,6 +5,7 @@ mod bundle;
 mod commands;
 mod export;
 mod log;
+mod main_window;
 mod menu;
 mod meter;
 mod osc_in;
@@ -47,6 +48,7 @@ pub fn run() {
         })
         .on_page_load(meter::on_page_load)
         .setup(|app| {
+            main_window::fit_to_screen(app);
             let handle = app.handle();
             log::open(handle);
             let settings = commands::read_settings(handle).unwrap_or_default();
