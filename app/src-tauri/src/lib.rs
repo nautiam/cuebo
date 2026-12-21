@@ -49,9 +49,7 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle();
             log::open(handle);
-            let settings = commands::config_dir(handle)
-                .map(|dir| settings::load(&dir))
-                .unwrap_or_default();
+            let settings = commands::read_settings(handle).unwrap_or_default();
             app.manage(video::window::VideoPlace::new(
                 settings.video.window.clone(),
             ));

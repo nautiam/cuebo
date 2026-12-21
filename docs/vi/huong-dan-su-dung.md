@@ -2331,6 +2331,9 @@ còn), thông báo còn có nút **Bỏ khỏi danh sách**.
 - **Cài đặt và danh sách gần đây trở về mặc định.** File `settings.json` hỏng tới mức
   không đọc được. Cuebo đổi tên nó thành `settings.bad.json`, không báo gì, và bắt đầu
   lại. Nếu chỉ một phần của file sai thì chỉ phần đó trở về mặc định.
+- **Cài đặt báo *Không đọc được cài đặt*.** File `settings.json` vẫn còn nhưng Cuebo không
+  mở được, chẳng hạn khi một chương trình khác đang giữ nó. Cuebo chạy với giá trị mặc định
+  và không ghi đè lên file cho tới khi mở lại và đọc được.
 - **Track dài mất vài giây mới hiện dạng sóng.** Cuebo đọc cả file một lượt để vẽ.
   Trong lúc đó có dòng *Đang đọc file nhạc…*.
 - **Trên macOS, hãy chắc là đã lưu trước khi thoát từ Dock.** Thoát bằng menu hoặc

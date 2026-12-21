@@ -1117,19 +1117,26 @@ fn section<T: DeserializeOwned + Default>(
         .unwrap_or_default()
 }
 
-/// Never fails: a missing or unreadable file gives the defaults, and a file that is not a JSON
-/// object is moved to settings.bad.json so the next save does not destroy it. A section that
-/// cannot be read falls back to its defaults alone, so one bad value keeps the rest.
+/// For what only reads the settings: a file that cannot be read gives the defaults.
 pub fn load(dir: &Path) -> Settings {
+    read(dir).unwrap_or_default()
+}
+
+/// Only a missing file gives the defaults: one there that cannot be read, say locked by another
+/// program, is an error, so its settings are not lost. A file that is not a JSON object is moved
+/// to settings.bad.json; a section that cannot be read falls back alone.
+pub fn read(dir: &Path) -> io::Result<Settings> {
     let file = dir.join(FILE);
-    let Ok(bytes) = fs::read(&file) else {
-        return Settings::default();
+    let bytes = match fs::read(&file) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Settings::default()),
+        Err(error) => return Err(error),
     };
     let Ok(serde_json::Value::Object(map)) = serde_json::from_slice(&bytes) else {
         let _ = fs::rename(&file, dir.join(BAD_FILE));
-        return Settings::default();
+        return Ok(Settings::default());
     };
-    Settings {
+    Ok(Settings {
         language: section(&map, "language"),
         recent_projects: section(&map, "recentProjects"),
         track_defaults: section(&map, "trackDefaults"),
@@ -1145,10 +1152,15 @@ pub fn load(dir: &Path) -> Settings {
         osc: section(&map, "osc"),
         video: section(&map, "video"),
     }
-    .repaired()
+    .repaired())
 }
 
 pub fn save(dir: &Path, settings: &Settings) -> io::Result<()> {
+    // Settings that could not be read were never loaded: writing would lose them.
+    match fs::read(dir.join(FILE)) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
     write_file(
         dir,
         serde_json::to_string_pretty(&settings.clone().repaired())?,
@@ -1565,6 +1577,37 @@ mod tests {
             fs::read_to_string(dir.path().join("settings.bad.json")).unwrap(),
             r#"["vi"]"#
         );
+    }
+
+    #[test]
+    fn a_settings_file_that_cannot_be_read_is_an_error_not_the_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        // A folder where the file should be cannot be read as one on any system.
+        fs::create_dir(dir.path().join("settings.json")).unwrap();
+        assert!(read(dir.path()).is_err());
+        assert_eq!(
+            read(&dir.path().join("not-made-yet")).unwrap(),
+            Settings::default()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_settings_file_that_cannot_be_read_is_not_written_over() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        fs::write(&file, r#"{"language":"vi"}"#).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads it anyway: nothing to check then.
+        let readable = fs::read(&file).is_ok();
+        let saved = save(dir.path(), &Settings::default());
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        if readable {
+            return;
+        }
+        assert_eq!(saved.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read_to_string(&file).unwrap(), r#"{"language":"vi"}"#);
     }
 
     #[test]
