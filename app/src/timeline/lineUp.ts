@@ -49,11 +49,14 @@ export function barSpan(
   durationSeconds: number | null,
   lastSample: number,
 ): { left: number; width: number } {
-  const left = xAtSample(view, offsetSeconds * sampleRate);
-  const end =
+  // Browsers clamp a CSS length near 33.5M px, which a deep zoom passes: cut off out of sight.
+  const inReach = (x: number) => Math.min(2 * view.widthPx, Math.max(-view.widthPx, x));
+  const left = inReach(xAtSample(view, offsetSeconds * sampleRate));
+  const end = inReach(
     durationSeconds === null
       ? xAtSample(view, lastSample)
-      : xAtSample(view, (offsetSeconds + durationSeconds) * sampleRate);
+      : xAtSample(view, (offsetSeconds + durationSeconds) * sampleRate),
+  );
   return { left, width: Math.max(end - left, MIN_BAR_PX) };
 }
 

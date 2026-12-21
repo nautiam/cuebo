@@ -47,6 +47,19 @@ test("a bar runs from its offset for the length of the video, or to the end of t
   expect(late.width).toBeGreaterThanOrEqual(8);
 });
 
+test("a bar far out of view at deep zoom stays within what a browser draws", () => {
+  // Browsers clamp a CSS length near 33.5M px: one sample a pixel, 14 min into a long video.
+  const view = { startSample: 40_000_000, samplesPerPixel: 1, widthPx: 800 };
+  const into = barSpan(view, 48000, 0, 40_000_500 / 48000, 80_000_000);
+  expect(into.left).toBeGreaterThan(-30_000_000);
+  expect(into.left).toBeLessThanOrEqual(0);
+  expect(into.left + into.width).toBeCloseTo(500, 6);
+  const past = barSpan(view, 48000, 40_000_200 / 48000, 3600, 400_000_000);
+  expect(past.left).toBeCloseTo(200, 6);
+  expect(past.left + past.width).toBeLessThan(30_000_000);
+  expect(past.left + past.width).toBeGreaterThanOrEqual(view.widthPx);
+});
+
 test("a slot's view is the main view moved by its offset, in the slot's own samples", () => {
   const view = { startSample: 96000, samplesPerPixel: 480, widthPx: 800 };
   // Two seconds into a 48 kHz track, a 44.1 kHz file that starts one second late is 1 s in.
