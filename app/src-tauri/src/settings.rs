@@ -722,8 +722,20 @@ impl From<serde_json::Value> for OscListen {
             interface: section(&map, "interface"),
             // A port that does not fit 16 bits reads as 0, which repair turns into the default.
             port: section(&map, "port"),
-            allowed: section(&map, "allowed"),
+            allowed: allowed_list(map.get("allowed")),
         }
+    }
+}
+
+/// Anything there but a list of texts still counts, so it cannot read as the empty list that
+/// takes every sender.
+fn allowed_list(value: Option<&serde_json::Value>) -> Vec<String> {
+    let text =
+        |one: &serde_json::Value| one.as_str().map_or_else(|| one.to_string(), str::to_string);
+    match value {
+        None | Some(serde_json::Value::Null) => Vec::new(),
+        Some(serde_json::Value::Array(list)) => list.iter().map(text).collect(),
+        Some(other) => vec![text(other)],
     }
 }
 
@@ -2429,6 +2441,21 @@ mod tests {
             settings.osc.listen.allowed,
             vec!["console.local".to_string(), "10.0.0".to_string()]
         );
+    }
+
+    #[test]
+    fn allowed_senders_that_are_not_a_list_of_texts_are_not_an_empty_list() {
+        let allowed = |value: &str| {
+            let (settings, _dir) = load_text(&format!(
+                r#"{{ "osc": {{ "listen": {{ "allowed": {value} }} }} }}"#
+            ));
+            settings.osc.listen.allowed
+        };
+        assert_eq!(allowed(r#""console.local""#), ["console.local"]);
+        assert_eq!(allowed("5"), ["5"]);
+        assert_eq!(allowed(r#"["10.0.0.7", 5]"#), ["10.0.0.7"]);
+        assert_eq!(allowed(r#"[5, true]"#), ["5", "true"]);
+        assert!(allowed("null").is_empty());
     }
 
     #[test]
