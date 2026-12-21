@@ -4264,11 +4264,15 @@ impl Control {
             // No core renders the new link: a run on would wait for it to take its commands, and
             // stay playing, until the operator stops.
             self.install(None, link, SILENT_RATE, kept, false, None);
-            // Nor does a core tell it stood: it stops where it was heard, as a hold would.
+            // Nor does a core tell it stood: it stops where the run on would have been heard, as
+            // a hold would. The Play it waited for went with it.
             let mut state = lock(&self.public.state).clone();
-            if state.status == Status::Playing {
-                state.status = Status::Paused;
-                state.position_samples = kept.unwrap_or(state.position_samples);
+            if state.status == Status::Playing || state.play_pending {
+                if state.status == Status::Playing {
+                    state.status = Status::Paused;
+                    state.position_samples = kept.unwrap_or(state.position_samples);
+                }
+                state.play_pending = false;
                 state.heard_at_unix_ms = None;
                 state.seq = state.seq.max(self.sent_seq);
                 self.send_state(state.clone(), true);

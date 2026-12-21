@@ -431,11 +431,16 @@ fn held_as_paused(played: bool) -> bool {
     control.told_paused
 }
 
-/// Slot 1 lost mid-play and the silent clock would not start: no core renders, so the transport
-/// does not stay playing until the operator stops it.
-#[test]
-fn a_run_on_with_no_silent_clock_does_not_stay_playing() {
-    let (mut control, mut renderer, _) = control_on_hand();
+/// As silent_clock hands back when Silent::start fails.
+fn no_silent_clock(control: &mut Control) -> (Option<Output>, Link) {
+    control.device_problem = Some(Problem::DeviceOpen(
+        "the silent clock could not start: refused".into(),
+    ));
+    (None, Link::new(SILENT_RATE, SILENT_CHANNELS, 0).0)
+}
+
+/// "t", a second long, loaded on the core and rendered once.
+fn loaded_t(control: &mut Control, renderer: &mut Renderer, play: bool) {
     let mut out = vec![0.0; 2 * 480];
     let frames = 48_000;
     let track = Arc::new(LoadedTrack {
@@ -478,29 +483,59 @@ fn a_run_on_with_no_silent_clock_does_not_stay_playing() {
         seq: 1,
         track: Some(track),
     });
-    control.send(Command::Play { seq: 2 });
+    if play {
+        control.send(Command::Play { seq: 2 });
+    }
     renderer.render(&mut out, 1_000_000_000);
     control.report();
+}
+
+/// Slot 1 lost mid-play and the silent clock would not start: no core renders, so the transport
+/// does not stay playing until the operator stops it, and the app is told it stopped.
+#[test]
+fn a_run_on_with_no_silent_clock_does_not_stay_playing() {
+    let (mut control, mut renderer, told) = control_on_hand();
+    loaded_t(&mut control, &mut renderer, true);
     assert!(control.playing());
-    // As silent_clock hands back when Silent::start fails.
-    control.run_on(|control| {
-        control.device_problem = Some(Problem::DeviceOpen(
-            "the silent clock could not start: refused".into(),
-        ));
-        (None, Link::new(SILENT_RATE, SILENT_CHANNELS, 0).0)
-    });
+    let before = lock(&control.public.state).clone();
+    assert_eq!(before.status, Status::Playing);
+    control.run_on(no_silent_clock);
     std::thread::sleep(Duration::from_millis(200));
     for _ in 0..3 {
         control.report();
     }
     assert!(!control.playing(), "still playing with no core");
+    assert!(control.clock_after.is_none());
     assert_ne!(lock(&control.public.state).status, Status::Playing);
+    let last = told.lock().unwrap().last().cloned().expect("nothing told");
+    assert_eq!(
+        (last.status, last.heard_at_unix_ms, last.play_pending),
+        (Status::Paused, None, false)
+    );
+    assert!(last.seq >= control.sent_seq);
+    // Where the run on would have been heard: past what was told, by less than its lead.
+    let ran = last.position_samples - before.position_samples;
+    assert!((0..48_000 / 5).contains(&ran), "stopped {ran} on");
     assert!(
         matches!(&control.device_problem, Some(Problem::DeviceOpen(why))
             if why.starts_with("the silent clock could not start")),
         "{:?}",
         control.device_problem
     );
+}
+
+/// A Play waiting while slot 1 stood is dropped with the run on: the app is not left showing
+/// it pending.
+#[test]
+fn a_run_on_with_no_silent_clock_drops_a_waiting_play() {
+    let (mut control, mut renderer, told) = control_on_hand();
+    loaded_t(&mut control, &mut renderer, false);
+    control.waiting_play = Some(3);
+    lock(&control.public.state).play_pending = true;
+    control.run_on(no_silent_clock);
+    let last = told.lock().unwrap().last().cloned();
+    assert_eq!(last.map(|state| state.play_pending), Some(false));
+    assert!(!lock(&control.public.state).play_pending);
 }
 
 fn short(id: &str) -> TrackSpec {
