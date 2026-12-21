@@ -7,7 +7,7 @@ use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::{sleep, JoinHandle};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use cuebo_engine::chase::{ChaseConfig, InputProblem, TimecodeSample, TimecodeSource};
@@ -678,6 +678,16 @@ const FAKE_LATE: Duration = Duration::from_millis(5);
 thread_local! {
     /// How far past its tolerance a timing check missed, in this run.
     static MISSED_BY: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    /// How much later than asked the test thread woke at worst, in this run.
+    static WOKE_LATE: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+}
+
+/// As `std::thread::sleep`, keeping how late the thread woke: a test thread held back measures
+/// that much more than the engine did (#72).
+fn sleep(wait: Duration) {
+    let asleep = Instant::now();
+    std::thread::sleep(wait);
+    WOKE_LATE.set(WOKE_LATE.get().max(asleep.elapsed().saturating_sub(wait)));
 }
 
 /// Asserts `|error| <= tolerance`, both in seconds, telling `on_time` by how much it missed.
@@ -694,6 +704,7 @@ fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
 fn on_time(test: impl Fn(&Arc<Socket>)) {
     for run in 1..=3 {
         MISSED_BY.set(Duration::ZERO);
+        WOKE_LATE.set(Duration::ZERO);
         let socket = Arc::new(Socket {
             listed: AtomicBool::new(true),
             opens: AtomicUsize::new(0),
@@ -706,21 +717,22 @@ fn on_time(test: impl Fn(&Arc<Socket>)) {
         let result = std::panic::catch_unwind(AssertUnwindSafe(|| test(&socket)));
         stop.store(true, Ordering::SeqCst);
         watch.join().unwrap();
-        let late = Duration::from_nanos(socket.worst_late_ns.load(Ordering::SeqCst));
+        let late =
+            Duration::from_nanos(socket.worst_late_ns.load(Ordering::SeqCst)).max(WOKE_LATE.get());
         match result {
             Ok(()) => return,
             Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
             // One stall holds back both a clock and what it drives, so a miss of up to twice the
             // lateness seen is the machine's (macOS CI, #72).
             Err(panic) if MISSED_BY.get() >= late * 2 => std::panic::resume_unwind(panic),
-            Err(_) => eprintln!("run {run}: the fake was {late:?} late"),
+            Err(_) => eprintln!("run {run}: the fake or the test was {late:?} late"),
         }
     }
     // Past libtest's capture, which shows only what failing tests print.
     let test = std::thread::current().name().unwrap_or("?").to_string();
     let _ = writeln!(
         std::io::stderr(),
-        "{test} not checked: the fake was late in every run"
+        "{test} not checked: the fake or the test was late in every run"
     );
 }
 

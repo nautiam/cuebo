@@ -7,7 +7,7 @@ use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::{sleep, JoinHandle};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cuebo_engine::chase::{ChaseConfig, InputProblem, SampleKind, TimecodeSample, TimecodeSource};
@@ -104,9 +104,11 @@ impl Drop for SilentLate<'_> {
 }
 
 /// A sleep of the test thread: woken late, what it looks at next is late too.
-fn nap(wait: Duration) {
+/// As `std::thread::sleep`, keeping how late the thread woke: a test thread held back measures
+/// that much more than the engine did (#72).
+fn sleep(wait: Duration) {
     let asleep = Instant::now();
-    sleep(wait);
+    std::thread::sleep(wait);
     let late = asleep.elapsed().saturating_sub(wait).as_nanos() as u64;
     LOOKED_LATE.with(|worst| worst.set(worst.get().max(late)));
 }
@@ -136,7 +138,7 @@ fn on_time(test: impl Fn(&Arc<Fake>)) {
                 std::panic::resume_unwind(panic)
             }
             Err(_) => {
-                eprintln!("run {run}: the fake was {late:?} late, the silent clock {silent:?}")
+                eprintln!("run {run}: the fake or the test was {late:?} late, the silent clock {silent:?}")
             }
         }
     }
@@ -458,10 +460,10 @@ fn a_loss_with_a_delay(fake: &Arc<Fake>) {
     let engine = playing_long_after(fake, &rates, Duration::from_millis(200));
     // Wanted from the next pause on: the run on keeps the delay applied.
     engine.set_output_delay(Duration::from_millis(100));
-    nap(Duration::from_millis(600));
+    sleep(Duration::from_millis(600));
     let (before, at) = (seconds_in(&engine), Instant::now());
     lose(&engine, fake);
-    nap(Duration::from_millis(400));
+    sleep(Duration::from_millis(400));
     let moved = seconds_in(&engine) - before;
     let elapsed = at.elapsed().as_secs_f64();
     // Two reads of `state()` may each lag a 15.6 ms timer tick; a wrong D is 100 ms off.
@@ -589,11 +591,11 @@ fn a_go_during_a_stall(fake: &Arc<Fake>) {
     engine.play(4);
     let until = Instant::now() + Duration::from_secs(4);
     while engine.status().device.is_some() && Instant::now() < until {
-        nap(Duration::from_millis(10));
+        sleep(Duration::from_millis(10));
     }
     let lost = Instant::now();
     assert!(engine.status().device.is_none(), "not lost");
-    nap(Duration::from_millis(300));
+    sleep(Duration::from_millis(300));
     let state = engine.state();
     assert_eq!(state.track_id.as_deref(), Some("b"));
     assert_eq!(state.status, Status::Playing);
@@ -646,11 +648,11 @@ fn a_go_waiting_for_its_music_during_a_stall(fake: &Arc<Fake>) {
     engine.play(4);
     let until = Instant::now() + Duration::from_secs(4);
     while engine.status().device.is_some() && Instant::now() < until {
-        nap(Duration::from_millis(10));
+        sleep(Duration::from_millis(10));
     }
     let lost = Instant::now();
     assert!(engine.status().device.is_none(), "not lost");
-    nap(Duration::from_millis(300));
+    sleep(Duration::from_millis(300));
     let state = engine.state();
     assert_eq!(state.track_id.as_deref(), Some("b"));
     assert_eq!(state.status, Status::Playing);
@@ -682,11 +684,11 @@ fn a_seek_in_a_cue_loaded_during_a_stall(fake: &Arc<Fake>) {
     engine.play(5);
     let until = Instant::now() + Duration::from_secs(4);
     while engine.status().device.is_some() && Instant::now() < until {
-        nap(Duration::from_millis(10));
+        sleep(Duration::from_millis(10));
     }
     let lost = Instant::now();
     assert!(engine.status().device.is_none(), "not lost");
-    nap(Duration::from_millis(300));
+    sleep(Duration::from_millis(300));
     let state = engine.state();
     assert_eq!(state.track_id.as_deref(), Some("b"));
     assert_eq!(state.status, Status::Playing);
@@ -721,11 +723,11 @@ fn a_seek_during_a_stall(fake: &Arc<Fake>) {
     engine.seek(3, 300_000);
     let until = Instant::now() + Duration::from_secs(4);
     while engine.status().device.is_some() && Instant::now() < until {
-        nap(Duration::from_millis(10));
+        sleep(Duration::from_millis(10));
     }
     let lost = Instant::now();
     assert!(engine.status().device.is_none(), "not lost");
-    nap(Duration::from_millis(300));
+    sleep(Duration::from_millis(300));
     let state = engine.state();
     assert_eq!(state.status, Status::Playing);
     assert_eq!(state.seq, 3);
@@ -1025,7 +1027,7 @@ fn lose(engine: &Engine, fake: &Fake) {
     health.lose("unplugged".into());
     let until = Instant::now() + Duration::from_secs(1);
     while engine.status().device.is_some() && Instant::now() < until {
-        nap(Duration::from_millis(5));
+        sleep(Duration::from_millis(5));
     }
     assert!(engine.status().device.is_none());
 }
@@ -1360,7 +1362,7 @@ fn plays_on_standing(engine: &Engine, long: Duration) -> Duration {
             longest = longest.max(changed.elapsed());
             (last, changed) = (state.position_samples, Instant::now());
         }
-        nap(Duration::from_millis(2));
+        sleep(Duration::from_millis(2));
     }
     let moved = seconds_in(engine) - before;
     let elapsed = at.elapsed().as_secs_f64();
@@ -1446,7 +1448,7 @@ fn told_behind(engine: &Engine, origin: Instant, long: Duration) -> f64 {
             least = least.min(behind);
             last = position;
         }
-        nap(Duration::from_millis(1));
+        sleep(Duration::from_millis(1));
     }
     least
 }
@@ -1470,7 +1472,7 @@ fn an_invalidated_stream_comes_back_on_the_line_it_ran_on() {
                     && !Arc::ptr_eq(fake.health.lock().unwrap().as_ref().unwrap(), &first))
                 {
                     within(began.elapsed().as_secs_f64(), 2.0, "not back");
-                    nap(Duration::from_millis(2));
+                    sleep(Duration::from_millis(2));
                 }
                 // Until the new core is heard the line is told; never ahead of it.
                 let early = told_behind(&engine, origin, Duration::from_millis(100));
@@ -1506,7 +1508,7 @@ fn told(engine: &Engine, long: Duration) -> Vec<(Instant, i64)> {
     let mut seen = Vec::new();
     while from.elapsed() < long {
         seen.push((Instant::now(), engine.state().position_samples));
-        nap(Duration::from_millis(2));
+        sleep(Duration::from_millis(2));
     }
     seen
 }
@@ -1571,7 +1573,7 @@ fn a_loop_round_just_after_a_loss(fake: &Arc<Fake>) {
     let to_go =
         Duration::from_secs_f64(((b - 2_400 - moving.position_samples) as f64 / 48_000.0).max(0.0));
     // Woken late, it is lost past B, round the loop already.
-    nap(to_go);
+    sleep(to_go);
     lose(&engine, fake);
     let seen = told(&engine, Duration::from_millis(500));
     let outside = seen.iter().find(|&&(_, at)| !(a..b).contains(&at));
@@ -1682,11 +1684,11 @@ fn a_pause_and_a_play_on_a_core_that_stands_never_go_back() {
         let seen = std::thread::scope(|scope| {
             scope.spawn(|| {
                 fake.stalled.store(true, Ordering::SeqCst);
-                nap(Duration::from_millis(60));
+                sleep(Duration::from_millis(60));
                 engine.pause(3);
-                nap(Duration::from_millis(30));
+                sleep(Duration::from_millis(30));
                 engine.play(4);
-                nap(Duration::from_millis(60));
+                sleep(Duration::from_millis(60));
                 fake.stalled.store(false, Ordering::SeqCst);
             });
             told(&engine, Duration::from_millis(800))
@@ -1723,9 +1725,9 @@ fn a_seek_on_a_core_that_stands_never_goes_back() {
         let seen = std::thread::scope(|scope| {
             scope.spawn(|| {
                 fake.stalled.store(true, Ordering::SeqCst);
-                nap(Duration::from_millis(60));
+                sleep(Duration::from_millis(60));
                 engine.seek(3, to);
-                nap(Duration::from_millis(60));
+                sleep(Duration::from_millis(60));
                 fake.stalled.store(false, Ordering::SeqCst);
             });
             told(&engine, Duration::from_millis(800))
@@ -1895,12 +1897,12 @@ fn across_the_end(
     }
     engine.play(2);
     wait_for(&engine, |state| state.status == Status::Playing);
-    nap(Duration::from_millis(1_000));
+    sleep(Duration::from_millis(1_000));
     let before = line_of(&engine.state());
     let end = span.map_or(96_000, |(_, b)| b as i64);
     let until = Instant::now() + Duration::from_secs(2);
     while engine.state().position_samples < end - 48 * 20 && Instant::now() < until {
-        nap(Duration::from_millis(1));
+        sleep(Duration::from_millis(1));
     }
     let watching = AtomicBool::new(true);
     let most_in_a = std::thread::scope(|scope| {
@@ -1998,7 +2000,7 @@ fn a_pause_while_a_run_on_waits_for_the_next_track_keeps_it_paused() {
         let run = stalled_once_heard(fake, 96_100, Duration::ZERO, b_sounds, |engine, fake| {
             lose(engine, fake);
             engine.pause(3);
-            nap(Duration::from_millis(400));
+            sleep(Duration::from_millis(400));
         });
         assert_eq!(run.after.status, Status::Paused, "{:?}", run.after);
         within(
@@ -2026,7 +2028,7 @@ fn a_pause_once_a_waited_run_on_is_due_stops_where_the_line_is() {
                 read.set(Instant::now());
                 state.track_id.as_deref() == Some("b") && state.position_samples >= 14_400
             });
-            // Late from the read to the pause, it pauses that much further on: late as a nap is.
+            // Late from the read to the pause, it pauses that much further on: late as a sleep is.
             let late = read.get().elapsed().as_nanos() as u64;
             LOOKED_LATE.with(|worst| worst.set(worst.get().max(late)));
             engine.pause(3);
@@ -2054,7 +2056,7 @@ fn a_play_while_a_run_on_waits_for_the_next_track_keeps_it_on_the_line() {
         let run = stalled_once_heard(fake, a, Duration::ZERO, b_sounds, |engine, fake| {
             lose(engine, fake);
             engine.play(3);
-            nap(Duration::from_millis(400));
+            sleep(Duration::from_millis(400));
         });
         assert_eq!(run.after.status, Status::Playing, "{:?}", run.after);
         let off = line_of_after(&run.after, a) - run.before;
@@ -2081,7 +2083,7 @@ fn a_seek_while_a_run_on_waits_for_the_next_track_plays_on_from_there_at_once() 
                 .as_secs_f64()
                 * 1e3;
             engine.seek(3, to);
-            nap(Duration::from_millis(400));
+            sleep(Duration::from_millis(400));
         });
         assert_eq!(run.after.track_id.as_deref(), Some("b"), "{:?}", run.after);
         // First heard a silent clock's lead after it was sent.
@@ -2105,10 +2107,10 @@ fn back_while_a_run_on_waits(fake: &Arc<Fake>, back_ns: u64) {
         let health = fake.health.lock().unwrap().clone().unwrap();
         fake.latency_ns.store(back_ns, Ordering::SeqCst);
         health.invalidate("the sample rate changed".into());
-        nap(Duration::from_millis(20));
+        sleep(Duration::from_millis(20));
         fake.stalls_once_heard.store(false, Ordering::SeqCst);
         fake.stalled.store(false, Ordering::SeqCst);
-        nap(Duration::from_millis(600));
+        sleep(Duration::from_millis(600));
         assert!(engine.status().device.is_some(), "not back");
     });
     assert_eq!(run.after.status, Status::Playing, "{:?}", run.after);
@@ -2173,7 +2175,7 @@ fn a_device_heard_late_lost_as_b_began_with_b_slow_again_plays_it_on() {
                     fake.stalls_once_heard.store(false, Ordering::SeqCst);
                     fake.stalled.store(false, Ordering::SeqCst);
                     // Past the run on's wait and the music of "b", short of the device coming back.
-                    nap(Duration::from_millis(290));
+                    sleep(Duration::from_millis(290));
                     silent = Some(engine.state());
                     found_again(engine, fake);
                     drop(stop);
@@ -2273,14 +2275,14 @@ fn stalled_once_heard(
     fake.stalls_once_heard.store(true, Ordering::SeqCst);
     engine.play(2);
     wait_for(&engine, |state| state.status == Status::Playing);
-    nap(Duration::from_millis(1_000));
+    sleep(Duration::from_millis(1_000));
     let before = line_of(&engine.state());
     let until = Instant::now() + Duration::from_secs(3);
     while !fake.stalled.load(Ordering::SeqCst) && Instant::now() < until {
-        nap(Duration::from_millis(1));
+        sleep(Duration::from_millis(1));
     }
     assert!(fake.stalled.load(Ordering::SeqCst), "never sounded");
-    nap(Duration::from_millis(20));
+    sleep(Duration::from_millis(20));
     let watching = AtomicBool::new(true);
     let most_in_a = std::thread::scope(|scope| {
         let watch = scope.spawn(|| most_told_in_a(&engine, &watching));
@@ -2321,7 +2323,7 @@ fn wait_for_up_to(
             eprintln!("waited {most:?} for nothing: {state:?}");
             return state;
         }
-        nap(Duration::from_millis(2));
+        sleep(Duration::from_millis(2));
     }
 }
 
@@ -2339,14 +2341,14 @@ fn most_told_in_a(engine: &Engine, watching: &AtomicBool) -> i64 {
 
 /// Plugs the fake in again 300 ms on, and waits another 300 ms once it is back.
 fn found_again(engine: &Engine, fake: &Fake) {
-    nap(Duration::from_millis(300));
+    sleep(Duration::from_millis(300));
     fake.unplugged.store(false, Ordering::SeqCst);
     let until = Instant::now() + Duration::from_secs(2);
     while engine.status().device.is_none() && Instant::now() < until {
-        nap(Duration::from_millis(5));
+        sleep(Duration::from_millis(5));
     }
     assert!(engine.status().device.is_some(), "not back");
-    nap(Duration::from_millis(300));
+    sleep(Duration::from_millis(300));
 }
 
 /// "a" into "b" on the fake, lost 100 ms before the end of "a" and found again; "b" decodes
@@ -2388,7 +2390,7 @@ fn lost_before_the_end_with_b_slow(
     engine.set_next(Some(named("b")), EndAction::PlayNext);
     engine.play(2);
     wait_for(&engine, |state| state.status == Status::Playing);
-    nap(Duration::from_millis(1_000));
+    sleep(Duration::from_millis(1_000));
     let before = line_of(&engine.state());
     let until = Instant::now() + Duration::from_secs(2);
     while engine.state().position_samples < 96_000 - 48 * lead_ms {
@@ -2397,7 +2399,7 @@ fn lost_before_the_end_with_b_slow(
             "never near the end: {:?}",
             engine.state()
         );
-        nap(Duration::from_millis(1));
+        sleep(Duration::from_millis(1));
     }
     let at = engine.state();
     assert!(
@@ -2416,7 +2418,7 @@ fn lost_before_the_end_with_b_slow(
         });
         lose(&engine, fake);
         if fails {
-            nap(Duration::from_millis(800));
+            sleep(Duration::from_millis(800));
         } else {
             found_again(&engine, fake);
         }
@@ -2508,7 +2510,7 @@ fn no_next_after_a_loss_near_the_end_stops_at_the_end() {
                 "never near the end: {:?}",
                 engine.state()
             );
-            nap(Duration::from_millis(1));
+            sleep(Duration::from_millis(1));
         }
         assert!(
             engine.state().position_samples < 96_000,
@@ -2533,12 +2535,12 @@ fn a_device_lost_while_paused_stays_paused_through_the_music_loaded_again() {
     engine.load(1, Some(named("a")));
     engine.play(2);
     wait_for(&engine, |state| state.status == Status::Playing);
-    nap(Duration::from_millis(300));
+    sleep(Duration::from_millis(300));
     engine.pause(3);
     let paused = wait_for(&engine, |state| state.status == Status::Paused);
     assert_eq!(paused.status, Status::Paused);
     lose(&engine, &fake);
-    nap(Duration::from_millis(300));
+    sleep(Duration::from_millis(300));
     let lost = engine.state();
     assert_eq!((lost.status, lost.seq), (Status::Paused, 3), "{lost:?}");
     found_again(&engine, &fake);
@@ -2570,13 +2572,13 @@ fn acted_on_while_the_music_loads_again(
     engine.load(1, Some(named("a")));
     engine.play(2);
     wait_for(&engine, |state| state.status == Status::Playing);
-    nap(Duration::from_millis(300));
+    sleep(Duration::from_millis(300));
     engine.pause(3);
     let paused = wait_for(&engine, |state| state.status == Status::Paused);
     if lose_it {
         lose(&engine, &fake);
     }
-    nap(Duration::from_millis(100));
+    sleep(Duration::from_millis(100));
     act(&engine);
     if lose_it {
         assert_eq!(
@@ -2588,9 +2590,9 @@ fn acted_on_while_the_music_loads_again(
     let until = Instant::now() + Duration::from_secs(3);
     while lose_it && rates.lock().unwrap().len() < 2 {
         assert!(Instant::now() < until, "never loaded again");
-        nap(Duration::from_millis(5));
+        sleep(Duration::from_millis(5));
     }
-    nap(Duration::from_millis(900));
+    sleep(Duration::from_millis(900));
     let state = engine.state();
     (engine, paused, state)
 }
@@ -2599,7 +2601,7 @@ fn acted_on_while_the_music_loads_again(
 fn a_play_while_the_music_loads_again_after_a_paused_loss_plays() {
     let (engine, _, state) = acted_on_while_the_music_loads_again(true, |engine| engine.play(4));
     assert_eq!((state.status, state.seq), (Status::Playing, 4), "{state:?}");
-    nap(Duration::from_millis(200));
+    sleep(Duration::from_millis(200));
     let on = engine.state();
     assert_eq!(on.status, Status::Playing, "{on:?}");
     assert!(
@@ -2665,22 +2667,22 @@ fn tracks_loaded_after_an_eject_are_not_held_paused_by_a_paused_loss_before() {
     engine.load(1, Some(named("a")));
     engine.play(2);
     wait_for(&engine, |state| state.status == Status::Playing);
-    nap(Duration::from_millis(300));
+    sleep(Duration::from_millis(300));
     engine.pause(3);
     wait_for(&engine, |state| state.status == Status::Paused);
     lose(&engine, &fake);
     let until = Instant::now() + Duration::from_secs(3);
     while rates.lock().unwrap().len() < 2 {
         assert!(Instant::now() < until, "never loaded again");
-        nap(Duration::from_millis(5));
+        sleep(Duration::from_millis(5));
     }
-    nap(Duration::from_millis(200));
+    sleep(Duration::from_millis(200));
     engine.load(4, None);
-    nap(Duration::from_millis(100));
+    sleep(Duration::from_millis(100));
     found_again(&engine, &fake);
     engine.load(5, Some(named("b")));
     engine.load(6, Some(named("c")));
-    nap(Duration::from_millis(500));
+    sleep(Duration::from_millis(500));
     let state = engine.state();
     assert_eq!(
         (state.status, state.track_id.as_deref()),
