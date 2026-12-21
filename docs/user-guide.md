@@ -2455,6 +2455,9 @@ gone), the message also offers **Remove from list**.
 - **Your settings and recent list are back to the defaults.** `settings.json` could not
   be read at all. Cuebo renamed it to `settings.bad.json`, without a message, and started
   fresh. If only one part of the file is wrong, only that part goes back to its defaults.
+- **Settings says *Your settings could not be read*.** `settings.json` is there but Cuebo
+  may not open it, for example while another program holds it. Cuebo runs on the defaults
+  and does not write over the file until it starts again and can read it.
 - **A long track takes a few seconds to show its waveform.** Cuebo reads the whole file
   once to draw it. *Reading audio…* shows meanwhile.
 - **On macOS, check that you saved before you quit from the Dock.** Quit from the menu

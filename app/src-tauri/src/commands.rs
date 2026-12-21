@@ -693,13 +693,19 @@ pub fn template_save(
     )?)
 }
 
+/// Set while the page runs on defaults because the file could not be read.
+static SETTINGS_UNREAD: AtomicBool = AtomicBool::new(false);
+
 #[tauri::command(async)]
-pub fn settings_load(app: AppHandle) -> Settings {
-    let mut settings = config_dir(&app)
-        .map(|dir| settings::load(&dir))
-        .unwrap_or_default();
+pub fn settings_load(app: AppHandle) -> Result<Settings, CommandError> {
+    let read = match config_dir(&app) {
+        Ok(dir) => settings::read(&dir),
+        Err(_) => Ok(Settings::default()),
+    };
+    SETTINGS_UNREAD.store(read.is_err(), Ordering::Relaxed);
+    let mut settings = read.map_err(|error| CommandError::new("io", error))?;
     settings.video.window = app.state::<VideoPlace>().lock().clone();
-    settings
+    Ok(settings)
 }
 
 #[tauri::command(async)]
@@ -722,10 +728,22 @@ pub fn settings_save(
         &app.state::<VideoPlace>(),
         || host.apply_saved(&settings),
         |settings| {
-            settings::save(&config_dir(&app)?, settings)
-                .map_err(|error| CommandError::new("io", error))
+            let unread = SETTINGS_UNREAD.load(Ordering::Relaxed);
+            write_settings(&config_dir(&app)?, settings, unread)
         },
     )
+}
+
+/// Not over a file that could not be read when the page loaded: it may be readable by now, and
+/// the page holds the defaults, not what is in it.
+fn write_settings(dir: &Path, settings: &Settings, unread: bool) -> Result<(), CommandError> {
+    if unread {
+        return Err(CommandError::new(
+            "io",
+            "the settings file could not be read, so it is not written over",
+        ));
+    }
+    settings::save(dir, settings).map_err(|error| CommandError::new("io", error))
 }
 
 /// The video window's place is the shell's: the page's copy may be older. It is read after the
@@ -1275,6 +1293,24 @@ mod tests {
             assert_eq!(error.code, "io", "{}", error.message);
             assert!(error.message.contains("project_save"), "{}", error.message);
         }
+    }
+
+    #[test]
+    fn settings_that_could_not_be_read_when_the_page_loaded_are_not_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        std::fs::write(&file, r#"{"language":"vi"}"#).unwrap();
+        let error = write_settings(dir.path(), &Settings::default(), true).unwrap_err();
+        assert_eq!(error.code, "io");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            r#"{"language":"vi"}"#
+        );
+        write_settings(dir.path(), &Settings::default(), false).unwrap();
+        assert_ne!(
+            std::fs::read_to_string(&file).unwrap(),
+            r#"{"language":"vi"}"#
+        );
     }
 
     #[test]

@@ -9,6 +9,9 @@ builds of `main` come from CI.
 
 ### Fixed
 
+- A settings file that is there but cannot be read, say while another program holds it, is
+  no longer written over with the defaults. Cuebo says the settings could not be read and
+  leaves the file alone until it starts again.
 - When timecode chase stops at the end of a section, the playhead stays on the frame it stops
   at. Before, it could run past that frame and then step back a little. Pause and Seek while
   chasing are sent once (#65).
