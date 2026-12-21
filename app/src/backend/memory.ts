@@ -356,16 +356,22 @@ export class MemoryBackend implements Backend {
     name: string,
     stamp: string,
     project: ProjectDocument,
-    key: string | null,
+    path: string | null,
   ): Promise<string> {
     const invalid = nameError(name);
     if (invalid) throw invalid;
     if (!STAMP.test(stamp))
       throw { code: "invalidName", message: "bad stamp" } satisfies BackendError;
     const folder = await this.backupFolder();
-    const path = joinPath(folder, `${name} ${stamp}.cuebo`);
-    this.backupList.push({ path, name, key, stamp, project: structuredClone(project) });
-    return path;
+    const written = joinPath(folder, `${name} ${stamp}.cuebo`);
+    this.backupList.push({
+      path: written,
+      name,
+      key: path,
+      stamp,
+      project: structuredClone(project),
+    });
+    return written;
   }
 
   async saveProject(

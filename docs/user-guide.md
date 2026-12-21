@@ -2210,7 +2210,8 @@ turn costs minutes and not the show.
   deleted. Only files with that name and a date and time are ever deleted; other files in
   the folder are left alone. Backups of another project are counted apart, also of one with
   the same file name in another folder; all untitled projects are counted together. Backups
-  named before Cuebo added the eight letters and digits are never deleted.
+  of a project with a file, named before Cuebo added the eight letters and digits, are
+  never deleted.
 - **Back Up Now** in Settings > Backup writes one at once, also with automatic backup off or
   nothing changed, and says where it went or why it could not. It is off on the start
   screen, where no project is open, and while the backup it started is being written. **Back

@@ -935,8 +935,9 @@ export interface Backend {
     signal?: AbortSignal,
   ): Promise<Float32Array>;
   /**
-   * Writes `<name> <stamp>.cuebo` in the backup folder, with 8 hex digits of `path` after the
-   * name when the project has a file; resolves to the path written.
+   * Writes `<name> <stamp>.cuebo` in the backup folder. With the project's file `path`, 8 hex
+   * digits made from it follow the name, so that each project has its own backups; resolves
+   * to the path written.
    */
   backupProject(
     name: string,

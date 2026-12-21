@@ -136,7 +136,9 @@ fn run_backup(
 ) -> Result<String, CommandError> {
     let dir = backup_dir(settings, data_dir);
     let name = match path {
+        // Checked whole, before the name is cut to make room for the digits.
         Some(path) => {
+            cuebo_project::safe_file_stem(name)?;
             let real = std::fs::canonicalize(path).map_or_else(
                 |_| path.to_owned(),
                 |real| real.to_string_lossy().into_owned(),
@@ -1614,6 +1616,17 @@ mod tests {
             &project(),
         );
         assert_eq!(bad_name.unwrap_err().code, "invalidName");
+        // Too long as sent, even though it would be cut to make room for the digits.
+        let long = "x".repeat(81);
+        let long = run_backup(
+            &settings,
+            data.path(),
+            &long,
+            Some("/x.cuebo"),
+            "2026-12-15 21.30.05",
+            &project(),
+        );
+        assert_eq!(long.unwrap_err().code, "invalidName");
         let bad_stamp = run_backup(&settings, data.path(), "Tour", None, "../x", &project());
         assert_eq!(bad_stamp.unwrap_err().code, "invalidName");
         // The folder is a file, so it cannot be made.
