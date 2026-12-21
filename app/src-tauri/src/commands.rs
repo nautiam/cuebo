@@ -696,14 +696,23 @@ pub fn template_save(
 /// Set while the page runs on defaults because the file could not be read.
 static SETTINGS_UNREAD: AtomicBool = AtomicBool::new(false);
 
-#[tauri::command(async)]
-pub fn settings_load(app: AppHandle) -> Result<Settings, CommandError> {
-    let read = match config_dir(&app) {
+/// Read at start and by the page: while the file could not be read, nothing writes it.
+pub(crate) fn read_settings(app: &AppHandle) -> std::io::Result<Settings> {
+    let read = match config_dir(app) {
         Ok(dir) => settings::read(&dir),
         Err(_) => Ok(Settings::default()),
     };
     SETTINGS_UNREAD.store(read.is_err(), Ordering::Relaxed);
-    let mut settings = read.map_err(|error| CommandError::new("io", error))?;
+    read
+}
+
+pub(crate) fn settings_unread() -> bool {
+    SETTINGS_UNREAD.load(Ordering::Relaxed)
+}
+
+#[tauri::command(async)]
+pub fn settings_load(app: AppHandle) -> Result<Settings, CommandError> {
+    let mut settings = read_settings(&app).map_err(|error| CommandError::new("io", error))?;
     settings.video.window = app.state::<VideoPlace>().lock().clone();
     Ok(settings)
 }
@@ -727,10 +736,7 @@ pub fn settings_save(
     saved_with_place(
         &app.state::<VideoPlace>(),
         || host.apply_saved(&settings),
-        |settings| {
-            let unread = SETTINGS_UNREAD.load(Ordering::Relaxed);
-            write_settings(&config_dir(&app)?, settings, unread)
-        },
+        |settings| write_settings(&config_dir(&app)?, settings, settings_unread()),
     )
 }
 

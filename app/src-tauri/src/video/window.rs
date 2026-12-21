@@ -366,6 +366,9 @@ pub fn save_place(app: &AppHandle) {
         return;
     };
     let _saving = settings::saving();
+    if crate::commands::settings_unread() {
+        return;
+    }
     let place = app.state::<VideoPlace>();
     let saved = place.lock();
     if let Err(error) = settings::save_video_window(&dir, &saved) {

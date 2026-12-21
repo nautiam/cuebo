@@ -1122,10 +1122,9 @@ pub fn load(dir: &Path) -> Settings {
     read(dir).unwrap_or_default()
 }
 
-/// A missing file gives the defaults; one that is there but cannot be read, say locked by
-/// another program, is an error, so that its settings are not lost to the defaults. A file that
-/// is not a JSON object is moved to settings.bad.json so the next save does not destroy it. A
-/// section that cannot be read falls back to its defaults alone, so one bad value keeps the rest.
+/// Only a missing file gives the defaults: one there that cannot be read, say locked by another
+/// program, is an error, so its settings are not lost. A file that is not a JSON object is moved
+/// to settings.bad.json; a section that cannot be read falls back alone.
 pub fn read(dir: &Path) -> io::Result<Settings> {
     let file = dir.join(FILE);
     let bytes = match fs::read(&file) {
