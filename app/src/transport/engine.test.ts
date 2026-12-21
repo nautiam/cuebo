@@ -611,6 +611,20 @@ test("takes over the next track when the engine moves on", () => {
   expect(fake.transport.getState().trackId).toBe("b");
 });
 
+test("a retime keeps the next track the engine has, which it may move on to before the next command", () => {
+  const fake = setup();
+  fake.transport.setNext(nextOne, "playNext");
+  fake.transport.seek(90000);
+  playing(fake, 90000);
+  // The same promise: the engine keeps it, so nothing more is sent.
+  fake.transport.load({ ...track, offsetFrames: 1800 }, { next: nextOne, endAction: "playNext" });
+  expect(fake.sent.at(-1)).toEqual(["load", 4, { ...track, offsetFrames: 1800 }]);
+  fake.transport.load({ ...track, offsetFrames: 3600 }, { next: null, endAction: "playNext" });
+  expect(fake.sent.slice(-2).map(([command]) => command)).toEqual(["load", "next"]);
+  fake.emit({ trackId: "b", status: "playing", positionSamples: -22000, sampleRate: 48000 });
+  expect(fake.transport.getState().trackId).toBe("b");
+});
+
 test("takes over the next track while it waits at the start of a play", () => {
   const fake = setup();
   fake.transport.setNext(nextOne, "playNext");

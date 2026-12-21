@@ -147,9 +147,18 @@ test("a new offset for the playing track is only a load: the engine keeps its mu
   const { transport, offset } = await syncedTrack();
   const calls: string[] = [];
   const { load, seek, play } = transport;
-  transport.load = (...args) => (calls.push("load"), load(...args));
-  transport.seek = (...args) => (calls.push("seek"), seek(...args));
-  transport.play = () => (calls.push("play"), play());
+  transport.load = (...args) => {
+    calls.push("load");
+    load(...args);
+  };
+  transport.seek = (...args) => {
+    calls.push("seek");
+    seek(...args);
+  };
+  transport.play = () => {
+    calls.push("play");
+    play();
+  };
   offset(1800);
   expect(calls).toEqual(["load"]);
 });
@@ -158,9 +167,18 @@ test("a new aux file for the playing track loads it again and plays on from the 
   const { transport, track } = await syncedTrack();
   const calls: string[] = [];
   const { load, seek, play } = transport;
-  transport.load = (...args) => (calls.push("load"), load(...args));
-  transport.seek = (...args) => (calls.push(`seek:${args[0]}`), seek(...args));
-  transport.play = () => (calls.push("play"), play());
+  transport.load = (...args) => {
+    calls.push("load");
+    load(...args);
+  };
+  transport.seek = (...args) => {
+    calls.push(`seek:${args[0]}`);
+    seek(...args);
+  };
+  transport.play = () => {
+    calls.push("play");
+    play();
+  };
   act(() => useDocument.getState().setVideoSlot(track.id, "aux1", "/music/song.wav"));
   expect(calls).toEqual(["load", "seek:72000", "play"]);
 });
@@ -614,8 +632,8 @@ test("at a switch to a deleted next track, the load back carries no promise of i
   expect(carried.at(-1)).toBeUndefined();
 });
 
-test("a reload for a new offset carries the next track, with no next command after it", async () => {
-  const { sent, transportCommands, a, b } = await engineTracks();
+test("a new offset sends only a load: the engine keeps its next track", async () => {
+  const { sent, transportCommands, a } = await engineTracks();
   const from = sent.length;
   act(() =>
     useDocument.getState().setTrackTiming(a.id, {
@@ -626,11 +644,6 @@ test("a reload for a new offset carries the next track, with no next command aft
   );
   await waitFor(() => expect(transportCommands(from).length).toBeGreaterThan(0));
   expect(transportCommands(from)).toEqual([
-    [
-      "load",
-      expect.any(Number),
-      expect.objectContaining({ id: a.id, offsetFrames: 1800 }),
-      { next: expect.objectContaining({ id: b.id }), endAction: "playNext" },
-    ],
+    ["load", expect.any(Number), expect.objectContaining({ id: a.id, offsetFrames: 1800 })],
   ]);
 });
