@@ -130,8 +130,9 @@ Left for after 0.1.0:
   type (on Linux with a MIME type of its own). Cuebo would then open the file it is given:
   through the system's open event on macOS and from the command line on Windows and Linux,
   asking first about unsaved changes, as **Open…** does. A second double click while Cuebo
-  runs should open the file in the window already open, not in a second Cuebo. That needs a
-  new crate (`tauri-plugin-single-instance`), so it waits for the project owner's go-ahead.
+  runs should open the file in the window already open, not in a second Cuebo. A second
+  start already brings that window to the front through `tauri-plugin-single-instance`, and
+  gets the path in its arguments; only passing the path on is left.
 - **AppImage or Flatpak for other Linux distributions**, with the source of the bundled LGPL
   libraries attached.
 - **Real-time priority for the timecode threads on macOS.** The threads that send MTC, OSC

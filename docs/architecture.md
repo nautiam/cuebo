@@ -778,7 +778,7 @@ untrusted input.
 | Part | Where it will go |
 |---|---|
 | Export to grandMA3, grandMA2, Eos, Hog 4 and Avolites; XML import from grandMA2, grandMA3 and Hog 4 | Phase 2. The exports that exist, ChamSys MagicQ and Reaper markers, are in `app/src/exchange`. |
-| Opening a `.cuebo` file with a double click, in the window already open | After 0.1.0: the installers declare the file type, and `tauri-plugin-single-instance` hands a second start's file to the first. |
+| Opening a `.cuebo` file with a double click, in the window already open | After 0.1.0: the installers declare the file type, and Cuebo reads the path it is started with. A second start already brings the open window to the front (`tauri-plugin-single-instance`, registered first in `lib.rs`); the path it is given is not passed on yet. |
 | AppImage or Flatpak | After 0.1.0, next to the `.deb` and `.rpm` the *Release* workflow builds. |
 | Real-time priority for the timecode threads on macOS | After 0.1.0, through the system call itself; it waits for a real Mac. |
 
