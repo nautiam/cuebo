@@ -1,5 +1,5 @@
 import type { EndOfTrack } from "../backend/port";
-import type { LoadedTrack, Transport, TransportState } from "./port";
+import { type LoadedTrack, retimes, type Transport, type TransportState } from "./port";
 
 const IDLE_SAMPLE_RATE = 48000;
 
@@ -73,9 +73,11 @@ export function createMockTransport(now: () => number): Transport & { tick(): vo
       };
     },
     load(next, promise) {
+      const retimed = retimes(track, next);
       track = next;
       endAction = (next && promise?.endAction) || "stop";
       promised = endAction === "stop" ? null : (promise?.next ?? null);
+      if (retimed) return;
       set({
         status: "stopped",
         trackId: next?.id ?? null,

@@ -12,6 +12,7 @@ import {
   type LoadedTrack,
   MAX_PROMISED_TRACKS,
   type NextPromise,
+  retimes,
   type Transport,
   type TransportState,
 } from "./port";
@@ -192,6 +193,8 @@ export function useTransportSync(): void {
     ) {
       promised.current = [];
       transport.load(timing, upcoming.current);
+      // The same music is retimed where it plays; other music is read again from there.
+      if (retimes(previous, timing)) return;
       transport.seek(before.positionSamples);
       if (before.status === "playing" || before.status === "starting") transport.play();
       return;

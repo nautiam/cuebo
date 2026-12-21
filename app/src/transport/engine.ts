@@ -8,7 +8,13 @@ import type {
 } from "../backend/port";
 import { updateSection, useSettings } from "../settings/store";
 import { useEngineStatus } from "./engineStatus";
-import { type LoadedTrack, MAX_PROMISED_TRACKS, type Transport, type TransportState } from "./port";
+import {
+  type LoadedTrack,
+  MAX_PROMISED_TRACKS,
+  retimes,
+  type Transport,
+  type TransportState,
+} from "./port";
 
 const IDLE_SAMPLE_RATE = 48000;
 
@@ -252,6 +258,7 @@ export function createEngineTransport(
       };
     },
     load(next, promise) {
+      const retimed = retimes(track, next);
       track = next;
       heard = null;
       // The engine forgets the next track on load too, but takes the one the load carries.
@@ -264,12 +271,15 @@ export function createEngineTransport(
       sent = wanted?.next ? wanted : null;
       pauseSeq = null;
       holdAt = null;
-      set({
-        status: "stopped",
-        trackId: next?.id ?? null,
-        positionSamples: first(),
-        sampleRate: next?.sampleRate ?? IDLE_SAMPLE_RATE,
-      });
+      // The engine retimes it where it plays.
+      if (!retimed) {
+        set({
+          status: "stopped",
+          trackId: next?.id ?? null,
+          positionSamples: first(),
+          sampleRate: next?.sampleRate ?? IDLE_SAMPLE_RATE,
+        });
+      }
       audio.load(nextSeq(), next && engineTrack(next), wanted);
     },
     setNext(next, endAction) {

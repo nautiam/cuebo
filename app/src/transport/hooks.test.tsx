@@ -132,7 +132,7 @@ async function syncedTrack() {
         preRollSeconds: track.preRollSeconds,
       }),
     );
-  return { transport, offset };
+  return { transport, offset, track };
 }
 
 test("changing only the offset while playing keeps playing from the same place", async () => {
@@ -141,6 +141,28 @@ test("changing only the offset while playing keeps playing from the same place",
   offset(1800);
   expect(transport.getState().status).toBe("playing");
   expect(transport.getState().positionSamples).toBe(72000);
+});
+
+test("a new offset for the playing track is only a load: the engine keeps its music going", async () => {
+  const { transport, offset } = await syncedTrack();
+  const calls: string[] = [];
+  const { load, seek, play } = transport;
+  transport.load = (...args) => (calls.push("load"), load(...args));
+  transport.seek = (...args) => (calls.push("seek"), seek(...args));
+  transport.play = () => (calls.push("play"), play());
+  offset(1800);
+  expect(calls).toEqual(["load"]);
+});
+
+test("a new aux file for the playing track loads it again and plays on from the same place", async () => {
+  const { transport, track } = await syncedTrack();
+  const calls: string[] = [];
+  const { load, seek, play } = transport;
+  transport.load = (...args) => (calls.push("load"), load(...args));
+  transport.seek = (...args) => (calls.push(`seek:${args[0]}`), seek(...args));
+  transport.play = () => (calls.push("play"), play());
+  act(() => useDocument.getState().setVideoSlot(track.id, "aux1", "/music/song.wav"));
+  expect(calls).toEqual(["load", "seek:72000", "play"]);
 });
 
 test("changing only the offset while paused stays paused", async () => {
