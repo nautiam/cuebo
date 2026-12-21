@@ -154,6 +154,7 @@ export class MemoryBackend implements Backend {
   private missingMedia = new Set<string>();
   private tables = new Map<string, Table | BackendError>();
   private boms = new Map<string, boolean>();
+  private texts = new Map<string, string>();
   private templates = new Map<string, TemplateType[] | BackendError>();
   private settings: Settings = structuredClone(DEFAULT_SETTINGS);
   private picks: (string | string[] | null)[] = [];
@@ -204,6 +205,10 @@ export class MemoryBackend implements Backend {
   writtenTable(path: string): Table | undefined {
     const stored = this.tables.get(path);
     return stored && !isError(stored) ? structuredClone(stored) : undefined;
+  }
+
+  writtenText(path: string): string | undefined {
+    return this.texts.get(path);
   }
 
   seedTemplate(name: string, result: TemplateType[] | BackendError): void {
@@ -425,6 +430,13 @@ export class MemoryBackend implements Backend {
     }
     this.tables.set(path, structuredClone(table));
     this.boms.set(path, options?.bom ?? table.delimiter === "comma");
+  }
+
+  async writeText(path: string, text: string, mode: "replace" | "create"): Promise<void> {
+    if (mode === "create" && this.texts.has(path)) {
+      throw { code: "exists", message: `Already there: ${path}` } satisfies BackendError;
+    }
+    this.texts.set(path, text);
   }
 
   /** Whether the last table written to `path` got a byte-order mark. */

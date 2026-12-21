@@ -16,7 +16,7 @@ type File = ReturnType<typeof exportFiles>[number];
 
 const close = () => useUi.setState({ exportOpen: false });
 const cuesIn = (files: readonly File[]) =>
-  files.reduce((sum, file) => sum + file.table.rows.length - 1, 0);
+  files.reduce((sum, file) => sum + (file.table ? file.table.rows.length - 1 : file.cues), 0);
 
 export function ExportDialog() {
   const open = useUi((state) => state.exportOpen);
@@ -37,8 +37,15 @@ const ENDINGS = {
   tab: [".tsv", ".tab", ".txt"],
   reaper: [".csv"],
   chamsys: [".csv"],
+  grandma3: [".xml"],
 } as const;
-const ADDED = { csv: ".csv", tab: ".tsv", reaper: ".csv", chamsys: ".csv" } as const;
+const ADDED = {
+  csv: ".csv",
+  tab: ".tsv",
+  reaper: ".csv",
+  chamsys: ".csv",
+  grandma3: ".xml",
+} as const;
 
 function finishedFile(file: File, path: string) {
   close();
@@ -83,11 +90,12 @@ function ExportForm() {
     () => new Set(useDocument.getState().document.tracks.map((track) => track.id)),
   );
   const [format, setFormat] = useState<ExportOptions["format"]>("csv");
-  const [perTrack, setPerTrack] = useState(false);
+  const [perTrackTicked, setPerTrack] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState<Clash | null>(null);
 
+  const perTrack = perTrackTicked || format === "grandma3";
   const projectName = path
     ? backend.fileName(path).replace(/\.cuebo$/i, "")
     : t("project.untitled");
@@ -135,6 +143,10 @@ function ExportForm() {
   // first cell.
   const tableOptions: [] | [{ bom: boolean }] =
     format === "reaper" || format === "chamsys" ? [{ bom: false }] : [];
+  const write = (path: string, file: File, mode: "create" | "replace") =>
+    file.text !== undefined
+      ? backend.writeText(path, file.text, mode)
+      : backend.writeTable(path, file.table, mode, ...tableOptions);
 
   const toFile = async (file: File) => {
     let chosen: string | null;
@@ -152,7 +164,7 @@ function ExportForm() {
     const path = named ? chosen : `${chosen}${ADDED[format]}`;
     try {
       // The system dialog asked about the name as typed, so a name given an ending is checked here.
-      await backend.writeTable(path, file.table, named ? "replace" : "create", ...tableOptions);
+      await write(path, file, named ? "replace" : "create");
     } catch (reasonGiven) {
       const failure = toError(reasonGiven);
       if (!named && failure.code === "exists") {
@@ -176,12 +188,7 @@ function ExportForm() {
     const clash: File[] = [];
     for (const file of list) {
       try {
-        await backend.writeTable(
-          joinPath(folder, file.fileName),
-          file.table,
-          mode,
-          ...tableOptions,
-        );
+        await write(joinPath(folder, file.fileName), file, mode);
         written.push(file);
       } catch (reasonGiven) {
         const failure = toError(reasonGiven);
@@ -229,12 +236,7 @@ function ExportForm() {
     try {
       if (answer.single) {
         try {
-          await backend.writeTable(
-            answer.single.path,
-            answer.single.file.table,
-            "replace",
-            ...tableOptions,
-          );
+          await write(answer.single.path, answer.single.file, "replace");
         } catch (reasonGiven) {
           fail(fileNameOf(answer.single.path), toError(reasonGiven), 0);
           return;
@@ -349,7 +351,7 @@ function ExportForm() {
         </fieldset>
         <fieldset className="settings-choices">
           <legend>{t("export.format")}</legend>
-          {(["csv", "tab", "reaper", "chamsys"] as const).map((choice) => (
+          {(["csv", "tab", "reaper", "chamsys", "grandma3"] as const).map((choice) => (
             <label key={choice}>
               <input
                 type="radio"
@@ -357,18 +359,19 @@ function ExportForm() {
                 checked={format === choice}
                 onChange={() => setFormat(choice)}
               />
-              {choice === "reaper" || choice === "chamsys"
-                ? t(`export.${choice}.format`)
-                : t(`export.formats.${choice}`)}
+              {choice === "csv" || choice === "tab"
+                ? t(`export.formats.${choice}`)
+                : t(`export.${choice}.format`)}
             </label>
           ))}
-          {format === "reaper" || format === "chamsys" ? (
+          {format !== "csv" && format !== "tab" ? (
             <p className="modal-body">{t(`export.${format}.hint`)}</p>
           ) : null}
           <label>
             <input
               type="checkbox"
               checked={perTrack}
+              disabled={format === "grandma3"}
               onChange={(event) => setPerTrack(event.target.checked)}
             />
             {t("export.perTrack")}

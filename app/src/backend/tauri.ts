@@ -289,6 +289,10 @@ export class TauriBackend implements Backend {
     await call("table_write", { path, table, bom, createNew: mode === "create" });
   }
 
+  async writeText(path: string, text: string, mode: "replace" | "create"): Promise<void> {
+    await call("text_write", { path, text, createNew: mode === "create" });
+  }
+
   listTemplates(): Promise<string[]> {
     return call("templates_list");
   }

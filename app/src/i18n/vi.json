@@ -693,6 +693,10 @@
     "chamsys": {
       "format": "ChamSys MagicQ (CSV)",
       "hint": "Trong MagicQ: Cue Stack › View TC › Import TC Timings › Make Cues. Chọn Timecode Frame Type khớp frame rate của track (xem hướng dẫn sử dụng)."
+    },
+    "grandma3": {
+      "format": "grandMA3 (timecode XML)",
+      "hint": "Ghi các cue trên bàn trước, rồi mới Import Timecode. Cue chưa có lúc nhập sẽ mất liên kết."
     }
   },
   "showMode": {

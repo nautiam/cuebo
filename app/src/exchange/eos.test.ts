@@ -145,3 +145,12 @@ test("a control character in a label becomes a space, since OSC strings cannot h
   const sent = eosMessages(doc, doc.cues).messages;
   expect(sent.find((m) => m.address === "/eos/set/event/1/1/label")?.text).toBe("a b c");
 });
+
+test("a cue's number does not depend on which cue types are sent", () => {
+  const doc = build((d) => [cueOf(d, "other", 25, 1, { number: "7" }), cueOf(d, "n", 50, 0)]);
+  const only = doc.cues.filter((cue) => cue.typeId === doc.cueTypes[0]?.id);
+  const event = (cues: Cue[]) =>
+    eosMessages(doc, cues).messages.find((m) => m.text.includes("Time 00:00:02:00"))?.text;
+  expect(event(only)).toBe("Event 1 / 1 Cue 1 / 8 Time 00:00:02:00 #");
+  expect(event(doc.cues)).toBe("Event 1 / 2 Cue 1 / 8 Time 00:00:02:00 #");
+});

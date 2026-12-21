@@ -693,6 +693,10 @@
     "chamsys": {
       "format": "ChamSys MagicQ (CSV)",
       "hint": "In MagicQ: Cue Stack › View TC › Import TC Timings › Make Cues. Choose the Timecode Frame Type that matches the track's frame rate (see the user guide)."
+    },
+    "grandma3": {
+      "format": "grandMA3 (timecode XML)",
+      "hint": "Record the cues on the console first, then Import Timecode. A cue that is missing at import loses its link."
     }
   },
   "showMode": {

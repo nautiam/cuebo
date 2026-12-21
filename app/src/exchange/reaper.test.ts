@@ -112,5 +112,5 @@ test("reaper_files_follow_the_csv_choices", () => {
   const lightOnly = { ...options, typeIds: [doc.cueTypes[0]?.id ?? ""], perTrack: false };
   const [one] = exportFiles(doc, lightOnly, "Show");
   expect(one?.fileName).toBe("Show - Reaper.csv");
-  expect(one?.table.rows.slice(1).map((row) => row[2])).toEqual(["0:01.000", "0:02.000"]);
+  expect(one?.table?.rows.slice(1).map((row) => row[2])).toEqual(["0:01.000", "0:02.000"]);
 });

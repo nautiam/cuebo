@@ -582,6 +582,46 @@ test("ChamSys MagicQ cues go to a CSV file in MagicQ's layout, with its hint and
   expect(write).toHaveBeenCalledWith("/out/show.csv", expect.anything(), "create", { bom: false });
 });
 
+test("grandMA3 writes one timecode XML per track into a folder, with its hint", async () => {
+  const backend = new MemoryBackend();
+  const write = vi.spyOn(backend, "writeText");
+  const app = await open(backend);
+  const dialog = await start(app);
+  expect(dialog.queryByText(/Import Timecode/)).toBeNull();
+  await app.user.click(dialog.getByRole("radio", { name: "grandMA3 (timecode XML)" }));
+  expect(
+    dialog.getByText(/Record the cues on the console first, then Import Timecode/),
+  ).toBeTruthy();
+  const each = box(dialog, "One file for each track");
+  expect(each.checked).toBe(true);
+  expect(each.disabled).toBe(true);
+  backend.queuePick("/out");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const text = backend.writtenText("/out/a - T1 - grandMA3 TC1.xml") ?? "";
+  expect(text.startsWith('\uFEFF<?xml version="1.0" encoding="UTF-8"?>\n')).toBe(true);
+  expect(text).toContain('Target="ShowData.DataPools.Default.Sequences.1"');
+  expect(backend.writtenText("/out/a - T3 - grandMA3 TC3.xml")).toContain("0.6.2.");
+  expect(backend.writtenText("/out/a - T4 - grandMA3 TC4.xml")).toBeUndefined();
+  expect(write).toHaveBeenCalledWith("/out/a - T2 - grandMA3 TC2.xml", expect.anything(), "create");
+  expect(notice()).toBe("Exported 4 cues to 3 files in /out.");
+});
+
+test("a grandMA3 file already in the folder is replaced only after a yes", async () => {
+  const backend = new MemoryBackend();
+  await backend.writeText("/out/a - T2 - grandMA3 TC2.xml", "old", "create");
+  const app = await open(backend);
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("radio", { name: "grandMA3 (timecode XML)" }));
+  backend.queuePick("/out");
+  await app.user.click(exportButton(dialog));
+  const ask = within(await screen.findByRole("dialog", { name: "Replace 1 file?" }));
+  expect(backend.writtenText("/out/a - T2 - grandMA3 TC2.xml")).toBe("old");
+  await app.user.click(ask.getByRole("button", { name: "Replace" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.writtenText("/out/a - T2 - grandMA3 TC2.xml")).toContain("<GMA3");
+});
+
 test("a type hidden on some tracks is ticked while a chosen track shows it", async () => {
   const base = project();
   const sound = base.cueTypes[1]?.id ?? "";

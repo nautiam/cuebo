@@ -2,6 +2,7 @@ import type { Cue, ProjectDocument, Table } from "../backend/port";
 import { formatFade } from "../document/cueText";
 import { formatTimecode, timecodeFromFrameNumber, wrapFrame } from "../timecode/timecode";
 import { chamsysRows } from "./chamsys";
+import { grandma3Xml } from "./grandma3";
 import { reaperRows } from "./reaper";
 
 /** Track, Time (offset added), Cue, Type, Label, Fade, Note: what is copied as text too. */
@@ -90,18 +91,23 @@ export function safeFileName(text: string, fallback: string, limit = NAME_LIMIT)
 }
 
 export interface ExportOptions {
-  format: "csv" | "tab" | "reaper" | "chamsys";
+  format: "csv" | "tab" | "reaper" | "chamsys" | "grandma3";
   trackIds: string[];
   typeIds: string[];
   perTrack: boolean;
 }
 
-/** The files to write; none when no cue is left to write. */
+/** A table, or text written as it is with the number of cues it holds. */
+export type ExportFile =
+  | { fileName: string; table: Table; text?: undefined }
+  | { fileName: string; text: string; cues: number; table?: undefined };
+
+/** The files to write; none when no cue is left to write. grandMA3 files are always per track. */
 export function exportFiles(
   doc: ProjectDocument,
   options: ExportOptions,
   projectName: string,
-): { fileName: string; table: Table }[] {
+): ExportFile[] {
   const reaper = options.format === "reaper";
   const chamsys = options.format === "chamsys";
   // A Reaper or MagicQ file next to a cue sheet of the same tracks must not take its name.
@@ -119,19 +125,31 @@ export function exportFiles(
     fileName: `${fileName}${extension}`,
     table: { delimiter, rows } as Table,
   });
-  const rowsOf = (trackIds: readonly string[]) => {
-    if (!reaper && !chamsys) return exportRows(doc, trackIds, options.typeIds);
+  const cuesOf = (trackIds: readonly string[]) => {
     const tracks = new Set(trackIds);
     const types = new Set(options.typeIds);
-    const cues = doc.cues.filter((cue) => tracks.has(cue.trackId) && types.has(cue.typeId));
+    return doc.cues.filter((cue) => tracks.has(cue.trackId) && types.has(cue.typeId));
+  };
+  const rowsOf = (trackIds: readonly string[]) => {
+    if (!reaper && !chamsys) return exportRows(doc, trackIds, options.typeIds);
+    const cues = cuesOf(trackIds);
     return reaper ? reaperRows(doc, cues) : chamsysRows(doc, cues);
   };
+
+  if (options.format === "grandma3") {
+    return doc.tracks.flatMap((track, index) => {
+      const cues = options.trackIds.includes(track.id) ? cuesOf([track.id]) : [];
+      if (cues.length === 0) return [];
+      const name = `${project} - ${safeFileName(track.name, "Track")} - grandMA3 TC${index + 1}.xml`;
+      return [{ fileName: name, text: grandma3Xml(doc, index, cues).text, cues: cues.length }];
+    });
+  }
 
   if (!options.perTrack) {
     const rows = rowsOf(options.trackIds);
     return rows.length > 1 ? [make(project, rows)] : [];
   }
-  const files: { fileName: string; table: Table }[] = [];
+  const files: ExportFile[] = [];
   doc.tracks.forEach((track, index) => {
     if (!options.trackIds.includes(track.id)) return;
     const rows = rowsOf([track.id]);

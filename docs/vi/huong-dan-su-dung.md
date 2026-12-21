@@ -1948,7 +1948,7 @@ mà không đếm. Cả lần nhập là một bước undo và các cue vừa n
 ### Xuất cue
 
 **⋯ › Xuất cue…** trong menu dự án, hoặc Mod+Shift+E, ghi cue ra file CSV hoặc TAB, hay file
-cho REAPER hoặc ChamSys MagicQ (bên dưới). Trên macOS còn có **File › Export Cues…** ở thanh
+cho REAPER, ChamSys MagicQ hoặc grandMA3 (bên dưới). Trên macOS còn có **File › Export Cues…** ở thanh
 menu; mục đó lúc nào cũng bấm được, nhưng không làm gì khi đang mở một hộp thoại. Hộp thoại
 có ba phần: **loại cue** cần ghi, **track** (có **Chọn tất cả**) và **định dạng**. Lúc đầu
 mọi track đều được tích, và mọi loại hiện trên ít nhất một track trong số đó cũng vậy. Loại
@@ -2047,6 +2047,26 @@ Cho tới nay mới thử được EBU 25 (các loại khác bị khóa trong De
 - Mỗi lần nhập thêm cue vào cuối Cue Stack của playback đang chọn. Muốn các stack riêng, xuất
   một file cho mỗi loại cue (bỏ tích các loại khác) và nhập vào từng playback. File làm cho
   Reaper không dùng được cho MagicQ.
+
+### Xuất timecode cho grandMA3
+
+Trong hộp thoại **Xuất cue**, định dạng **grandMA3 (timecode XML)** ghi một file timecode cho mỗi
+track có cue: track 1 vào Sequence 1 và Timecode 1, track 2 vào Sequence 2 và Timecode 2, cứ
+thế. Mỗi cue thành một lệnh `Goto` tới số cue của nó trong sequence đó, ở giờ mà bàn nhận,
+tính từ **Offset** của track. Cue không có số mà bàn nhận được (tối đa ba số lẻ) được số nguyên
+kế sau số lớn nhất trên track. Cue không có số mà bị dời giờ sẽ làm đổi các số tự động sau nó,
+nên hãy đặt số riêng cho cue trước khi ghi chúng vào bàn. Chỉ ghi timecode, không bao giờ ghi
+sequence.
+
+1. Ghi các cue vào Sequence L (L là vị trí của track trong dự án), cùng số. Cue chưa có lúc
+   nhập sẽ mất liên kết, và ghi cue đó sau cũng không nối lại được.
+2. Chép file vào `gma3_library/datapools/timecodes`.
+3. Chạy `Import Timecode L "<file>"`.
+
+- Tên file là `Show - Tên track - grandMA3 TC1.xml`. File là UTF-8 có byte order mark.
+- Frame rate hiện ra là của track; track 29.97 drop-frame hiện 30 fps, với giờ lấy theo nhãn
+  timecode.
+- Cách ghi file đã được thử trên grandMA3 onPC 2.5.1.1. Giờ quá một tiếng chưa được thử.
 
 ### Xuất file âm thanh có LTC
 
@@ -2221,7 +2241,7 @@ Dvorak, Cmd+Option+L trên Mac là phím ở chỗ chữ L của bàn phím Mỹ
 | Ctrl+X / Ctrl+C / Ctrl+V | Cmd+X / Cmd+C / Cmd+V | Cắt / sao chép / dán cue |
 | Ctrl+G | Cmd+G | Tới cue |
 | Ctrl+Shift+I | Cmd+Shift+I | Nhập cue từ file CSV hoặc TAB |
-| Ctrl+Shift+E | Cmd+Shift+E | Xuất cue (CSV, TAB, Reaper hoặc MagicQ) |
+| Ctrl+Shift+E | Cmd+Shift+E | Xuất cue (CSV, TAB, Reaper, MagicQ hoặc grandMA3) |
 | Ctrl+T | Cmd+T | Bật hoặc tắt Timeline Breakdown |
 | | | Bật hoặc tắt Show Mode (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
 | | | Mở hoặc đóng cửa sổ video (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
