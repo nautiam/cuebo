@@ -20,7 +20,7 @@ test("the defaults are the ones of the plan", () => {
       showCueId: true,
       background: "#000000B3",
     },
-    windowOverlay: { timecode: true, countdown: true },
+    windowOverlay: { timecode: true, countdown: true, logo: true },
     window: { monitor: null, x: null, y: null, width: 960, height: 540, fullscreen: false },
   });
   expect(DEFAULT_SETTINGS.video).toEqual(DEFAULT_VIDEO_SETTINGS);
@@ -43,7 +43,7 @@ test("each bad field goes back to its own default and the good ones stay", () =>
       showCueId: 1,
       background: "red",
     },
-    windowOverlay: { timecode: "no", countdown: false },
+    windowOverlay: { timecode: "no", countdown: false, logo: "off" },
     window: { monitor: 3, x: 40, y: "top", width: 0, height: -5, fullscreen: true },
   });
   expect(read).toEqual({
@@ -56,7 +56,7 @@ test("each bad field goes back to its own default and the good ones stay", () =>
       showCueId: true,
       background: "#000000B3",
     },
-    windowOverlay: { timecode: true, countdown: false },
+    windowOverlay: { timecode: true, countdown: false, logo: true },
     window: { monitor: null, x: 40, y: null, width: 960, height: 540, fullscreen: true },
   });
 });

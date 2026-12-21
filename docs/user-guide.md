@@ -1477,9 +1477,10 @@ shown.
 | **Show the cue ID before the note** | on | The cue number, then the note. |
 | **Background colour** and **Background opacity (%)** | black, 70 % | The box behind the text. 0 % shows no box, 100 % hides the picture behind it. |
 
-The group **Video window** has **Show the timecode** and **Show the countdown**, both on at
-first; they apply to the video window (below). **Restore Defaults** puts the section back and
-keeps where the video window was. Show Mode locks the section.
+The group **Video window** has **Show the timecode**, **Show the countdown** and
+**Show the Cuebo logo in the corner**, all on at first; they apply to the video window
+(below). **Restore Defaults** puts the section back and keeps where the video window was.
+Show Mode locks the section.
 
 ### Media 2 and Media 3 on a track
 
@@ -1673,6 +1674,9 @@ in the desktop app, not in a plain browser.
 - Under the picture: the timecode and the next cue's label (or number) with its countdown,
   each switched in Settings > Video, group **Video window**. Over it: the Notes Overlay, when
   it is on.
+- In the top-right corner: the Cuebo logo, over the picture, 5 % of the window in from the
+  right and from the top, and 44 px high in a window 1080 px high; it grows and shrinks with
+  the window and takes no clicks.
 - Nothing in the video window changes the project. It has no right-click menu and cannot be
   reloaded. Its only control is full screen, which Show Mode leaves alone, as it does the
   button and the menu that open and close the window.

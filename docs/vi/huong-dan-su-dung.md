@@ -1405,9 +1405,9 @@ thoại. Nó dùng được cả trong Show Mode, vì chỉ đổi cái được
 | **Hiện số cue trước ghi chú** | bật | Số cue, rồi tới ghi chú. |
 | **Màu nền** và **Độ đục của nền (%)** | đen, 70 % | Ô nền sau chữ. 0 % là không có ô, 100 % che hẳn hình phía sau. |
 
-Nhóm **Cửa sổ video** có **Hiện timecode** và **Hiện đếm ngược**, lúc đầu đều bật; chúng dùng
-cho cửa sổ video (xem dưới). **Đặt lại mặc định** đưa mục này về như cũ và giữ chỗ của cửa sổ
-video. Show Mode khóa mục này.
+Nhóm **Cửa sổ video** có **Hiện timecode**, **Hiện đếm ngược** và **Hiện logo Cuebo ở góc**,
+lúc đầu đều bật; chúng dùng cho cửa sổ video (xem dưới). **Đặt lại mặc định** đưa mục này
+về như cũ và giữ chỗ của cửa sổ video. Show Mode khóa mục này.
 
 ### Khe Media 2 và Media 3 của track
 
@@ -1588,6 +1588,8 @@ trình duyệt.
   báo cũng nói lý do.
 - Dưới hình: timecode, và nhãn (hoặc số) của cue kế kèm đếm ngược, mỗi thứ bật tắt ở Cài đặt >
   Video, nhóm **Cửa sổ video**. Đè lên hình: Notes Overlay, khi đang bật.
+- Góc trên bên phải: logo Cuebo, đè lên hình, cách mép phải và mép trên 5 % cửa sổ, cao 44 px
+  khi cửa sổ cao 1080 px; logo to nhỏ theo cửa sổ và không nhận cú bấm nào.
 - Không có gì trong cửa sổ video làm đổi dự án. Nó không có menu chuột phải và không nạp lại
   được. Nó chỉ có một việc chỉnh là toàn màn hình; Show Mode không khóa việc đó, cũng không khóa
   nút và menu mở hay đóng cửa sổ.

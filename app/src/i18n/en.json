@@ -156,6 +156,7 @@
     "windowHint": "Shown over the picture in the video window.",
     "windowTimecode": "Show the timecode",
     "windowCountdown": "Show the countdown",
+    "windowLogo": "Show the Cuebo logo in the corner",
     "slot": "Media {{n}}",
     "noFile": "No file",
     "remove": "Remove",

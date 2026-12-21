@@ -156,6 +156,7 @@
     "windowHint": "Hiện đè lên hình trong cửa sổ video.",
     "windowTimecode": "Hiện timecode",
     "windowCountdown": "Hiện đếm ngược",
+    "windowLogo": "Hiện logo Cuebo ở góc",
     "slot": "Media {{n}}",
     "noFile": "Không có file",
     "remove": "Bỏ",

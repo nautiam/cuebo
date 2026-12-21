@@ -316,7 +316,7 @@ export interface NotesOverlaySettings {
 
 export interface VideoSettings {
   notesOverlay: NotesOverlaySettings;
-  windowOverlay: { timecode: boolean; countdown: boolean };
+  windowOverlay: { timecode: boolean; countdown: boolean; logo: boolean };
   window: {
     /** A monitor by name; null is the main one. */
     monitor: string | null;
@@ -338,7 +338,7 @@ export const DEFAULT_VIDEO_SETTINGS: VideoSettings = {
     showCueId: true,
     background: "#000000B3",
   },
-  windowOverlay: { timecode: true, countdown: true },
+  windowOverlay: { timecode: true, countdown: true, logo: true },
   window: { monitor: null, x: null, y: null, width: 960, height: 540, fullscreen: false },
 };
 
@@ -386,6 +386,7 @@ export function normalizeVideoSettings(raw: unknown): VideoSettings {
     windowOverlay: {
       timecode: flag(overlay.timecode, fallback.windowOverlay.timecode),
       countdown: flag(overlay.countdown, fallback.windowOverlay.countdown),
+      logo: flag(overlay.logo, fallback.windowOverlay.logo),
     },
     window: {
       monitor:

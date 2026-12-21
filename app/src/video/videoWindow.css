@@ -24,6 +24,11 @@
   text-align: center;
 }
 
+.video-window-logo {
+  position: absolute;
+  pointer-events: none;
+}
+
 .video-window-bar {
   position: absolute;
   left: 0;

@@ -79,7 +79,7 @@
       "showCueId": true,
       "background": "#000000B3"
     },
-    "windowOverlay": { "timecode": true, "countdown": true },
+    "windowOverlay": { "timecode": true, "countdown": true, "logo": true },
     "window": {
       "monitor": null,
       "x": null,

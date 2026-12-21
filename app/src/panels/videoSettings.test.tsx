@@ -49,6 +49,22 @@ test("Settings › Video sets every part of the Notes Overlay and of the video w
   expect(video().windowOverlay.countdown).toBe(false);
 });
 
+test("the corner logo is on at first, and turning it off is saved", async () => {
+  const backend = new MemoryBackend();
+  const { user, dialog } = await openVideoSettings(backend);
+  const logo = dialog.getByRole("checkbox", { name: "Show the Cuebo logo in the corner" });
+  expect((logo as HTMLInputElement).checked).toBe(true);
+  await user.click(logo);
+  expect(video().windowOverlay.logo).toBe(false);
+  await waitFor(async () =>
+    expect((await backend.loadSettings()).video.windowOverlay.logo).toBe(false),
+  );
+  await user.click(logo);
+  await waitFor(async () =>
+    expect((await backend.loadSettings()).video.windowOverlay.logo).toBe(true),
+  );
+});
+
 test("a font size outside 12 to 200 is held at the nearest end", async () => {
   const { user, dialog } = await openVideoSettings();
   const size = dialog.getByRole("textbox", { name: "Text size (px)" });

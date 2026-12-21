@@ -7,6 +7,12 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
+### Added
+
+- The video window shows the Cuebo logo in its top-right corner, over the picture, sized to
+  the window. Turn it off with **Show the Cuebo logo in the corner** in Settings > Video; it
+  is on at first.
+
 ## [0.1.0] - 2026-12-21
 
 The first release of Cuebo. It is early and not yet ready for a show: read *Not yet tried*

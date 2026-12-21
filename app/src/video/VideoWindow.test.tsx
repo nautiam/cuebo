@@ -25,7 +25,7 @@ const feed: VideoFeed = {
   ],
   cueTypes: [{ id: "light", color: "#F2B33D" }],
   notesOverlay: { ...DEFAULT_VIDEO_SETTINGS.notesOverlay, enabled: true, fit: false },
-  windowOverlay: { timecode: true, countdown: true },
+  windowOverlay: { timecode: true, countdown: true, logo: true },
   language: "en",
 };
 
@@ -113,7 +113,7 @@ test("each overlay can be turned off", async () => {
   const shell = fakeSource({
     feed: {
       ...feed,
-      windowOverlay: { timecode: false, countdown: false },
+      windowOverlay: { timecode: false, countdown: false, logo: false },
       notesOverlay: { ...feed.notesOverlay, enabled: false },
     },
   });
@@ -122,6 +122,29 @@ test("each overlay can be turned off", async () => {
   expect(screen.queryByTestId("video-window-timecode")).toBeNull();
   expect(screen.queryByTestId("video-window-countdown")).toBeNull();
   expect(screen.queryByText("1 House out")).toBeNull();
+  expect(screen.queryByTestId("video-window-logo")).toBeNull();
+});
+
+test("the corner logo follows the window size, and a feed turns it off and on at once", async () => {
+  const size = (width: number, height: number) =>
+    act(() => {
+      Object.assign(window, { innerWidth: width, innerHeight: height });
+      window.dispatchEvent(new Event("resize"));
+    });
+  size(1920, 1080);
+  const shell = fakeSource();
+  render(<VideoWindow source={shell.source} />);
+  const logo = await screen.findByTestId("video-window-logo");
+  expect(logo.style.height).toBe("44px");
+  expect(logo.style.right).toBe("96px");
+  expect(logo.style.top).toBe("54px");
+  size(1280, 720);
+  expect(screen.getByTestId("video-window-logo").style.right).toBe("64px");
+  shell.feed({ ...feed, windowOverlay: { ...feed.windowOverlay, logo: false } });
+  expect(screen.queryByTestId("video-window-logo")).toBeNull();
+  shell.feed(feed);
+  expect(screen.getByTestId("video-window-logo")).toBeTruthy();
+  size(1024, 768);
 });
 
 test("a missing video says so, and a track without one says that", async () => {

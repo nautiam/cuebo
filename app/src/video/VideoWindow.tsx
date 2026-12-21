@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import logo from "../assets/brand/cuebo-corner-logo.svg";
 import type { Cue, CueType, EngineTransportState, Language } from "../backend/port";
 import { countdown } from "../cues/countdown";
 import { formatCountdown } from "../document/cueQueries";
@@ -7,6 +8,7 @@ import { initI18n } from "../i18n";
 import { comboOf } from "../shortcuts/keymap";
 import { formatTimecode, frameAtSample, timecodeFromFrameNumber } from "../timecode/timecode";
 import type { VideoClockInput } from "./clock";
+import { cornerLogoBox } from "./cornerLogo";
 import { NotesOverlay } from "./NotesOverlay";
 import { VideoPicture } from "./VideoView";
 import type { FeedCue, VideoFeed, VideoWindowSource } from "./windowBridge";
@@ -76,6 +78,18 @@ function useNow(running: boolean): number {
   return now;
 }
 
+const windowSize = () => ({ width: window.innerWidth, height: window.innerHeight });
+
+function useWindowSize(): { width: number; height: number } {
+  const [size, setSize] = useState(windowSize);
+  useEffect(() => {
+    const onResize = () => setSize(windowSize());
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  return size;
+}
+
 /**
  * The second window. It shows what the main window sends and follows the engine's own
  * transport, so it holds no project and has nothing that could change one.
@@ -85,6 +99,7 @@ export function VideoWindow({ source }: { source: VideoWindowSource | null }) {
   const [feed, setFeed] = useState<VideoFeed | null>(null);
   const [heard, setHeard] = useState<Heard | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const size = useWindowSize();
 
   useEffect(() => {
     if (!source) return;
@@ -194,6 +209,16 @@ export function VideoWindow({ source }: { source: VideoWindowSource | null }) {
       ) : (
         <p className="video-window-message">{t("videoWindow.none")}</p>
       )}
+      {feed?.windowOverlay.logo ? (
+        <img
+          className="video-window-logo"
+          data-testid="video-window-logo"
+          src={logo}
+          alt=""
+          draggable={false}
+          style={cornerLogoBox(size.width, size.height)}
+        />
+      ) : null}
       {showTimecode || times ? (
         <div className="video-window-bar tabular">
           {showTimecode ? (
