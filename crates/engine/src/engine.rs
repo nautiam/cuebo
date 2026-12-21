@@ -22,7 +22,7 @@ use crate::block_stream::{BlockSource, BlockStream, Streams, Window};
 use crate::chase::{ChaseConfig, ChaseState, Chaser, InputProblem, TimecodeSample, TimecodeSource};
 use crate::core::{
     fit_loop, round_back, Command, Core, EndAction, LoadedTrack, Music, SlotMix, Snapshot, Status,
-    MAX_OUTPUT_DELAY_MS, MAX_TAPS,
+    MAX_OUTPUT_DELAY_MS, MAX_TAPS, SILENT_DB,
 };
 use crate::device_watch::{
     self, with_no_ids, DeviceNames, DeviceWatch, Found, Kind, Listed, WATCH_EVERY,
@@ -457,8 +457,6 @@ pub type Loader = Arc<
     dyn Fn(&Path, &[u16], u32, &AtomicBool) -> Result<(Media, MediaInfo), MediaError> + Send + Sync,
 >;
 
-/// Below this the music is off.
-const SILENT_DB: f32 = -60.0;
 const CONTROL_TICK: Duration = Duration::from_millis(10);
 /// The longest a long track's load waits for the blocks at its start.
 const HEAD_WAIT: Duration = Duration::from_secs(5);
@@ -2372,7 +2370,7 @@ impl Drop for Engine {
 }
 
 fn gains(levels: Levels) -> (f32, f32) {
-    let music = if levels.volume_db > SILENT_DB {
+    let music = if f64::from(levels.volume_db) > SILENT_DB {
         10f32.powf(levels.volume_db.min(0.0) / 20.0)
     } else {
         0.0
