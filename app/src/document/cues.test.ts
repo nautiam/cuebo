@@ -171,6 +171,33 @@ test("a copy gets new ids and leaves the original", () => {
   expect(copyCues(base, ["a"], 0, null, ids())).toEqual({ doc: base, ids: [] });
 });
 
+test("a copy does not land on a cue of its type, and the rest of the copy does", () => {
+  const base = doc([cue("a", 100), cue("b", 130)]);
+  const result = copyCues(base, ["a", "b"], 30, null, ids());
+  expect(result.ids).toEqual(["n1"]);
+  expect(frames(result.doc)).toEqual({ a: 100, b: 130, n1: 160 });
+  const keys = result.doc.cues.map((c) => `${c.trackId}@${c.typeId}@${c.frame}`);
+  expect(new Set(keys).size).toBe(keys.length);
+});
+
+test("a copy still lands on a cue of another type, or of its type on another track", () => {
+  const base = doc([
+    cue("a", 100),
+    cue("b", 130, "sound"),
+    cue("c", 130, "light", { trackId: "t2" }),
+  ]);
+  const result = copyCues(base, ["a"], 30, null, ids());
+  expect(result.ids).toEqual(["n1"]);
+  expect(result.doc.cues.map((c) => [c.id, c.frame])).toContainEqual(["n1", 130]);
+});
+
+test("a copy where every cue would land on one of its type changes nothing", () => {
+  const base = doc([cue("a", 100), cue("b", 130)]);
+  const result = copyCues(base, ["a"], 30, null, ids());
+  expect(result.doc).toBe(base);
+  expect(result.ids).toEqual([]);
+});
+
 test("renumbering writes the series in the order given", () => {
   const base = doc([cue("a", 10), cue("b", 20), cue("c", 30)]);
   const next = renumberCues(base, ["c", "a", "b"], "10", "0.5");
