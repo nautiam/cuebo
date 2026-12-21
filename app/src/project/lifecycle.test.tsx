@@ -386,7 +386,7 @@ test("opening another project or starting a new one forgets the backup it came f
   backend.seedProject("/shows/b.cuebo", sampleProject());
   const { services } = await startApp(backend);
   await act(() => services.lifecycle.openProject(path));
-  expect(useSession.getState().backupOf).toBe("Tour");
+  expect(useSession.getState()).toMatchObject({ backupOf: "Tour", backupFile: path });
   act(() => useDocument.getState().markSaved());
   await act(() => services.lifecycle.openProject("/shows/b.cuebo"));
   expect(useSession.getState()).toMatchObject({ path: "/shows/b.cuebo", backupOf: null });

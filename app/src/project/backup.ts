@@ -33,6 +33,13 @@ function projectName(backend: Backend): string {
   return safeFileName(name, safeFileName(untitled, "Untitled", NAME_LIMIT), NAME_LIMIT);
 }
 
+// A copy of a backup has a set of its own: one under its project's name and no file would delete
+// that project's backups named before the digits were added.
+function backupKey(): string | null {
+  const { path, backupOf, backupFile } = useSession.getState();
+  return path ?? (backupOf === null ? null : backupFile);
+}
+
 /** Copies the open project to the backup folder now and then; never touches the project itself. */
 export function createBackups(backend: Backend, now: () => Date = () => new Date()) {
   // The document of the last backup that worked: a backup is not repeated for the same one.
@@ -50,7 +57,7 @@ export function createBackups(backend: Backend, now: () => Date = () => new Date
           projectName(backend),
           backupStamp(now()),
           document,
-          useSession.getState().path,
+          backupKey(),
         );
         lastBackedUp = document;
         return { ok: true, path };

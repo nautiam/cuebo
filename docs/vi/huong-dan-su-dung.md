@@ -2091,7 +2091,8 @@ nhầm chỉ làm mất vài phút chứ không mất cả chương trình.
 - **Giữ bao nhiêu:** 20 bản mới nhất cho mỗi dự án (từ 1 đến 200 trong Cài đặt). Bản cũ
   hơn bị xóa. Chỉ file có đúng tên đó kèm ngày giờ mới bị xóa; file khác trong thư mục để
   nguyên. Bản sao lưu của dự án khác được đếm riêng, kể cả dự án cùng tên file ở thư mục
-  khác; mọi dự án chưa đặt tên được đếm chung. Bản sao lưu của dự án đã có file, đặt tên từ
+  khác. Bản sao mở từ một bản sao lưu có bộ riêng, với tám chữ và số lấy từ file sao lưu đó;
+  mọi dự án chưa đặt tên được đếm chung. Bản sao lưu của dự án đã có file, đặt tên từ
   trước khi Cuebo thêm tám chữ và số đó, thì không bao giờ bị xóa.
 - **Sao lưu ngay** trong Cài đặt > Sao lưu ghi một bản ngay, kể cả khi tự sao lưu đang tắt
   hoặc chưa có gì đổi, và cho biết bản ghi ở đâu hoặc vì sao không ghi được. Nút này tắt ở

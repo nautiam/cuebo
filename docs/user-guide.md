@@ -2209,7 +2209,9 @@ turn costs minutes and not the show.
 - **How many:** the newest 20 of each project (1 to 200 in Settings). Older ones are
   deleted. Only files with that name and a date and time are ever deleted; other files in
   the folder are left alone. Backups of another project are counted apart, also of one with
-  the same file name in another folder; all untitled projects are counted together. Backups
+  the same file name in another folder. A copy opened from a backup has a set of its own,
+  with eight letters and digits from that backup file; all untitled projects are counted
+  together. Backups
   of a project with a file, named before Cuebo added the eight letters and digits, are
   never deleted.
 - **Back Up Now** in Settings > Backup writes one at once, also with automatic backup off or

@@ -1581,6 +1581,34 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_of_a_backup_keeps_the_backups_of_its_project_named_before() {
+        let data = tempfile::tempdir().unwrap();
+        let dir = data.path().join("Backups");
+        std::fs::create_dir(&dir).unwrap();
+        let old: Vec<_> = ["01", "02", "03"]
+            .map(|second| dir.join(format!("Show 2026-12-15 21.30.{second}.cuebo")))
+            .into();
+        for file in &old {
+            std::fs::write(file, b"{}").unwrap();
+        }
+        let opened = old[2].to_str().unwrap();
+        for second in ["04", "05", "06"] {
+            let stamp = format!("2026-12-15 21.30.{second}");
+            run_backup(
+                &settings_with(None, 1),
+                data.path(),
+                "Show",
+                Some(opened),
+                &stamp,
+                &project(),
+            )
+            .unwrap();
+        }
+        assert!(old.iter().all(|file| file.is_file()));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 4);
+    }
+
+    #[test]
     fn with_no_chosen_folder_a_backup_goes_to_backups_in_the_data_folder() {
         let data = tempfile::tempdir().unwrap();
         let path = run_backup(

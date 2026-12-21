@@ -83,11 +83,14 @@ test("an untitled project is backed up under the word for untitled", async () =>
 
 test("an opened backup is backed up under the name of its project", async () => {
   await begin(null, false);
-  useSession.setState({ backupOf: "Tour" });
+  const file = "/Backups/Tour 2026-12-15 21.30.05.cuebo";
+  useSession.setState({ backupOf: "Tour", backupFile: file });
   const write = vi.spyOn(backend, "backupProject");
   edit();
   await advance(5);
   expect(write.mock.calls[0]?.[0]).toBe("Tour");
+  // Its own set: not the old-style backups of the project, which are never deleted.
+  expect(write.mock.calls[0]?.[3]).toBe(file);
 });
 
 test("an opened backup is not copied again until it is edited", async () => {
