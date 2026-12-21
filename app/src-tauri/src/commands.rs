@@ -164,7 +164,8 @@ fn run_backup(
 }
 
 // shortcut: mtime+len, đổi sang so nội dung nếu thấy ổ mạng báo mtime sai; so rồi mới ghi,
-// không nguyên tử: một lần ghi chen vào giữa vẫn lọt.
+// không nguyên tử: một lần ghi chen vào giữa vẫn lọt; lưu mà không đọc lại được dấu thì
+// các lần lưu sau không được kiểm.
 fn file_stamp(path: &Path) -> std::io::Result<String> {
     let metadata = std::fs::metadata(path)?;
     let nanos = metadata
@@ -1265,6 +1266,23 @@ mod tests {
         expected_stamp: Option<&str>,
     ) -> Result<Option<String>, CommandError> {
         save_project(&path.to_string_lossy(), &project(), false, expected_stamp)
+    }
+
+    #[test]
+    fn save_refuses_when_mtime_changed_same_length() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("show.cuebo");
+        let stamp = save_over(&path, None).unwrap().unwrap();
+        let theirs = vec![b'x'; std::fs::read(&path).unwrap().len()];
+        std::fs::write(&path, &theirs).unwrap();
+        let later = std::fs::metadata(&path).unwrap().modified().unwrap()
+            + std::time::Duration::from_secs(3600);
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(later).unwrap();
+        drop(file);
+
+        assert_eq!(save_over(&path, Some(&stamp)).unwrap_err().code, "changed");
+        assert_eq!(std::fs::read(&path).unwrap(), theirs);
     }
 
     #[test]
