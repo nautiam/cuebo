@@ -1,16 +1,8 @@
-/* At 48 px the block stays over its 24 px minimum, with a stroke of clear space around it. */
-.about-name {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
+/* At 64 px the HM block inside the logo is about 53 px, over its 24 px minimum. */
+.about-logo {
+  display: block;
+  height: 64px;
   margin: var(--space-2) 0 var(--space-3);
-  color: var(--text);
-  font-size: 28px;
-  font-weight: 600;
-}
-
-.about-mark {
-  height: 48px;
 }
 
 .about-version,

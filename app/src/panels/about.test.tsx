@@ -12,14 +12,14 @@ const copyright = readFileSync(resolve(process.cwd(), "../NOTICE"), "utf8").spli
 const isMark = (image: HTMLElement) =>
   /<title>Cuebo mark<\/title>/.test(decodeURIComponent(image.getAttribute("src") ?? ""));
 
-test("About shows the mark, the name, the version, the copyright and the licence", async () => {
+test("About shows the logo, the version, the copyright and the licence", async () => {
   const { user } = await openApp(sampleProject());
   await user.click(screen.getByRole("button", { name: "Tools" }));
   await user.click(screen.getByRole("menuitem", { name: "About Cuebo" }));
   const dialog = screen.getByRole("dialog", { name: "About Cuebo" });
-  const mark = dialog.querySelector("img");
-  expect(mark && isMark(mark)).toBe(true);
-  within(dialog).getByText("Cuebo");
+  const logo = within(dialog).getByRole("img", { name: "Cuebo" });
+  // Over Vite's 4 KB inline limit, so the logo comes as a file URL.
+  expect(logo.getAttribute("src")).toMatch(/cuebo-logo_ngang_nen-toi\.svg$/);
   within(dialog).getByText(`Version ${packageJson.version}`);
   within(dialog).getByText(/GPL-3\.0-or-later/);
   expect(copyright).toMatch(/^Copyright \(C\) \d{4} /);
