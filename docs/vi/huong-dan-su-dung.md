@@ -36,12 +36,14 @@ Tên nút và tên trường dưới đây viết đúng như trên giao diện 
 
 Tải bộ cài của máy mình từ trang [Releases](https://github.com/nautiam/cuebo/releases) và
 kiểm nó với `SHA256SUMS.txt`, như ở [Tải và kiểm file](../../README.vi.md#tải-và-kiểm-file).
-Cách cài, cách vượt cảnh báo phần mềm chưa ký và cách gỡ cài đặt của từng hệ điều hành có
-trong README:
+Máy cần gì, cách cài, cách vượt cảnh báo phần mềm chưa có chứng chỉ ký mã, cách cập nhật, gỡ
+cài đặt và xử lý trục trặc của từng hệ điều hành có trong README:
 
 - [Windows](../../README.vi.md#windows): bộ cài `.exe` hoặc `.msi`, SmartScreen.
 - [macOS](../../README.vi.md#macos): file `.dmg` theo chip, Gatekeeper.
 - [Linux](../../README.vi.md#linux): gói `.deb` hoặc `.rpm`, các gói thêm cho video.
+- [Báo lỗi](../../README.vi.md#báo-lỗi).
+- [Thử một bản phát hành trên thiết bị thật](../../README.vi.md#thử-một-bản-phát-hành-trên-thiết-bị-thật).
 
 Gỡ Cuebo không xóa dự án và template của bạn; các chỗ Cuebo giữ file có trong
 [Cuebo lưu gì ở đâu](#cuebo-lưu-gì-ở-đâu).
@@ -2377,11 +2379,11 @@ Danh sách đầy đủ hơn về các điểm khác CuePoints và những gì c
 | Cài đặt và danh sách gần đây | File `settings.json` trong thư mục cấu hình của Cuebo (bảng dưới). |
 | Log | `cuebo.log` và tối đa ba file cũ `cuebo.N.log` trong thư mục log của Cuebo (bảng dưới); xem [Gửi log khi báo lỗi](#gửi-log-khi-báo-lỗi). |
 
-| Hệ điều hành | Thư mục cấu hình | Thư mục log |
-|---|---|---|
-| Windows | `%APPDATA%\io.github.nautiam.cuebo\` | `%LOCALAPPDATA%\io.github.nautiam.cuebo\logs\` |
-| macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` | `~/Library/Logs/io.github.nautiam.cuebo/` |
-| Linux | `~/.config/io.github.nautiam.cuebo/` | `~/.local/share/io.github.nautiam.cuebo/logs/` |
+| Hệ điều hành | Thư mục cấu hình | Thư mục dữ liệu | Thư mục log |
+|---|---|---|---|
+| Windows | `%APPDATA%\io.github.nautiam.cuebo\` | `%APPDATA%\io.github.nautiam.cuebo\` | `%LOCALAPPDATA%\io.github.nautiam.cuebo\logs\` |
+| macOS | `~/Library/Application Support/io.github.nautiam.cuebo/` | `~/Library/Application Support/io.github.nautiam.cuebo/` | `~/Library/Logs/io.github.nautiam.cuebo/` |
+| Linux | `~/.config/io.github.nautiam.cuebo/` | `~/.local/share/io.github.nautiam.cuebo/` | `~/.local/share/io.github.nautiam.cuebo/logs/` |
 
 Cuebo không có tài khoản và không gửi gì đi đâu. Nó chỉ đưa lên mạng Art-Net timecode, khi
 **Gửi Art-Net timecode** đang bật, và các thông điệp OSC của cue, khi **Gửi OSC** đang bật,

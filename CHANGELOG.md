@@ -7,74 +7,7 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
-### Fixed
-
-- Allowed senders for OSC in in which none is an IPv4 address, say a computer name typed into
-  settings.json, no longer let every computer on the network send commands. Cuebo does not
-  listen and says why; an empty list still takes every computer, and a list with some
-  addresses takes only those.
-- A save that finishes after another project was opened, a new one started or the project
-  closed no longer gives the project now open the saved file's path. Before, the next Save
-  wrote that project over the file of the one saved.
-- A settings file that is there but cannot be read, say while another program holds it, is
-  no longer written over with the defaults. Cuebo says the settings could not be read and
-  leaves the file alone until it starts again.
-- A settings file from a newer Cuebo with an output channel kind, a nudge unit or an Art-Net
-  mode this version does not know no longer loses the whole section, and with it the output
-  device, volume and routing, the shortcuts or the timecode output, at the next save. That
-  channel plays nothing, the nudge step counts frames and Art-Net broadcasts; the next save
-  writes those in place of the newer value.
-- Backups of two projects with the same file name in different folders no longer delete each
-  other: a backup's name now has eight letters and digits from where the project file is.
-  Backups of such a project named before are left alone (see the user guide's *Backups*).
-- When timecode chase stops at the end of a section, the playhead stays on the frame it stops
-  at. Before, it could run past that frame and then step back a little. Pause and Seek while
-  chasing are sent once (#65).
-- When the music device has rendered a switch to the next track but not yet played it, OSC, MTC
-  and Art-Net still send the rest of the track before. Before, the end of that track could be
-  dropped (#69).
-- The start of a track loaded while playing, after no track was loaded, is sent on OSC, MTC
-  and Art-Net even if the sender is held up for a few milliseconds when the track begins: an
-  OSC cue there is no longer lost. Before, only a track loaded after another one had that
-  margin (#82).
-- When the next track is replaced or cleared just as the switch to it has been rendered, OSC,
-  MTC and Art-Net still send the rest of the track that is playing and that next track. Before,
-  that part could be dropped (#83).
-- LTC on slot 2 goes on into the next track when that next track is cleared or replaced just
-  as the music device has already moved on to it, even if the engine is busy for a moment
-  then. Before, slot 2 fell silent from the start of that track until the engine caught up
-  (#84).
-- OSC, MTC and Art-Net no longer miss the switch to the next track when that track is shorter
-  than what the music device has rendered ahead, or when the track changes several times in a
-  row before the first switch is heard. Loading another track at that moment is no longer taken
-  for a switch, and when the music device is lost and Cuebo goes on with a silent clock, no
-  false switch is reported. Before, a switch could be missed, or one reported that did not
-  happen (#86).
-- When the music device is lost just before the end of a track and the music of the next track
-  is ready before Cuebo catches up, the next track goes on from where it is playing instead of
-  starting over. A next track set to Advance still stops at its start. Before, the next track
-  started again from the beginning (#87).
-- LTC on slot 2 goes on into a next track whose music was still loading when it was set, even
-  if the engine is busy for a moment at the switch. Once its music is ready the next track is
-  sent again under a new number; slot 2 kept the first one, and fell silent from the start of
-  that track until the engine caught up (#88).
-- LTC in at 29.97 fps non-drop or at 23.976 fps is read as 30 and 24 fps, as MTC in already
-  was. Before, Cuebo showed *No signal* and gave no reason.
-- When an LTC sender changes rate, say from 25 to 30 fps, Cuebo measures the rate again.
-  Frames more than 2 % off the rate it follows are dropped until the new rate is measured,
-  about one second. Before, frames were read at the old rate for about a second.
-
-### Documentation
-
-- The README says how to install, check, open and uninstall Cuebo on Windows, macOS and Linux,
-  each in its own section, with the packages a Linux system needs and where Cuebo keeps its
-  files. The user guide's *Install* links to those sections and says which ports to open in a
-  Linux firewall.
-- The development guide gives the setup for Linux, Windows and macOS each. The architecture
-  notes cover the decode thread's priority on Windows, the late margin for cues after a track
-  switch, and what is left for after 0.1.0.
-
-## [0.1.0] - 2026-12-20
+## [0.1.0] - 2026-12-21
 
 The first release of Cuebo. It is early and not yet ready for a show: read *Not yet tried*
 below before you rely on it.
@@ -140,6 +73,78 @@ below before you rely on it.
   report.
 - **Installers** for Windows x64 (`.exe`, `.msi`), macOS on Apple silicon and Intel
   (`.dmg`) and Linux x64 (`.deb`, `.rpm`), with their checksums in `SHA256SUMS.txt`.
+
+### Fixed
+
+- Allowed senders for OSC in in which none is an IPv4 address, say a computer name typed into
+  settings.json, no longer let every computer on the network send commands. Cuebo does not
+  listen and says why; an empty list still takes every computer, and a list with some
+  addresses takes only those.
+- A save that finishes after another project was opened, a new one started or the project
+  closed no longer gives the project now open the saved file's path. Before, the next Save
+  wrote that project over the file of the one saved.
+- A settings file that is there but cannot be read, say while another program holds it, is
+  no longer written over with the defaults. Cuebo says the settings could not be read and
+  leaves the file alone until it starts again.
+- A settings file from a newer Cuebo with an output channel kind, a nudge unit or an Art-Net
+  mode this version does not know no longer loses the whole section, and with it the output
+  device, volume and routing, the shortcuts or the timecode output, at the next save. That
+  channel plays nothing, the nudge step counts frames and Art-Net broadcasts; the next save
+  writes those in place of the newer value.
+- Backups of two projects with the same file name in different folders no longer delete each
+  other: a backup's name now has eight letters and digits from where the project file is.
+  Backups of such a project named before are left alone (see the user guide's *Backups*).
+- When timecode chase stops at the end of a section, the playhead stays on the frame it stops
+  at. Before, it could run past that frame and then step back a little. Pause and Seek while
+  chasing are sent once (#65).
+- When the music device has rendered a switch to the next track but not yet played it, OSC, MTC
+  and Art-Net still send the rest of the track before. Before, the end of that track could be
+  dropped (#69).
+- The start of a track loaded while playing, after no track was loaded, is sent on OSC, MTC
+  and Art-Net even if the sender is held up for a few milliseconds when the track begins: an
+  OSC cue there is no longer lost. Before, only a track loaded after another one had that
+  margin (#82).
+- When the next track is replaced or cleared just as the switch to it has been rendered, OSC,
+  MTC and Art-Net still send the rest of the track that is playing and that next track. Before,
+  that part could be dropped (#83).
+- LTC on slot 2 goes on into the next track when that next track is cleared or replaced just
+  as the music device has already moved on to it, even if the engine is busy for a moment
+  then. Before, slot 2 fell silent from the start of that track until the engine caught up
+  (#84).
+- OSC, MTC and Art-Net no longer miss the switch to the next track when that track is shorter
+  than what the music device has rendered ahead, or when the track changes several times in a
+  row before the first switch is heard. Loading another track at that moment is no longer taken
+  for a switch, and when the music device is lost and Cuebo goes on with a silent clock, no
+  false switch is reported. Before, a switch could be missed, or one reported that did not
+  happen (#86).
+- When the music device is lost just before the end of a track and the music of the next track
+  is ready before Cuebo catches up, the next track goes on from where it is playing instead of
+  starting over. A next track set to Advance still stops at its start. Before, the next track
+  started again from the beginning (#87).
+- When the music device is lost while playing and the silent clock cannot start, Cuebo stops
+  at Paused where the music should have been heard, and drops a Play that was waiting. The
+  device's error is still shown. Before, it stayed in Playing until the operator stopped it.
+- LTC on slot 2 goes on into a next track whose music was still loading when it was set, even
+  if the engine is busy for a moment at the switch. Once its music is ready the next track is
+  sent again under a new number; slot 2 kept the first one, and fell silent from the start of
+  that track until the engine caught up (#88).
+- LTC in at 29.97 fps non-drop or at 23.976 fps is read as 30 and 24 fps, as MTC in already
+  was. Before, Cuebo showed *No signal* and gave no reason.
+- When an LTC sender changes rate, say from 25 to 30 fps, Cuebo measures the rate again.
+  Frames more than 2 % off the rate it follows are dropped until the new rate is measured,
+  about one second. Before, frames were read at the old rate for about a second.
+
+### Documentation
+
+- The README says how to install, check, open, update and uninstall Cuebo on Windows, macOS
+  and Linux, each in its own section: what each system needs, the packages a Linux system
+  needs, X11 and Wayland, what to do when it goes wrong, and where Cuebo keeps its files. It
+  says how to report a problem, and points testers to the hardware checklist. The user guide's
+  *Install* links to those sections and says which ports to open in a Linux firewall; its
+  table of folders gives the data folder too.
+- The development guide gives the setup for Linux, Windows and macOS each. The architecture
+  notes cover the decode thread's priority on Windows, the late margin for cues after a track
+  switch, and what is left for after 0.1.0.
 
 ### Security
 

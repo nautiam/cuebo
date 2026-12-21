@@ -72,11 +72,21 @@ file against it before you install:
 - Linux, in the folder of both files: `sha256sum --check --ignore-missing SHA256SUMS.txt`
   prints `OK` after the file's name.
 
-Cuebo needs Windows 10, macOS 11, or a Linux as recent as Ubuntu 22.04 or Debian 12, on a
-64-bit machine. It has not been tried on real Windows, Mac or Linux machines yet.
+Cuebo needs a 64-bit computer with one of these:
 
-These builds are not signed: Windows and macOS warn the first time Cuebo is opened. The
-sections below say how to get past the warning.
+- Windows 10 or 11, x64.
+- macOS 11 or later, on Apple silicon or Intel.
+- Linux x64 as recent as Ubuntu 22.04 or Debian 12 (the Linux build is made on Ubuntu
+  22.04), or Fedora, with WebKitGTK 4.1.
+
+A track longer than 90 minutes is read into a cache on disk, which can take up to 20 GB at
+first; **Settings > Audio Output** sets the limit. Cuebo has not been tried on real Windows,
+Mac or Linux machines yet.
+
+These builds have no code-signing certificate: the Windows ones are not signed, and the
+macOS ones are signed ad hoc only, with no Apple Developer ID and no notarization. Windows
+and macOS warn the first time Cuebo is opened; the sections below say how to get past the
+warning.
 
 ### Windows
 
@@ -93,9 +103,14 @@ sections below say how to get past the warning.
 - **First start.** Cuebo is in the Start menu. The firewall asks once Cuebo listens on the
   network, for Art-Net timecode or OSC commands; see
   [What the system asks the first time](docs/user-guide.md#what-the-system-asks-the-first-time).
+- **Update.** Cuebo does not update itself. Download the new release and run the same kind
+  of installer as before, `.exe` or `.msi`; it replaces the old version. Settings, backups
+  and projects stay. Not yet tried on a real machine.
 - **Uninstall.** On Windows 11, *Settings > Apps > Installed apps*, then *Uninstall* next to
   Cuebo; on Windows 10, *Settings > Apps > Apps & features*. Both the `.exe` and the `.msi`
   are removed this way.
+- **If it goes wrong.** If Cuebo does not open, or its window stays blank, check that
+  WebView2 is there: run Microsoft's WebView2 installer, then open Cuebo again.
 
 ### macOS
 
@@ -117,7 +132,13 @@ sections below say how to get past the warning.
 - **First start.** macOS asks before Cuebo uses the microphone (LTC audio input), the
   Documents folder (templates) or the local network (Art-Net, OSC); see
   [What the system asks the first time](docs/user-guide.md#what-the-system-asks-the-first-time).
+- **Update.** Cuebo does not update itself. Open the new `.dmg`, drag Cuebo to
+  Applications and replace the old one, then get past the warning again. Each build has its
+  own ad hoc signature, so macOS may ask again for the microphone, Documents, the local
+  network and the firewall. Settings, backups and projects stay. Not yet tried on a real Mac.
 - **Uninstall.** Drag Cuebo from Applications to the Trash.
+- **If it goes wrong.** If macOS says Cuebo is damaged or cannot be opened, or shows no
+  **Open Anyway**, run the `xattr` command above.
 
 ### Linux
 
@@ -131,19 +152,45 @@ sections below say how to get past the warning.
 - **Video.** Playing a video needs GStreamer plugins that are not installed with Cuebo; on
   Ubuntu 24.04, `sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-libav`. See
   [Video](docs/user-guide.md#video).
+- **X11 and Wayland.** Cuebo runs in either kind of session. On Wayland the system decides
+  where a window opens, so the video window may not come back where it was; starting Cuebo
+  with `GDK_BACKEND=x11 cuebo` runs it through XWayland instead (not yet tried with Cuebo).
+- **Update.** Cuebo does not update itself. Install the new package with the same `apt` or
+  `dnf` command as above; it replaces the old version. Settings, backups and projects stay.
+  Not yet tried on a real machine.
 - **Uninstall.** `sudo apt remove cuebo`, or `sudo dnf remove cuebo`.
+- **If it goes wrong.** `dpkg -i` does not install what Cuebo needs; use `apt install ./…`
+  as above, or run `sudo apt -f install` after it. If the window stays blank with some
+  graphics drivers, a known WebKitGTK problem, try `WEBKIT_DISABLE_DMABUF_RENDERER=1 cuebo`
+  (not yet tried with Cuebo).
 
 ### Where Cuebo keeps its files
 
 Projects are `.cuebo` files wherever you save them. Settings, backups, the cache of long
 tracks and the log are in Cuebo's own folders, which
 [Where Cuebo keeps things](docs/user-guide.md#where-cuebo-keeps-things) lists for each
-system. Uninstalling Cuebo leaves your projects where they are.
+system. Uninstalling Cuebo leaves your projects where they are. To remove the settings,
+backups, cache and log as well, delete those folders.
 
 ### Make a project
 
 Choose *New Project*, drop a few audio files on the window (wav, mp3, flac, m4a, aac, ogg),
 and save. The [user guide](docs/user-guide.md) covers the rest.
+
+### Report a problem
+
+Open an issue on the [Issues](https://github.com/nautiam/cuebo/issues) page. Say which system
+and version you use, which file you installed, what you did and what happened. Attach the
+log: **Tools > Open Log Folder** shows it; read
+[Sending the log with a report](docs/user-guide.md#sending-the-log-with-a-report) first, as
+the log can name your files and folders. Other problems and what they mean are in
+[When something goes wrong](docs/user-guide.md#when-something-goes-wrong).
+
+### Try a release on real equipment
+
+The [hardware checklist](docs/hardware-checklist.md) lists what the automated tests cannot
+check: real audio devices, MIDI ports and a real network, on each system. Copy it, fill it
+in as you go, and attach it to an issue.
 
 ### Test builds of main
 
