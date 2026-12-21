@@ -14,6 +14,8 @@ interface SessionState {
   path: string | null;
   /** The project's name while the open document is an unsaved copy of one of its backups. */
   backupOf: string | null;
+  /** The backup file that copy was opened from, while `backupOf` is set. */
+  backupFile: string | null;
   /** The document as it was opened from a backup: the same as that backup until it is edited. */
   backupBase: ProjectDocument | null;
   /** The last automatic backup that failed, until one works again or it is dismissed. */
@@ -30,6 +32,7 @@ export const useSession = create<SessionState>((set, get) => ({
   screen: "start",
   path: null,
   backupOf: null,
+  backupFile: null,
   backupBase: null,
   backupProblem: null,
   unverifiedPaths: [],

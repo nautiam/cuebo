@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use cuebo_project::{
-    backup_origin, is_backup, load, save, write_backup, CueType, Project, ProjectError,
+    backup_name, backup_origin, is_backup, load, save, write_backup, CueType, Project, ProjectError,
 };
 
 fn project(note: &str) -> Project {
@@ -231,6 +231,93 @@ fn the_origin_of_a_backup_is_its_name_without_the_stamp() {
     ] {
         assert_eq!(backup_origin(not_a_backup), None, "{not_a_backup:?}");
     }
+}
+
+#[test]
+fn projects_of_the_same_file_name_keep_their_own_backups() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = backup_name("Show", "/tourA/Show.cuebo");
+    let b = backup_name("Show", "/tourB/Show.cuebo");
+    assert_ne!(a, b);
+    for second in 1..=3 {
+        write_backup(dir.path(), &a, &stamp(second), &project("a"), 2).unwrap();
+        write_backup(dir.path(), &b, &stamp(second + 10), &project("b"), 2).unwrap();
+    }
+    assert_eq!(
+        names(dir.path()),
+        [
+            format!("{a} {}.cuebo", stamp(2)),
+            format!("{a} {}.cuebo", stamp(3)),
+            format!("{b} {}.cuebo", stamp(12)),
+            format!("{b} {}.cuebo", stamp(13)),
+        ]
+    );
+}
+
+#[test]
+fn backups_named_before_projects_were_told_apart_are_never_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = dir.path().join(format!("Show {}.cuebo", stamp(1)));
+    fs::write(&old, "{}").unwrap();
+    let name = backup_name("Show", "/tourA/Show.cuebo");
+    for second in 2..=4 {
+        write_backup(dir.path(), &name, &stamp(second), &project("a"), 1).unwrap();
+    }
+    assert!(old.is_file());
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+}
+
+#[test]
+fn a_backup_name_is_the_name_and_eight_hex_digits_of_the_path() {
+    // FNV-1a 64 of "/tourA/Show.cuebo", its low 32 bits: the same on every machine and build.
+    assert_eq!(backup_name("Show", "/tourA/Show.cuebo"), "Show 541664af");
+    let long = "é".repeat(80);
+    let name = backup_name(&long, "/x.cuebo");
+    assert_eq!(name.chars().count(), 80);
+    assert!(name.starts_with(&"é".repeat(71)));
+    let dir = tempfile::tempdir().unwrap();
+    let written = write_backup(dir.path(), &name, &stamp(1), &project("a"), 1).unwrap();
+    assert_eq!(
+        written
+            .file_stem()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .chars()
+            .count(),
+        80 + 1 + 19
+    );
+    // Cut where a space or a dot would end the name, those go.
+    let edge = format!("{} .x{}", "a".repeat(69), "b".repeat(20));
+    assert_eq!(
+        backup_name(&edge, "/x.cuebo"),
+        format!("{} d7f6f7d8", "a".repeat(69))
+    );
+}
+
+#[test]
+fn the_origin_of_a_backup_leaves_out_the_digits_of_its_path() {
+    let name = backup_name("Show", "/tourA/Show.cuebo");
+    let stem = format!("{name} {}", stamp(5));
+    assert_eq!(backup_origin(&stem), Some("Show"));
+    assert_eq!(
+        backup_origin("My Show a1b2c3d4 2026-12-15 21.30.05"),
+        Some("My Show")
+    );
+    // Only lowercase hex, and never the whole name.
+    assert_eq!(
+        backup_origin("Show A1B2C3D4 2026-12-15 21.30.05"),
+        Some("Show A1B2C3D4")
+    );
+    assert_eq!(
+        backup_origin("a1b2c3d4 2026-12-15 21.30.05"),
+        Some("a1b2c3d4")
+    );
+    // An old backup of a project named so loses those digits too, as a new one would.
+    assert_eq!(
+        backup_origin("Show a1b2c3d4 2026-12-15 21.30.05"),
+        Some("Show")
+    );
 }
 
 #[test]

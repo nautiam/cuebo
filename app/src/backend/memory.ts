@@ -132,8 +132,13 @@ export class MemoryBackend implements Backend {
   title = "";
   private projects = new Map<string, ProjectDocument | BackendError>();
   private origins = new Map<string, string>();
-  private backupList: { path: string; name: string; stamp: string; project: ProjectDocument }[] =
-    [];
+  private backupList: {
+    path: string;
+    name: string;
+    key: string | null;
+    stamp: string;
+    project: ProjectDocument;
+  }[] = [];
   private saveFailure: BackendError | null = null;
   private media = new Map<string, MediaAnalysis | BackendError>();
   private ltcHints = new Map<string, LtcHint>();
@@ -168,7 +173,13 @@ export class MemoryBackend implements Backend {
   }
 
   /** What backupProject wrote, oldest first. */
-  backups(): { path: string; name: string; stamp: string; project: ProjectDocument }[] {
+  backups(): {
+    path: string;
+    name: string;
+    key: string | null;
+    stamp: string;
+    project: ProjectDocument;
+  }[] {
     return structuredClone(this.backupList);
   }
 
@@ -341,15 +352,26 @@ export class MemoryBackend implements Backend {
     return this.settings.backup.folder ?? DEFAULT_BACKUP_FOLDER;
   }
 
-  async backupProject(name: string, stamp: string, project: ProjectDocument): Promise<string> {
+  async backupProject(
+    name: string,
+    stamp: string,
+    project: ProjectDocument,
+    path: string | null,
+  ): Promise<string> {
     const invalid = nameError(name);
     if (invalid) throw invalid;
     if (!STAMP.test(stamp))
       throw { code: "invalidName", message: "bad stamp" } satisfies BackendError;
     const folder = await this.backupFolder();
-    const path = joinPath(folder, `${name} ${stamp}.cuebo`);
-    this.backupList.push({ path, name, stamp, project: structuredClone(project) });
-    return path;
+    const written = joinPath(folder, `${name} ${stamp}.cuebo`);
+    this.backupList.push({
+      path: written,
+      name,
+      key: path,
+      stamp,
+      project: structuredClone(project),
+    });
+    return written;
   }
 
   async saveProject(

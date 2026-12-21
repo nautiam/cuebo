@@ -15,6 +15,9 @@ builds of `main` come from CI.
 - A settings file that is there but cannot be read, say while another program holds it, is
   no longer written over with the defaults. Cuebo says the settings could not be read and
   leaves the file alone until it starts again.
+- Backups of two projects with the same file name in different folders no longer delete each
+  other: a backup's name now has eight letters and digits from where the project file is.
+  Backups of such a project named before are left alone (see the user guide's *Backups*).
 - When timecode chase stops at the end of a section, the playhead stays on the frame it stops
   at. Before, it could run past that frame and then step back a little. Pause and Seek while
   chasing are sent once (#65).

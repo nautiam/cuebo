@@ -2198,15 +2198,22 @@ turn costs minutes and not the show.
   on Windows, `~/Library/Application Support/io.github.nautiam.cuebo/` on macOS,
   `~/.local/share/io.github.nautiam.cuebo/` on Linux), or the folder you choose in
   Settings; the folder in use is shown there. Each backup is a project file named
-  `<project> 2026-12-15 21.30.05.cuebo`, with the local date and time, written more compactly
+  `<project> 1a2b3c4d 2026-12-15 21.30.05.cuebo`: eight letters and digits that come from
+  where the project file is, then the local date and time. It is written more compactly
   than a saved project but opened as any project is. An untitled project
-  uses *Untitled* (*Chưa đặt tên* when Cuebo is in Vietnamese). A project name that a file name cannot hold is repaired in the backup's
+  uses *Untitled* (*Chưa đặt tên* when Cuebo is in Vietnamese), without the eight letters and
+  digits. A project name that a file name cannot hold is repaired in the backup's
   name: `/ \ : * ? " < > |` and control characters become `_`, spaces and dots at the ends
   go, it is cut to 80 characters, and a Windows device name such as `CON` gets a `_` in
   front.
-- **How many:** the newest 20 of each project name (1 to 200 in Settings). Older ones are
+- **How many:** the newest 20 of each project (1 to 200 in Settings). Older ones are
   deleted. Only files with that name and a date and time are ever deleted; other files in
-  the folder are left alone. Backups of a project of another name are counted apart.
+  the folder are left alone. Backups of another project are counted apart, also of one with
+  the same file name in another folder. A copy opened from a backup has a set of its own,
+  with eight letters and digits from that backup file; all untitled projects are counted
+  together. Backups
+  of a project with a file, named before Cuebo added the eight letters and digits, are
+  never deleted.
 - **Back Up Now** in Settings > Backup writes one at once, also with automatic backup off or
   nothing changed, and says where it went or why it could not. It is off on the start
   screen, where no project is open, and while the backup it started is being written. **Back

@@ -934,8 +934,17 @@ export interface Backend {
     frames: number,
     signal?: AbortSignal,
   ): Promise<Float32Array>;
-  /** Writes `<name> <stamp>.cuebo` in the backup folder; resolves to the path written. */
-  backupProject(name: string, stamp: string, project: ProjectDocument): Promise<string>;
+  /**
+   * Writes `<name> <stamp>.cuebo` in the backup folder. With the project's file `path`, 8 hex
+   * digits made from it follow the name, so that each project has its own backups; resolves
+   * to the path written.
+   */
+  backupProject(
+    name: string,
+    stamp: string,
+    project: ProjectDocument,
+    path: string | null,
+  ): Promise<string>;
   /** The folder backups go to now: the chosen one, or the default one. */
   backupFolder(): Promise<string>;
   readTable(path: string): Promise<Table>;

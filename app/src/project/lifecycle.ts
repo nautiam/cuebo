@@ -204,6 +204,7 @@ export function createLifecycle(backend: Backend) {
       screen: "project",
       path: isBackup ? null : opened.path,
       backupOf: opened.backupOf,
+      backupFile: isBackup ? opened.path : null,
       backupBase: isBackup ? useDocument.getState().document : null,
       unverifiedPaths: unresolvedPaths(opened),
       notice: sendsOscNotice(),

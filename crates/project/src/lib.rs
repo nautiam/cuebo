@@ -7,7 +7,7 @@ mod names;
 mod paths;
 mod template;
 
-pub use backup::{backup_origin, is_backup, write_backup};
+pub use backup::{backup_name, backup_origin, is_backup, write_backup};
 pub use io::{load, save, Loaded, MediaStatus, SCHEMA_VERSION};
 pub use model::{
     validate, Cue, CueType, CueTypeVisibility, EndOfTrack, MediaRef, MediaSlot, MediaSlots,

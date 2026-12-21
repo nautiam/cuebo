@@ -63,7 +63,12 @@ test("a changed, unsaved project is backed up after the interval", async () => {
   expect(write).not.toHaveBeenCalled();
   await advance(1);
   expect(write).toHaveBeenCalledTimes(1);
-  expect(write).toHaveBeenCalledWith("a", "2026-12-15 21.30.05", useDocument.getState().document);
+  expect(write).toHaveBeenCalledWith(
+    "a",
+    "2026-12-15 21.30.05",
+    useDocument.getState().document,
+    "/shows/a.cuebo",
+  );
 });
 
 test("an untitled project is backed up under the word for untitled", async () => {
@@ -72,15 +77,20 @@ test("an untitled project is backed up under the word for untitled", async () =>
   edit();
   await advance(5);
   expect(write.mock.calls[0]?.[0]).toBe("Untitled");
+  // With no file, nothing tells it apart from another untitled project.
+  expect(write.mock.calls[0]?.[3]).toBeNull();
 });
 
 test("an opened backup is backed up under the name of its project", async () => {
   await begin(null, false);
-  useSession.setState({ backupOf: "Tour" });
+  const file = "/Backups/Tour 2026-12-15 21.30.05.cuebo";
+  useSession.setState({ backupOf: "Tour", backupFile: file });
   const write = vi.spyOn(backend, "backupProject");
   edit();
   await advance(5);
   expect(write.mock.calls[0]?.[0]).toBe("Tour");
+  // Its own set: not the old-style backups of the project, which are never deleted.
+  expect(write.mock.calls[0]?.[3]).toBe(file);
 });
 
 test("an opened backup is not copied again until it is edited", async () => {
@@ -310,7 +320,7 @@ test("every cleaned name is one the backup folder takes", async () => {
   for (const text of nasty) {
     const clean = safeFileName(text, "Untitled", 80);
     await expect(
-      backend.backupProject(clean, "2026-12-15 21.30.05", sampleProject()),
+      backend.backupProject(clean, "2026-12-15 21.30.05", sampleProject(), null),
     ).resolves.toBeTypeOf("string");
   }
 });

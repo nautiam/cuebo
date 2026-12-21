@@ -1,6 +1,6 @@
 use crate::ProjectError;
 
-const MAX_NAME_CHARS: usize = 80;
+pub(crate) const MAX_NAME_CHARS: usize = 80;
 const FORBIDDEN: [char; 9] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
 
 fn is_windows_device(stem: &str) -> bool {
