@@ -12,9 +12,9 @@ builds of `main` come from CI.
 - The main window no longer shows and then jumps when Cuebo starts: it is placed on the
   screen first and shown after.
 - **Export Cues** opens its save and folder dialogs in the project's folder, not in Documents.
-- Opening Cuebo a second time brings the open window to the front, restored if it was
-  minimized, instead of starting a second copy that would share the OSC and Art-Net ports
-  and the audio devices with the first. On Linux with GNOME a minimized window stays
+- Opening Cuebo a second time no longer starts a second copy, which would share the OSC and
+  Art-Net ports and the audio devices with the first: the open window comes to the front
+  instead, and is restored if it was minimized, except on Linux with GNOME, where it stays
   minimized. A `.cuebo` file handed to that second start is not opened, since Cuebo does not
   yet open the file it is started with.
 
