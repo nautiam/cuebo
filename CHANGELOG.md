@@ -11,6 +11,7 @@ builds of `main` come from CI.
 
 - The main window no longer shows and then jumps when Cuebo starts: it is placed on the
   screen first and shown after.
+- **Export Cues** opens the save dialog in the project's folder, not in Documents.
 
 ## [0.1.0] - 2026-12-21
 

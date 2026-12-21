@@ -133,7 +133,12 @@ function ExportForm() {
   const toFile = async (file: File) => {
     let chosen: string | null;
     try {
-      chosen = await backend.pickTableSavePath(file.fileName, format === "tab" ? "tab" : "csv");
+      // Next to the project file; without one the system picks the folder.
+      const project = useSession.getState().path;
+      const suggested = project
+        ? `${project.slice(0, project.length - fileNameOf(project).length)}${file.fileName}`
+        : file.fileName;
+      chosen = await backend.pickTableSavePath(suggested, format === "tab" ? "tab" : "csv");
     } catch (reasonGiven) {
       setError(t("export.pickFailed", { reason: reason(toError(reasonGiven)) }));
       return;
