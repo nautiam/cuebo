@@ -58,3 +58,89 @@ fn an_ltc_slot_is_fed_for_the_new_core_only_once_it_takes_over() {
     renderer.render(&mut out, 20_000_000);
     assert_eq!(renderer.fed_rate(), Some(44_100));
 }
+
+fn spec(id: &str, frames: u64) -> TrackSpec {
+    TrackSpec {
+        id: id.into(),
+        media: Some(format!("{id}.wav").into()),
+        sample_rate: 48_000,
+        frames,
+        pre_roll_samples: 0,
+        rate: FrameRate::F25,
+        offset_frames: 0,
+        ltc_channels: vec![],
+        main_gain_db: 0.0,
+        aux: [None, None],
+    }
+}
+
+fn media(frames: u64) -> Music {
+    Media {
+        sample_rate: 48_000,
+        left: vec![0.0; frames as usize].into_boxed_slice(),
+        right: vec![0.0; frames as usize].into_boxed_slice(),
+    }
+    .into()
+}
+
+/// The core ran on into a next track sent while its music was decoded; sent again with its
+/// music before that switch is followed, the track is still promised to the LTC slots under the
+/// number the core plays it at.
+#[test]
+fn a_next_track_sent_again_after_the_core_ran_on_into_it_keeps_the_number_it_runs_at() {
+    let (mut control, mut renderer, _) = control_on_hand();
+    let mut out = vec![0.0; 2 * 480];
+    let a = spec("a", 24_000);
+    let view = control.view_for(&a);
+    control.spec = Some(a);
+    control.view = Some(view.clone());
+    control.send_load(Some(view), Some(media(24_000)));
+    control.send(Command::Play { seq: 2 });
+    let b = spec("b", 96_000);
+    control.next = Some(NextTrack {
+        spec: b.clone(),
+        end: EndAction::PlayNext,
+        kept: None,
+        cached: None,
+        loading: None,
+        problem: None,
+        from: None,
+        aux: [None, None],
+        again: true,
+    });
+    control.send_next();
+    assert!(control.nexts.back().is_some_and(|sent| sent.coming));
+    let number = control.nexts.back().unwrap().number;
+    let epoch = control.epoch;
+    let mut render = |renderer: &mut Renderer| {
+        renderer.render(&mut out, epoch.elapsed().as_nanos() as u64);
+    };
+    render(&mut renderer);
+    control.report();
+    for _ in 0..100 {
+        render(&mut renderer);
+        if control.link.shared.read().loads == number {
+            break;
+        }
+    }
+    assert_eq!(
+        control.link.shared.read().loads,
+        number,
+        "never ran on into b"
+    );
+    // As once its music is ready: the next track goes again, with it.
+    if let Some(next) = control.next.as_mut() {
+        next.cached = Some(Cached {
+            source: b.source().unwrap(),
+            engine_rate: control.engine_rate,
+            file_rate: 48_000,
+            media: media(96_000),
+        });
+    }
+    control.send_next();
+    assert!(
+        control.nexts.back().unwrap().number > number,
+        "not sent again"
+    );
+    assert_eq!(control.ltc_feed().next.map(|next| next.from), Some(number));
+}

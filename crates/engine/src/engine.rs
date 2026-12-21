@@ -3470,12 +3470,14 @@ impl Control {
             track: self.spec.as_ref().map(|spec| self.ltc_track(spec)),
             loads: self.current,
             next: self.next_fed().map(|(spec, from, end)| {
-                // Sent again, say once its music is ready, it is moved on to by its last number.
-                let from = self
-                    .nexts
-                    .iter()
-                    .rev()
-                    .find(|sent| sent.spec == *spec)
+                // Sent again, say once its music is ready, it is moved on to by its last number,
+                // unless the core already runs it under an earlier one.
+                let moved_on = self.link.shared.read().loads;
+                let mut sent = self.nexts.iter().filter(|sent| sent.spec == *spec);
+                let from = sent
+                    .clone()
+                    .find(|sent| sent.number == moved_on)
+                    .or_else(|| sent.next_back())
                     .map_or(from, |sent| sent.number);
                 let pre_roll = to_engine(
                     spec.pre_roll_samples as i64,
