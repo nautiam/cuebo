@@ -1,6 +1,7 @@
 import {
   type FocusEvent,
   type KeyboardEvent,
+  type MouseEvent,
   type Ref,
   useImperativeHandle,
   useLayoutEffect,
@@ -23,18 +24,26 @@ export function CueDetails({
   locked,
   noteRef,
   onDone,
+  onClickCapture,
 }: {
   cue: Cue;
   locked: boolean;
   noteRef: Ref<HTMLTextAreaElement | null>;
   /** Puts the keyboard back on the cue's cell for `field` in the list. */
   onDone(field: Field): void;
+  /** Sees each press and click on the box first, mouse down included. */
+  onClickCapture(event: MouseEvent): void;
 }) {
   const { t } = useTranslation();
   const readOnly = useShowMode((state) => state.on) || locked;
   // Keyed by the value, so an undo or an edit in the table shows here.
   return (
-    <fieldset className="cue-details" aria-label={t("cueList.details")}>
+    <fieldset
+      className="cue-details"
+      aria-label={t("cueList.details")}
+      onMouseDownCapture={onClickCapture}
+      onClickCapture={onClickCapture}
+    >
       <DetailField
         key={`label:${cue.id}:${cue.label}`}
         cue={cue}

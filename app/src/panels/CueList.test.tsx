@@ -1033,3 +1033,49 @@ test("a double-click whose second click lands on another row, after the list mov
     true,
   );
 });
+
+test("a double-click whose second click lands on the box it just opened opens the first row's cell", async () => {
+  const { grid } = await showList([
+    ["a", 30],
+    ["b", 60],
+  ]);
+  fireEvent.click(cell(grid, "a", "fade"), { detail: 1 });
+  expect(details()).not.toBeNull();
+  const note = boxField("NOTE");
+  expect(fireEvent.mouseDown(note, { detail: 2 })).toBe(false);
+  expect(fireEvent.click(note, { detail: 2 })).toBe(false);
+  fireEvent.dblClick(note, { detail: 2 });
+  const input = within(grid).getByRole("textbox", { name: "FADE" });
+  expect(rowOf(grid, "a").contains(input)).toBe(true);
+  expect(document.activeElement).toBe(input);
+  // With the box already there, a double-click in it is its own.
+  fireEvent.keyDown(input, { key: "Escape" });
+  fireEvent.click(cell(grid, "a", "label"), { detail: 1 });
+  expect(fireEvent.mouseDown(boxField("NOTE"), { detail: 2 })).toBe(true);
+});
+
+test("a quick second Ctrl-click on the same row still turns it off", async () => {
+  const { grid } = await showList([
+    ["a", 30],
+    ["b", 60],
+  ]);
+  act(() => useDocument.getState().selectCues(["b"], "b"));
+  fireEvent.click(cell(grid, "a", "label"), { ctrlKey: true, detail: 1 });
+  expect(selected()).toEqual(["b", "a"]);
+  fireEvent.click(cell(grid, "a", "label"), { ctrlKey: true, detail: 2 });
+  expect(selected()).toEqual(["b"]);
+});
+
+test("a double-click that began off the rows does not open an earlier clicked row", async () => {
+  const { grid } = await showList([
+    ["a", 30],
+    ["b", 60],
+  ]);
+  fireEvent.click(cell(grid, "a", "label"), { detail: 1 });
+  fireEvent.click(within(grid).getAllByRole("columnheader")[0] as HTMLElement, { detail: 1 });
+  fireEvent.click(cell(grid, "b", "label"), { detail: 2 });
+  fireEvent.dblClick(cell(grid, "b", "label"), { detail: 2 });
+  expect(rowOf(grid, "b").contains(within(grid).getByRole("textbox", { name: "LABEL" }))).toBe(
+    true,
+  );
+});

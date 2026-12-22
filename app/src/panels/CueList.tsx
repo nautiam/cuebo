@@ -182,12 +182,20 @@ export function CueList() {
     else rows.current.delete(cueId);
   }, []);
 
-  // The first click of a double-click picks the cue: the box it shows can scroll the list
-  // before the second click, which may then land on another row.
-  const firstClick = useRef<string | null>(null);
+  // The first click of a double-click picks the cell: the box it shows can scroll the list
+  // before the second click, which may then land on another row or on the box itself.
+  const firstClick = useRef<{ cueId: string; cell: CueCell; showsBox: boolean } | null>(null);
+  const hadBox = useRef(false);
   const select = useCallback((event: MouseEvent, cue: Cue) => {
-    if (event.detail > 1) return;
-    firstClick.current = cue.id;
+    const plain = !event.shiftKey && !modKey(event);
+    if (event.detail > 1 && plain) return;
+    const target = event.target instanceof Element ? event.target : null;
+    const cell = target?.closest<HTMLElement>("[data-cell]")?.dataset.cell as CueCell | undefined;
+    firstClick.current = {
+      cueId: cue.id,
+      cell: cell ?? "label",
+      showsBox: plain && !hadBox.current,
+    };
     const store = useDocument.getState();
     if (event.shiftKey) {
       const anchor = store.cueAnchorId ?? cue.id;
@@ -241,7 +249,29 @@ export function CueList() {
   }, []);
 
   const openClicked = useCallback(
-    (cueId: string, cell: CueCell) => open(firstClick.current ?? cueId, cell),
+    (cueId: string, cell: CueCell) => {
+      const first = firstClick.current;
+      firstClick.current = null;
+      open(first?.cueId ?? cueId, first?.cell ?? cell);
+    },
+    [open],
+  );
+
+  // The second click of a double-click begun on a row lands on the box that row just opened.
+  const clickOnBox = useCallback(
+    (event: MouseEvent) => {
+      const first = firstClick.current;
+      const ends = event.type === "click";
+      if (event.detail < 2 || !first?.showsBox) {
+        if (ends) firstClick.current = null;
+        return;
+      }
+      // Kept from the box's fields, which would take the keyboard and pause playback.
+      event.preventDefault();
+      event.stopPropagation();
+      if (ends) firstClick.current = null;
+      else open(first.cueId, first.cell);
+    },
     [open],
   );
 
@@ -304,7 +334,6 @@ export function CueList() {
 
   // The box takes room from the list: the row it is for stays in view.
   const boxFor = only?.id ?? null;
-  const hadBox = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the box appearing scrolls
   useLayoutEffect(() => {
     const appeared = boxFor !== null && !hadBox.current;
@@ -400,7 +429,15 @@ export function CueList() {
           onDone={() => list?.querySelector<HTMLElement>('[role="grid"] [tabindex="0"]')?.focus()}
         />
       ) : null}
-      <div className="cue-list" ref={setList} onScroll={onScroll}>
+      <div
+        className="cue-list"
+        ref={setList}
+        onScroll={onScroll}
+        onClickCapture={(event) => {
+          const target = event.target instanceof Element ? event.target : null;
+          if (event.detail === 1 && !target?.closest(".cue-list-row")) firstClick.current = null;
+        }}
+      >
         <table
           className="cue-list-table"
           // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: cells are edited in place, which a grid is for
@@ -484,6 +521,7 @@ export function CueList() {
       </div>
       {only ? (
         <CueDetails
+          onClickCapture={clickOnBox}
           cue={only}
           locked={types.get(only.typeId)?.locked ?? false}
           noteRef={noteBox}
