@@ -1878,12 +1878,24 @@ fn worst_offset_in(
 }
 
 /// Asserts a slot plays under `most` samples off another. A fake stalled while recording moves
-/// what it records by any amount, not by twice the stall, so any stall of it excuses a miss.
+/// what it records by any amount, not by twice the stall, so a stall of it excuses only a miss
+/// that tells nothing of where the slot was.
 fn in_step(fake: &Fake, worst: f64, most: f64, message: impl std::fmt::Display) {
     if worst < most {
         return;
     }
-    let excused = late_at_worst(fake) >= FAKE_LATE && !worst.is_nan();
+    // Offsets wrap at RAMP / 2: a miss near that ceiling means the stall lost the phase.
+    let phase_lost = worst >= 0.9 * RAMP / 2.0;
+    let excused = late_at_worst(fake) >= FAKE_LATE && !worst.is_nan() && phase_lost;
+    if excused {
+        // Past libtest's capture: a forgiven miss must show in the CI log, not pass silently.
+        let test = std::thread::current().name().unwrap_or("?").to_string();
+        let _ = writeln!(
+            std::io::stderr(),
+            "{test}: forgiven {worst:.2} samples off, limit {most}, the fake {:?} late",
+            late_at_worst(fake)
+        );
+    }
     MISSED_BY.set(Some(if excused {
         Duration::ZERO
     } else {
