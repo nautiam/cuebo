@@ -9,6 +9,10 @@ builds of `main` come from CI.
 
 ### Added
 
+- **Export Cues** can write a printable cue sheet (HTML): open it in a web browser, then
+  print it or save it as PDF. Each track starts on a new page, with time, cue, type, label,
+  fade and note.
+
 - Drag the edge between the waveform and the cue list to make the cue list wider or
   narrower, from 300 to 720 px; Cuebo remembers the width. In a narrow window the cue list
   stays narrower, because the waveform keeps at least 400 px.

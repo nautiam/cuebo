@@ -432,11 +432,13 @@ export class TauriBackend implements Backend {
     });
   }
 
-  pickTableSavePath(suggestedName: string, format: "csv" | "tab"): Promise<string | null> {
+  pickTableSavePath(suggestedName: string, format: "csv" | "tab" | "html"): Promise<string | null> {
     const filter =
       format === "csv"
         ? { name: i18n.t("dialogs.csvFilter"), extensions: ["csv"] }
-        : { name: i18n.t("dialogs.tabFilter"), extensions: ["tsv", "tab", "txt"] };
+        : format === "html"
+          ? { name: i18n.t("dialogs.htmlFilter"), extensions: ["html", "htm"] }
+          : { name: i18n.t("dialogs.tabFilter"), extensions: ["tsv", "tab", "txt"] };
     return save({ defaultPath: suggestedName, filters: [filter] });
   }
 

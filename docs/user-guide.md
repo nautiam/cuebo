@@ -2065,7 +2065,7 @@ is one undo step and the imported cues are selected.
 ### Exporting cues
 
 **⋯ › Export Cues…** in the project menu, or Mod+Shift+E, writes the cues to a CSV or TAB
-file, or a file for REAPER, ChamSys MagicQ or grandMA3, or sends them to ETC Eos (below). On macOS it is also
+file, a file for REAPER, ChamSys MagicQ or grandMA3, or a cue sheet to print, or sends them to ETC Eos (below). On macOS it is also
 **File › Export Cues…** in the menu bar, which can always be chosen but does nothing while a
 dialog is open. The dialog has three parts: the **cue types** to write, the **tracks** (with
 **Select All**), and the **format**. At first every track is ticked, and so is every type
@@ -2189,6 +2189,22 @@ never the sequence.
 - The frame rate shown is that of the track; a 29.97 drop-frame track shows 30 fps, with the
   times of its timecode labels.
 - The layout was tried on grandMA3 onPC 2.5.1.1. Times past one hour have not been tried.
+
+### Printing a cue sheet
+
+In the **Export Cues** dialog, the format **Printable sheet (HTML)** writes one web page with
+the chosen cues. Open it in a web browser, then use the browser's Print command to print it or
+save it as PDF. Cuebo has no PDF writer of its own.
+
+- The page names the project and the date and time of the export. Each track has its own
+  part, with its frame rate and offset, and starts on a new page when printed.
+- Columns: TIME (with the track's offset added, as in the cue list), CUE, CUE TYPE (with a
+  small square in the type's colour), LABEL, FADE and NOTE. Line breaks in a note are kept.
+  Column names follow the language of Cuebo. Rows follow time.
+- The page is set for A4 portrait, black on white. The column names repeat on each printed
+  page, and a row is never cut across two pages.
+- The file is named `Show - cue sheet.html`. With **One file for each track**, each file is
+  `Show - 01 Track name - cue sheet.html`. The page loads nothing from the network.
 
 ### Sending cues to ETC Eos
 
@@ -2397,7 +2413,7 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | Ctrl+X / Ctrl+C / Ctrl+V | Cmd+X / Cmd+C / Cmd+V | Cut / copy / paste cues |
 | Ctrl+G | Cmd+G | Go to Cue |
 | Ctrl+Shift+I | Cmd+Shift+I | Import cues from a CSV or TAB file |
-| Ctrl+Shift+E | Cmd+Shift+E | Export cues (CSV, TAB, Reaper, MagicQ, grandMA3 or Eos) |
+| Ctrl+Shift+E | Cmd+Shift+E | Export cues (CSV, TAB, Reaper, MagicQ, grandMA3, printable sheet or Eos) |
 | Ctrl+T | Cmd+T | Timeline Breakdown, on or off |
 | | | Show Mode, on or off (no key at first; [give it one](#changing-keys)) |
 | | | The video window, open or close (no key at first; [give it one](#changing-keys)) |

@@ -1,7 +1,8 @@
-import type { Cue, ProjectDocument, Table } from "../backend/port";
+import type { Cue, ProjectDocument, Table, Track } from "../backend/port";
 import { formatFade } from "../document/cueText";
 import { formatTimecode, timecodeFromFrameNumber, wrapFrame } from "../timecode/timecode";
 import { chamsysRows } from "./chamsys";
+import { cueSheetHtml } from "./cueSheet";
 import { grandma3Xml } from "./grandma3";
 import { reaperRows } from "./reaper";
 
@@ -47,29 +48,38 @@ const fileRow = (doc: ProjectDocument, cue: Cue): string[] => [
   cue.command,
 ];
 
+/** The chosen tracks in project order, each with its cues of the chosen types by time. */
+export function cuesByTrack(
+  doc: ProjectDocument,
+  trackIds: readonly string[],
+  typeIds: readonly string[],
+): { track: Track; cues: Cue[] }[] {
+  const tracks = new Set(trackIds);
+  const types = new Set(typeIds);
+  const typeOrder = new Map(doc.cueTypes.map((type, index) => [type.id, index]));
+  return doc.tracks
+    .filter((track) => tracks.has(track.id))
+    .map((track) => ({
+      track,
+      cues: doc.cues
+        .filter((cue) => cue.trackId === track.id && types.has(cue.typeId))
+        .sort(
+          (a, b) =>
+            a.frame - b.frame || (typeOrder.get(a.typeId) ?? 0) - (typeOrder.get(b.typeId) ?? 0),
+        ),
+    }));
+}
+
 /** The header, then the cues of the chosen tracks and types: track order, then time. */
 export function exportRows(
   doc: ProjectDocument,
   trackIds: readonly string[],
   typeIds: readonly string[],
 ): string[][] {
-  const tracks = new Set(trackIds);
-  const types = new Set(typeIds);
-  const typeOrder = new Map(doc.cueTypes.map((type, index) => [type.id, index]));
-  const rows: string[][] = [[...EXPORT_HEADER]];
-  for (const track of doc.tracks) {
-    if (!tracks.has(track.id)) continue;
-    doc.cues
-      .filter((cue) => cue.trackId === track.id && types.has(cue.typeId))
-      .sort(
-        (a, b) =>
-          a.frame - b.frame || (typeOrder.get(a.typeId) ?? 0) - (typeOrder.get(b.typeId) ?? 0),
-      )
-      .forEach((cue) => {
-        rows.push(fileRow(doc, cue));
-      });
-  }
-  return rows;
+  const rows = cuesByTrack(doc, trackIds, typeIds).flatMap(({ cues }) =>
+    cues.map((cue) => fileRow(doc, cue)),
+  );
+  return [[...EXPORT_HEADER], ...rows];
 }
 
 const NAME_LIMIT = 120;
@@ -91,7 +101,7 @@ export function safeFileName(text: string, fallback: string, limit = NAME_LIMIT)
 }
 
 export interface ExportOptions {
-  format: "csv" | "tab" | "reaper" | "chamsys" | "grandma3";
+  format: "csv" | "tab" | "reaper" | "chamsys" | "grandma3" | "html";
   trackIds: string[];
   typeIds: string[];
   perTrack: boolean;
@@ -118,6 +128,7 @@ export function exportFiles(
   doc: ProjectDocument,
   options: ExportOptions,
   projectName: string,
+  exportedAt = new Date(),
 ): ExportFile[] {
   const reaper = options.format === "reaper";
   const chamsys = options.format === "chamsys";
@@ -149,6 +160,21 @@ export function exportFiles(
       if (cues.length === 0) return [];
       const name = `${project} - ${safeFileName(track.name, "Track")} - grandMA3 TC${index + 1}.xml`;
       return [{ fileName: name, ...grandma3Xml(doc, index, cues), cues: cues.length }];
+    });
+  }
+
+  if (options.format === "html") {
+    const sheet = (name: string, trackIds: readonly string[]) => {
+      const built = cueSheetHtml(doc, trackIds, options.typeIds, projectName, exportedAt);
+      return built.cues === 0
+        ? []
+        : [{ fileName: `${name} - cue sheet.html`, ...built, warnings: [] }];
+    };
+    if (!options.perTrack) return sheet(project, options.trackIds);
+    return doc.tracks.flatMap((track, index) => {
+      if (!options.trackIds.includes(track.id)) return [];
+      const number = String(index + 1).padStart(2, "0");
+      return sheet(`${project} - ${number} ${safeFileName(track.name, "Track")}`, [track.id]);
     });
   }
 

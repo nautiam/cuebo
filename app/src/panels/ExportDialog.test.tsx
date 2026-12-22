@@ -637,6 +637,26 @@ test("a grandMA3 file already in the folder is replaced only after a yes", async
   expect(backend.writtenText("/out/a - T2 - grandMA3 TC2.xml")).toContain("<GMA3");
 });
 
+test("the printable sheet goes to one HTML file through the save dialog, with its hint", async () => {
+  const backend = new MemoryBackend();
+  const pick = vi.spyOn(backend, "pickTableSavePath");
+  const app = await open(backend);
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("radio", { name: "Printable sheet (HTML)" }));
+  expect(
+    dialog.getByText(/Open the file in a web browser, then Print or Save as PDF/),
+  ).toBeTruthy();
+  expect(dialog.getByRole("status").textContent).toBe("4 cues will be written to 1 file.");
+  backend.queuePick("/out/sheet");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(pick).toHaveBeenCalledWith("/shows/a - cue sheet.html", "html");
+  const text = backend.writtenText("/out/sheet.html") ?? "";
+  expect(text.startsWith("<!DOCTYPE html>")).toBe(true);
+  expect(text).toContain("<h2>T3</h2>");
+  expect(notice()).toBe("Exported 4 cues to sheet.html.");
+});
+
 test("a type hidden on some tracks is ticked while a chosen track shows it", async () => {
   const base = project();
   const sound = base.cueTypes[1]?.id ?? "";

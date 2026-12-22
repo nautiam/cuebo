@@ -557,7 +557,10 @@ export class MemoryBackend implements Backend {
     return this.nextPick();
   }
 
-  async pickTableSavePath(_suggestedName: string, _format: "csv" | "tab"): Promise<string | null> {
+  async pickTableSavePath(
+    _suggestedName: string,
+    _format: "csv" | "tab" | "html",
+  ): Promise<string | null> {
     return this.nextPick();
   }
 
