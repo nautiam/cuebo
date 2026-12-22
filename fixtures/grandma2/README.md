@@ -11,3 +11,6 @@ wrote them (UTF-8 with a byte-order mark, tabs, no newline at the end).
   Cuebo wrote for "Bài 3", the third track of a project, at 25 fps (cues 1 "Mở đầu", 2.5 with no
   name and 4 "Kết"), imported into onPC and exported again. onPC names the cue without a name
   `Cue 2.5`.
+- `onpc-offset-record.xml`: a timecode with an offset of 30 min (54000) that onPC recorded: a `Go`
+  on executor 1.1 about 3.5 s into the recording. onPC wrote the event at 107, counted from the
+  offset, not at 54107.

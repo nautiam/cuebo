@@ -650,12 +650,35 @@ test("a grandMA2 timecode and its sequence are kept or replaced together", async
   await app.user.click(dialog.getByRole("radio", { name: "grandMA2 (timecode XML)" }));
   backend.queuePick("/out");
   await app.user.click(exportButton(dialog));
-  const ask = within(await screen.findByRole("dialog", { name: "Replace 2 files?" }));
+  const ask = within(await screen.findByRole("dialog", { name: "Replace 1 file?" }));
+  expect(ask.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "a - T2 - grandMA2 TC2.xml",
+  ]);
+  expect(
+    ask.getByText("Kept or replaced with them, as their pair: a - T2 - grandMA2 Seq2.xml"),
+  ).toBeTruthy();
   await app.user.click(ask.getByRole("button", { name: "Keep them" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(backend.writtenText("/out/a - T2 - grandMA2 TC2.xml")).toBe("old");
   expect(backend.writtenText("/out/a - T2 - grandMA2 Seq2.xml")).toBeUndefined();
   expect(backend.writtenText("/out/a - T1 - grandMA2 Seq1.xml")).toContain("<Sequ");
+  expect(notice()).toContain("1 file that was already there was kept.");
+});
+
+test("a grandMA2 file that is there but cannot be read counts as there", async () => {
+  const backend = new MemoryBackend();
+  const read = backend.readText.bind(backend);
+  vi.spyOn(backend, "readText").mockImplementation((path) =>
+    path.endsWith("Seq3.xml") ? Promise.reject({ code: "notText", message: "binary" }) : read(path),
+  );
+  const app = await open(backend);
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("radio", { name: "grandMA2 (timecode XML)" }));
+  backend.queuePick("/out");
+  await app.user.click(exportButton(dialog));
+  const ask = within(await screen.findByRole("dialog", { name: "Replace 1 file?" }));
+  expect(ask.getByText(/as their pair: a - T3 - grandMA2 TC3.xml/)).toBeTruthy();
+  expect(backend.writtenText("/out/a - T3 - grandMA2 TC3.xml")).toBeUndefined();
 });
 
 test("a grandMA2 sequence that fails after its timecode was written says the pair is broken", async () => {

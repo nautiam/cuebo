@@ -419,7 +419,8 @@ export class MemoryBackend implements Backend {
 
   async readTable(path: string): Promise<Table> {
     const stored = this.tables.get(path);
-    if (!stored) throw { code: "io", message: `No such file: ${path}` } satisfies BackendError;
+    if (!stored)
+      throw { code: "notFound", message: `No such file: ${path}` } satisfies BackendError;
     if (isError(stored)) throw stored;
     return structuredClone(stored);
   }
@@ -427,7 +428,7 @@ export class MemoryBackend implements Backend {
   async readText(path: string): Promise<string> {
     const text = this.texts.get(path);
     if (text === undefined) {
-      throw { code: "io", message: `No such file: ${path}` } satisfies BackendError;
+      throw { code: "notFound", message: `No such file: ${path}` } satisfies BackendError;
     }
     return text;
   }

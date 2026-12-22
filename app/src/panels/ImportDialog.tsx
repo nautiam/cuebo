@@ -117,6 +117,10 @@ const FAILURE_KEYS = {
   noMaEvents: "import.ma.noEvents",
 } as const;
 
+// The shared notFound sentence is about audio files.
+const readFailure = (error: BackendError, t: TFunction) =>
+  errorText(error, error.code === "notFound" ? t("import.notFound") : t(`errors.${error.code}`));
+
 function ImportFailed({ error }: { error: Failure }) {
   const { t } = useTranslation();
   return (
@@ -130,9 +134,7 @@ function ImportFailed({ error }: { error: Failure }) {
       }
     >
       <p className="field-error" role="alert">
-        {typeof error === "string"
-          ? t(FAILURE_KEYS[error])
-          : errorText(error, t(`errors.${error.code}`))}
+        {typeof error === "string" ? t(FAILURE_KEYS[error]) : readFailure(error, t)}
       </p>
     </Modal>
   );
@@ -368,7 +370,7 @@ function Ma2Form({ text, file }: { text: string; file: Ma2File }) {
       if (read) setPicked((before) => new Map(before).set(position, read));
     } catch (reason) {
       const failure = toError(reason);
-      failed(errorText(failure, t(`errors.${failure.code}`)));
+      failed(readFailure(failure, t));
     } finally {
       setPicking(false);
     }

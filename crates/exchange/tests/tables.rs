@@ -381,6 +381,14 @@ fn a_grandma3_export_reads_as_text_without_its_byte_order_mark() {
 }
 
 #[test]
+fn a_file_that_is_not_there_is_not_found_not_an_io_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("gone.xml");
+    assert_eq!(read_text(&path), Err(ExchangeError::NotFound));
+    assert_eq!(read_table(&path).err(), Some(ExchangeError::NotFound));
+}
+
+#[test]
 fn text_is_refused_like_a_table_when_too_large_binary_or_a_folder() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("big.xml");

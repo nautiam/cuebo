@@ -31,6 +31,8 @@ interface Clash {
   folder: string;
   written: File[];
   clash: File[];
+  /** Files of `clash` that are not there, only kept or replaced with their pair. */
+  partners: File[];
   /** Set when the one file of the export is what is already there. */
   single?: { path: string; file: File };
 }
@@ -209,7 +211,13 @@ function ExportForm() {
       const failure = toError(reasonGiven);
       if (!named && failure.code === "exists") {
         const there = { ...file, fileName: fileNameOf(path) };
-        setAsking({ folder: "", written: [], clash: [there], single: { path, file } });
+        setAsking({
+          folder: "",
+          written: [],
+          clash: [there],
+          partners: [],
+          single: { path, file },
+        });
         return;
       }
       fail(fileNameOf(path), failure, 0);
@@ -224,11 +232,14 @@ function ExportForm() {
     folder: string,
     mode: "create" | "replace",
     written: File[],
+    partners: File[],
   ): Promise<File[] | null> => {
     const clash: File[] = [];
     for (const unit of units(list)) {
-      if (mode === "create" && unit.length > 1 && (await anyThere(folder, unit))) {
+      const there = mode === "create" && unit.length > 1 ? await thereOf(folder, unit) : [];
+      if (there.length > 0) {
         clash.push(...unit);
+        partners.push(...unit.filter((file) => !there.includes(file)));
         continue;
       }
       const done: File[] = [];
@@ -254,15 +265,18 @@ function ExportForm() {
     return clash;
   };
 
-  // A file of a pair that cannot be read is taken as not there; "create" still guards it.
-  const anyThere = async (folder: string, unit: File[]) => {
+  // Only "notFound" says a file is not there: one that cannot be read may still be.
+  const thereOf = async (folder: string, unit: File[]) => {
+    const there: File[] = [];
     for (const file of unit) {
       try {
         await backend.readText(joinPath(folder, file.fileName));
-        return true;
-      } catch {}
+        there.push(file);
+      } catch (reasonGiven) {
+        if (toError(reasonGiven).code !== "notFound") there.push(file);
+      }
     }
-    return false;
+    return there;
   };
 
   const toFolder = async (list: File[]) => {
@@ -275,9 +289,10 @@ function ExportForm() {
     }
     if (folder === null) return;
     const written: File[] = [];
-    const clash = await writeAll(list, folder, "create", written);
+    const partners: File[] = [];
+    const clash = await writeAll(list, folder, "create", written, partners);
     if (clash === null) return;
-    if (clash.length > 0) setAsking({ folder, written, clash });
+    if (clash.length > 0) setAsking({ folder, written, clash, partners });
     else finish(written, folder, 0);
   };
 
@@ -349,7 +364,7 @@ function ExportForm() {
         return;
       }
       const written = [...answer.written];
-      const again = await writeAll(answer.clash, answer.folder, "replace", written);
+      const again = await writeAll(answer.clash, answer.folder, "replace", written, []);
       if (again !== null) finish(written, answer.folder, 0);
     } finally {
       setBusy(false);
@@ -359,14 +374,16 @@ function ExportForm() {
   // For one file, keeping it means back to the dialog; for a folder, the rest is already written.
   const keep = (answer: Clash) => {
     if (answer.single) setAsking(null);
-    else finish(answer.written, answer.folder, answer.clash.length);
+    else finish(answer.written, answer.folder, answer.clash.length - answer.partners.length);
   };
 
   if (asking) {
     return (
       <Modal
         key="replace"
-        title={t("export.replaceTitle", { count: asking.clash.length })}
+        title={t("export.replaceTitle", {
+          count: asking.clash.length - asking.partners.length,
+        })}
         onCancel={() => keep(asking)}
         actions={
           <>
@@ -386,10 +403,19 @@ function ExportForm() {
       >
         <p className="modal-body">{t("export.replaceBody")}</p>
         <ul className="export-names">
-          {asking.clash.map((file) => (
-            <li key={file.fileName}>{file.fileName}</li>
-          ))}
+          {asking.clash
+            .filter((file) => !asking.partners.includes(file))
+            .map((file) => (
+              <li key={file.fileName}>{file.fileName}</li>
+            ))}
         </ul>
+        {asking.partners.length > 0 ? (
+          <p className="modal-body">
+            {t("export.partners", {
+              names: asking.partners.map((file) => file.fileName).join(", "),
+            })}
+          </p>
+        ) : null}
       </Modal>
     );
   }

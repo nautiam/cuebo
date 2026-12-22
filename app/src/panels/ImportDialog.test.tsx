@@ -516,9 +516,7 @@ test.each([
 test("a grandMA3 file that cannot be read shows the backend detail", async () => {
   const app = await open(null);
   const dialog = await start(app, "keys", XML);
-  expect((await dialog.findByRole("alert")).textContent).toBe(
-    `The file could not be read or written. No such file: ${XML}`,
-  );
+  expect((await dialog.findByRole("alert")).textContent).toBe("The file was not found.");
 });
 
 const ma2 = (...tracks: string[]) =>

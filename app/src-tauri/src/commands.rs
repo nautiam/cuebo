@@ -57,6 +57,7 @@ impl From<ExchangeError> for CommandError {
     fn from(error: ExchangeError) -> Self {
         let code = match error {
             ExchangeError::Io(_) => "io",
+            ExchangeError::NotFound => "notFound",
             ExchangeError::TooLarge => "tooLarge",
             ExchangeError::NotText => "notText",
             ExchangeError::Exists => "exists",
@@ -1536,6 +1537,7 @@ mod tests {
         assert_eq!(table(ExchangeError::TooLarge), "tooLarge");
         assert_eq!(table(ExchangeError::NotText), "notText");
         assert_eq!(table(ExchangeError::Exists), "exists");
+        assert_eq!(table(ExchangeError::NotFound), "notFound");
         let error = CommandError::from(ProjectError::NewerVersion { found: 2 });
         assert_eq!(
             serde_json::to_value(&error).unwrap(),

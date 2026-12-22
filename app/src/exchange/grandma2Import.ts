@@ -94,13 +94,15 @@ function readTrack(
       const time = whole(event.getAttribute("time"));
       const [, sequence, place] = children(cue, "No").map((no) => whole(no.textContent));
       const index = place ?? whole(event.getAttribute("step"));
-      if (offset === null || time === null || !sequence || !index) {
+      const cueName = cue.getAttribute("name") ?? "";
+      const named = NAMED.exec(cueName);
+      // A name with the number says it all; without one the sequence and place are needed.
+      if (offset === null || time === null || (!named && (!sequence || !index))) {
         track.skipped.unreadable += 1;
         continue;
       }
-      const cueName = cue.getAttribute("name") ?? "";
-      const named = NAMED.exec(cueName);
-      const listed = named ? undefined : (only ?? sequences?.get(sequence))?.get(index);
+      const listed =
+        named || !sequence || !index ? undefined : (only ?? sequences?.get(sequence))?.get(index);
       if (listed) track.fromSequence += 1;
       else if (!named) track.byIndex += 1;
       track.events.push({

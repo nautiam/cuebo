@@ -86,6 +86,11 @@ test("the offset is in thirtieths and times count from it", () => {
   expect(ma3Rows(first(file.tracks), "25")).toEqual([["01:00:05:00", "1", "One"]]);
 });
 
+test("recorded on onPC under a 30 min offset, the event time still counts from the offset", () => {
+  const only = first(read(readFixture("grandma2/onpc-offset-record.xml")).tracks);
+  expect(ma3Rows(only, "30")).toEqual([["00:30:03:17", "2.5", "Verse 2"]]);
+});
+
 test("a name that is only a number has no label", () => {
   const file = read(wrap(timecode("A", null, track("S 1.1", event("30", "Goto", "7.25")))));
   expect(first(first(file.tracks).events)).toMatchObject({ number: "7.25", label: "" });
@@ -231,4 +236,12 @@ test("a sequence file counts the events it gave numbers to, and only for its own
     [1, 0, "2.5"],
     [0, 1, "1"],
   ]);
+});
+
+test("a cue named with its number needs neither its sequence nor its place", () => {
+  const broken =
+    '<Event time="30" command="Goto"><Cue name="Verse 2.5"><No>1</No><No>?</No></Cue></Event>';
+  const only = first(read(wrap(timecode("A", null, track("S 1.1", broken)))).tracks);
+  expect(only.skipped.unreadable).toBe(0);
+  expect(first(only.events)).toMatchObject({ number: "2.5", label: "Verse" });
 });
