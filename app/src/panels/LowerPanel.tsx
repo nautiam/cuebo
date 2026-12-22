@@ -53,6 +53,7 @@ export function PanelDivider() {
   const drag = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     event.preventDefault();
+    event.currentTarget.focus();
     const shell = event.currentTarget.closest<HTMLElement>(".shell");
     const above = shell?.querySelector('[data-testid="timeline"]')?.getBoundingClientRect();
     const below = shell?.querySelector('[data-testid="lower-panel"]')?.getBoundingClientRect();

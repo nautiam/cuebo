@@ -196,6 +196,14 @@ test("pressing on the cue list edge gives it the keyboard", async () => {
   fireEvent.pointerUp(window, { clientX: 920 });
 });
 
+test("pressing on the waveform edge gives it the keyboard", async () => {
+  await openApp(songProject());
+  const edge = screen.getByRole("separator", { name: "Resize the waveform" });
+  fireEvent.pointerDown(edge, { button: 0, clientY: 400 });
+  expect(document.activeElement).toBe(edge);
+  fireEvent.pointerUp(window, { clientY: 400 });
+});
+
 test("after New Project the keyboard is on New Track, not lost with the start screen", async () => {
   const { user } = await startApp();
   screen.getByRole("button", { name: "New Project" }).focus();
