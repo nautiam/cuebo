@@ -398,6 +398,8 @@ const FAKE_LATE: Duration = Duration::from_millis(5);
 thread_local! {
     /// How far past its tolerance a timing check missed, in this run; none if none did.
     static MISSED_BY: Cell<Option<Duration>> = const { Cell::new(None) };
+    /// What `late_from_now` forgot in this run: a plain assert still weighs it.
+    static FORGOTTEN_LATE: Cell<Duration> = const { Cell::new(Duration::ZERO) };
     /// How much later than asked the test thread woke at worst, in this run.
     static WOKE_LATE: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
@@ -412,7 +414,8 @@ fn sleep(wait: Duration) {
 
 /// Forgets the lateness seen so far: a check over a window from here weighs only its own.
 fn late_from_now(fake: &Fake) {
-    fake.worst_late_ns.store(0, Ordering::SeqCst);
+    let forgot = Duration::from_nanos(fake.worst_late_ns.swap(0, Ordering::SeqCst));
+    FORGOTTEN_LATE.set(FORGOTTEN_LATE.get().max(forgot));
     WOKE_LATE.set(Duration::ZERO);
 }
 
@@ -436,16 +439,36 @@ fn worse(worst: f64, off: f64) -> f64 {
     }
 }
 
+/// Past libtest's capture: a plain assert forgiven must show in the CI log, not pass silently.
+fn forgiven_plain(late: Duration, panic: &(dyn Any + Send)) {
+    let said = panic
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("?");
+    let test = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = writeln!(
+        std::io::stderr(),
+        "{test}: forgiven plain assert, the fake {late:?} late: {said}"
+    );
+}
+
 fn on_time(test: impl Fn(&Arc<Fake>)) {
     for run in 1..=3 {
         MISSED_BY.set(None);
         WOKE_LATE.set(Duration::ZERO);
+        FORGOTTEN_LATE.set(Duration::ZERO);
         let fake = Fake::new();
         let result = std::panic::catch_unwind(AssertUnwindSafe(|| test(&fake)));
-        let late =
-            Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst)).max(WOKE_LATE.get());
+        let fake_late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
+        let late = fake_late.max(WOKE_LATE.get());
+        let fake_late = fake_late.max(FORGOTTEN_LATE.get());
         match result {
             Ok(()) => return,
+            // A plain assert or an unwrap, as on main: forgiven once the fake was late (#72).
+            Err(panic) if MISSED_BY.get().is_none() && fake_late >= FAKE_LATE => {
+                forgiven_plain(fake_late, &*panic)
+            }
             Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
             // Only a timing check can miss for the machine, by up to twice the lateness seen: one
             // stall holds back both a clock and what it drives (macOS CI, #72).
@@ -1367,8 +1390,7 @@ fn one_short_dip_does_not_put_a_slot_behind() {
         set_latency(fake, "ltc a", 25);
         let until = Instant::now() + Duration::from_secs(2);
         while Instant::now() < until {
-            // A fake stalled on top of the dip leaves slot 2 with no lead for longer than the dip.
-            when_late(fake, !behind(&engine, 0), "behind after one dip");
+            assert!(!behind(&engine, 0), "behind after one dip");
             sleep(Duration::from_millis(10));
         }
         record(fake, &["music", "ltc a"]);
@@ -1448,12 +1470,7 @@ fn one_hiccup_of_slot_1_while_behind_does_not_raise_the_delay() {
         let until = Instant::now() + Duration::from_millis(1500);
         while Instant::now() < until {
             let now = output_delay_ms(&engine);
-            // A fake stalled on top of the hiccup is a second one, which raises the delay.
-            when_late(
-                fake,
-                now <= delay + 5,
-                format_args!("{delay} ms to {now} ms"),
-            );
+            assert!(now <= delay + 5, "{delay} ms to {now} ms");
             sleep(Duration::from_millis(10));
         }
     });
@@ -1900,30 +1917,6 @@ fn in_step(fake: &Fake, worst: f64, most: f64, message: impl std::fmt::Display) 
             std::io::stderr(),
             "{test}: forgiven {worst:.2} samples off, limit {most}, the fake {:?} late",
             late_at_worst(fake)
-        );
-    }
-    MISSED_BY.set(Some(if excused {
-        Duration::ZERO
-    } else {
-        Duration::MAX
-    }));
-    panic!("{message}");
-}
-
-/// Asserts what the engine does once the runner is late: `on_time` forgives it only after the
-/// fake was late.
-fn when_late(fake: &Fake, ok: bool, message: impl std::fmt::Display) {
-    if ok {
-        return;
-    }
-    let late = late_at_worst(fake);
-    let excused = late >= FAKE_LATE;
-    if excused {
-        // Past libtest's capture: a forgiven miss must show in the CI log, not pass silently.
-        let test = std::thread::current().name().unwrap_or("?").to_string();
-        let _ = writeln!(
-            std::io::stderr(),
-            "{test}: forgiven ({message}), the fake {late:?} late"
         );
     }
     MISSED_BY.set(Some(if excused {

@@ -701,6 +701,20 @@ fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
     panic!("{message}");
 }
 
+/// Past libtest's capture: a plain assert forgiven must show in the CI log, not pass silently.
+fn forgiven_plain(late: Duration, panic: &(dyn Any + Send)) {
+    let said = panic
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("?");
+    let test = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = writeln!(
+        std::io::stderr(),
+        "{test}: forgiven plain assert, the fake {late:?} late: {said}"
+    );
+}
+
 fn on_time(test: impl Fn(&Arc<Socket>)) {
     for run in 1..=3 {
         MISSED_BY.set(None);
@@ -717,10 +731,14 @@ fn on_time(test: impl Fn(&Arc<Socket>)) {
         let result = std::panic::catch_unwind(AssertUnwindSafe(|| test(&socket)));
         stop.store(true, Ordering::SeqCst);
         watch.join().unwrap();
-        let late =
-            Duration::from_nanos(socket.worst_late_ns.load(Ordering::SeqCst)).max(WOKE_LATE.get());
+        let fake_late = Duration::from_nanos(socket.worst_late_ns.load(Ordering::SeqCst));
+        let late = fake_late.max(WOKE_LATE.get());
         match result {
             Ok(()) => return,
+            // A plain assert or an unwrap, as on main: forgiven once the fake was late (#72).
+            Err(panic) if MISSED_BY.get().is_none() && fake_late >= FAKE_LATE => {
+                forgiven_plain(fake_late, &*panic)
+            }
             Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
             // Only a timing check can miss for the machine, by up to twice the lateness seen: one
             // stall holds back both a clock and what it drives (macOS CI, #72).

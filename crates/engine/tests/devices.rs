@@ -68,6 +68,8 @@ thread_local! {
     static SILENT_LATE_SEEN: Cell<Duration> = const { Cell::new(Duration::ZERO) };
     /// How far past its tolerance a timing check missed, in this run; none if none did.
     static MISSED_BY: Cell<Option<Duration>> = const { Cell::new(None) };
+    /// What `late_from_now` forgot in this run: a plain assert still weighs it.
+    static FORGOTTEN_LATE: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
 
 /// Asserts `|error| <= tolerance`, both in seconds, telling `on_time` by how much it missed.
@@ -78,30 +80,6 @@ fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
     // Not a number, or past any clock: never the machine's.
     let past = Duration::try_from_secs_f64(error.abs() - tolerance).unwrap_or(Duration::MAX);
     MISSED_BY.set(Some(past));
-    panic!("{message}");
-}
-
-/// Asserts what the engine does once the runner is late: `on_time` forgives it only after the
-/// fake was late.
-fn when_late(fake: &Fake, ok: bool, message: impl std::fmt::Display) {
-    if ok {
-        return;
-    }
-    let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
-    let excused = late >= FAKE_LATE;
-    if excused {
-        // Past libtest's capture: a forgiven miss must show in the CI log, not pass silently.
-        let test = std::thread::current().name().unwrap_or("?").to_string();
-        let _ = writeln!(
-            std::io::stderr(),
-            "{test}: forgiven ({message}), the fake {late:?} late"
-        );
-    }
-    MISSED_BY.set(Some(if excused {
-        Duration::ZERO
-    } else {
-        Duration::MAX
-    }));
     panic!("{message}");
 }
 
@@ -138,8 +116,23 @@ fn sleep(wait: Duration) {
 
 /// Forgets the lateness seen so far: a check over a window from here weighs only its own.
 fn late_from_now(fake: &Fake) {
-    fake.worst_late_ns.store(0, Ordering::SeqCst);
-    LOOKED_LATE.with(|worst| worst.set(0));
+    let forgot = fake.worst_late_ns.swap(0, Ordering::SeqCst);
+    let forgot = Duration::from_nanos(forgot.max(LOOKED_LATE.with(|worst| worst.replace(0))));
+    FORGOTTEN_LATE.set(FORGOTTEN_LATE.get().max(forgot));
+}
+
+/// Past libtest's capture: a plain assert forgiven must show in the CI log, not pass silently.
+fn forgiven_plain(late: Duration, silent: Duration, panic: &(dyn Any + Send)) {
+    let said = panic
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("?");
+    let test = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = writeln!(
+        std::io::stderr(),
+        "{test}: forgiven plain assert, the fake {late:?} late, the silent clock {silent:?}: {said}"
+    );
 }
 
 fn on_time(test: impl Fn(&Arc<Fake>)) {
@@ -147,6 +140,7 @@ fn on_time(test: impl Fn(&Arc<Fake>)) {
         LOOKED_LATE.with(|worst| worst.set(0));
         SILENT_LATE_SEEN.set(Duration::ZERO);
         MISSED_BY.set(None);
+        FORGOTTEN_LATE.set(Duration::ZERO);
         let fake = Arc::new(Fake::default());
         let stop = Arc::new(AtomicBool::new(false));
         let watch = watch_late(fake.worst_late_ns.clone(), stop.clone());
@@ -156,8 +150,15 @@ fn on_time(test: impl Fn(&Arc<Fake>)) {
         let late = fake.worst_late_ns.load(Ordering::SeqCst);
         let late = Duration::from_nanos(late.max(LOOKED_LATE.with(Cell::get)));
         let silent = SILENT_LATE_SEEN.get();
+        let all_run = late.max(FORGOTTEN_LATE.get());
         match result {
             Ok(()) => return,
+            // A plain assert or an unwrap, as on main: forgiven once a clock was late (#72).
+            Err(panic)
+                if MISSED_BY.get().is_none() && (all_run >= FAKE_LATE || silent >= SILENT_LATE) =>
+            {
+                forgiven_plain(all_run, silent, &*panic)
+            }
             Err(panic) if late < FAKE_LATE && silent < SILENT_LATE => {
                 std::panic::resume_unwind(panic)
             }
@@ -1614,8 +1615,7 @@ fn a_loop_round_just_after_a_loss(fake: &Arc<Fake>) {
     let outside = seen.iter().find(|&&(_, at)| !(a..b).contains(&at));
     assert_eq!(outside, None, "left the loop");
     let (longest, round) = stood(&seen);
-    // A test thread woken late loses it past B, round already: nothing is left to see go round.
-    when_late(fake, round, "never went round");
+    assert!(round, "never went round");
     within(
         longest.as_secs_f64(),
         STANDS.as_secs_f64(),
@@ -1736,12 +1736,8 @@ fn a_pause_and_a_play_on_a_core_that_stands_never_go_back() {
         let rate = i64::from(spec().sample_rate);
         let most = rate / 10 + rate / 30;
         let step = seen.windows(2).map(|pair| pair[1].1 - pair[0].1).max();
-        // Late on top of the stall, the core takes the Play later, and the line steps on by that.
-        when_late(
-            fake,
-            step.unwrap().max(0) <= most,
-            format_args!("stepped on {step:?} samples"),
-        );
+        // Not a `within`: late on top of the stall, the core takes the Play later by any amount.
+        assert!(step.unwrap().max(0) <= most, "stepped on {step:?} samples");
         let (end, last) = (seen.last().unwrap().0, seen.last().unwrap().1);
         let tail = seen
             .iter()

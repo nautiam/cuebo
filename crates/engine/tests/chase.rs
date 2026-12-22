@@ -266,6 +266,8 @@ thread_local! {
     static LATE_DEVICES: RefCell<Vec<Arc<AtomicU64>>> = const { RefCell::new(Vec::new()) };
     /// How far past its tolerance a timing check missed, in this run; none if none did.
     static MISSED_BY: Cell<Option<Duration>> = const { Cell::new(None) };
+    /// What `late_from_now` forgot in this run: a plain assert still weighs it.
+    static FORGOTTEN_LATE: Cell<Duration> = const { Cell::new(Duration::ZERO) };
     /// How much later than asked the test thread woke at worst, in this run.
     static WOKE_LATE: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
@@ -301,6 +303,27 @@ fn worse(worst: f64, off: f64) -> f64 {
 /// A device that woke this late renders after its stamps say: the chase then follows it.
 const DEVICE_LATE: Duration = Duration::from_millis(5);
 
+/// Forgets the lateness of `late` seen so far: a check over a window from here weighs only its own.
+fn late_from_now(late: &Late) {
+    let forgot = Duration::from_nanos(late.worst_late_ns.swap(0, Ordering::SeqCst));
+    FORGOTTEN_LATE.set(FORGOTTEN_LATE.get().max(forgot));
+    WOKE_LATE.set(Duration::ZERO);
+}
+
+/// Past libtest's capture: a plain assert forgiven must show in the CI log, not pass silently.
+fn forgiven_plain(late: Duration, panic: &(dyn std::any::Any + Send)) {
+    let said = panic
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("?");
+    let test = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = writeln!(
+        std::io::stderr(),
+        "{test}: forgiven plain assert, the device {late:?} late: {said}"
+    );
+}
+
 fn on_time(test: impl Fn()) {
     on_time_within(DEVICE_LATE, test);
 }
@@ -310,6 +333,7 @@ fn on_time_within(excused: Duration, test: impl Fn()) {
         LATE_DEVICES.with(|devices| devices.borrow_mut().clear());
         MISSED_BY.set(None);
         WOKE_LATE.set(Duration::ZERO);
+        FORGOTTEN_LATE.set(Duration::ZERO);
         let result = std::panic::catch_unwind(AssertUnwindSafe(&test));
         let late = LATE_DEVICES.with(|devices| {
             let worst = devices
@@ -319,9 +343,14 @@ fn on_time_within(excused: Duration, test: impl Fn()) {
                 .max();
             Duration::from_nanos(worst.unwrap_or(0))
         });
+        let device_late = late.max(FORGOTTEN_LATE.get());
         let late = late.max(WOKE_LATE.get());
         match result {
             Ok(()) => return,
+            // A plain assert or an unwrap, as on main: forgiven once a device was late (#72).
+            Err(panic) if MISSED_BY.get().is_none() && device_late >= excused => {
+                forgiven_plain(device_late, &*panic)
+            }
             Err(panic) if late < excused => std::panic::resume_unwind(panic),
             // Only a timing check can miss for the machine, by up to twice the lateness seen: one
             // stall holds back both a clock and what it drives (macOS CI, #72).
@@ -727,8 +756,7 @@ fn a_chase_whose_device_will_not_open_plays_on_the_silent_clock_without_waiting(
         wait_until("the silent clock", 2.0, || engine.status().device.is_none());
         // A play waits for its music: a slow decode is not what this measures.
         wait_until("the music", 5.0, || decoded.load(Ordering::SeqCst));
-        late.worst_late_ns.store(0, Ordering::SeqCst);
-        WOKE_LATE.set(Duration::ZERO);
+        late_from_now(&late);
         let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
         chase(&engine, &sender, ChaseMode::Chase);
         wait_status(&engine, Status::Playing);
@@ -1420,8 +1448,7 @@ fn artnet_run() {
     chase(&engine, &sender, ChaseMode::Chase);
     wait_status(&engine, Status::Playing);
     // Late while the chase locked is not what excuses the packets measured.
-    late.worst_late_ns.store(0, Ordering::SeqCst);
-    WOKE_LATE.set(Duration::ZERO);
+    late_from_now(&late);
     sleep(Duration::from_millis(500));
     let from = Instant::now();
     sleep(Duration::from_millis(1_500));

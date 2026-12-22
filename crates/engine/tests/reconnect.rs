@@ -101,6 +101,8 @@ const FAKE_LATE: Duration = Duration::from_millis(5);
 thread_local! {
     /// How far past its tolerance a timing check missed, in this run; none if none did.
     static MISSED_BY: Cell<Option<Duration>> = const { Cell::new(None) };
+    /// What `late_from_now` forgot in this run: a plain assert still weighs it.
+    static FORGOTTEN_LATE: Cell<Duration> = const { Cell::new(Duration::ZERO) };
     /// How much later than asked the test thread woke at worst, in this run.
     static WOKE_LATE: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
@@ -115,7 +117,8 @@ fn sleep(wait: Duration) {
 
 /// Forgets the lateness seen so far: a check over a window from here weighs only its own.
 fn late_from_now(fake: &Fake) {
-    fake.worst_late_ns.store(0, Ordering::SeqCst);
+    let forgot = Duration::from_nanos(fake.worst_late_ns.swap(0, Ordering::SeqCst));
+    FORGOTTEN_LATE.set(FORGOTTEN_LATE.get().max(forgot));
     WOKE_LATE.set(Duration::ZERO);
 }
 
@@ -130,44 +133,40 @@ fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
     panic!("{message}");
 }
 
-/// Asserts what the engine does once the runner is late: `on_time` forgives it only after the
-/// fake was late.
-fn when_late(fake: &Fake, ok: bool, message: impl std::fmt::Display) {
-    if ok {
-        return;
-    }
-    let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
-    let excused = late >= FAKE_LATE;
-    if excused {
-        // Past libtest's capture: a forgiven miss must show in the CI log, not pass silently.
-        let test = std::thread::current().name().unwrap_or("?").to_string();
-        let _ = writeln!(
-            std::io::stderr(),
-            "{test}: forgiven ({message}), the fake {late:?} late"
-        );
-    }
-    MISSED_BY.set(Some(if excused {
-        Duration::ZERO
-    } else {
-        Duration::MAX
-    }));
-    panic!("{message}");
+/// Past libtest's capture: a plain assert forgiven must show in the CI log, not pass silently.
+fn forgiven_plain(late: Duration, panic: &(dyn Any + Send)) {
+    let said = panic
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("?");
+    let test = std::thread::current().name().unwrap_or("?").to_string();
+    let _ = writeln!(
+        std::io::stderr(),
+        "{test}: forgiven plain assert, the fake {late:?} late: {said}"
+    );
 }
 
 fn on_time(make: impl Fn() -> Arc<Fake>, test: impl Fn(&Arc<Fake>)) {
     for run in 1..=3 {
         MISSED_BY.set(None);
         WOKE_LATE.set(Duration::ZERO);
+        FORGOTTEN_LATE.set(Duration::ZERO);
         let fake = make();
         let stop = Arc::new(AtomicBool::new(false));
         let watch = watch_late(fake.worst_late_ns.clone(), stop.clone());
         let result = std::panic::catch_unwind(AssertUnwindSafe(|| test(&fake)));
         stop.store(true, Ordering::SeqCst);
         watch.join().unwrap();
-        let late =
-            Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst)).max(WOKE_LATE.get());
+        let fake_late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
+        let late = fake_late.max(WOKE_LATE.get());
+        let fake_late = fake_late.max(FORGOTTEN_LATE.get());
         match result {
             Ok(()) => return,
+            // A plain assert or an unwrap, as on main: forgiven once the fake was late (#72).
+            Err(panic) if MISSED_BY.get().is_none() && fake_late >= FAKE_LATE => {
+                forgiven_plain(fake_late, &*panic)
+            }
             Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
             // Only a timing check can miss for the machine, by up to twice the lateness seen: one
             // stall holds back both a clock and what it drives (macOS CI, #72).
@@ -1888,13 +1887,8 @@ fn chase_back_on(fake: &Arc<Fake>, latency: Duration) -> Back {
 
 /// It came back with at most one seek, where the timecode is, and its next seek is heard there
 /// too. Blocks "A" rendered while the attach went on are made up for.
-fn on_the_timecode(fake: &Fake, back: &Back) {
-    // Starved while it attaches, the chase drifts past its window and seeks again.
-    when_late(
-        fake,
-        back.jumped <= 1,
-        format_args!("{} seeks after the return", back.jumped),
-    );
+fn on_the_timecode(back: &Back) {
+    assert!(back.jumped <= 1, "{} seeks after the return", back.jumped);
     let (came_in, breaks) = back.came_in;
     let came_in = came_in.expect("nothing heard on A");
     within(
@@ -1916,14 +1910,14 @@ fn on_the_timecode(fake: &Fake, back: &Back) {
 #[test]
 fn a_chase_reattaches_with_one_seek() {
     on_time(chasing_fake, |fake| {
-        on_the_timecode(fake, &chase_back_on(fake, Duration::ZERO));
+        on_the_timecode(&chase_back_on(fake, Duration::ZERO));
     });
 }
 
 #[test]
 fn a_chase_reattaches_with_one_seek_on_a_device_that_reports_its_latency() {
     on_time(chasing_fake, |fake| {
-        on_the_timecode(fake, &chase_back_on(fake, Duration::from_millis(25)));
+        on_the_timecode(&chase_back_on(fake, Duration::from_millis(25)));
     });
 }
 
