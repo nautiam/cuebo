@@ -371,8 +371,8 @@ export class TauriBackend implements Backend {
 
   async loadSettings(): Promise<Settings> {
     const settings = await call<Settings>("settings_load");
-    // A shell that does not know timecode in, OSC, the LTC slots or the cache cap yet sends no
-    // part for them.
+    // A shell that does not know timecode in, OSC, the Eos address, the LTC slots or the cache cap
+    // yet sends no part for them.
     // Nor does it know the columns OSC and COMMAND: they come after the others, hidden.
     const slots = normalizeLtcSlots(settings.audioOutput?.ltcSlots);
     const sameSlots = JSON.stringify(slots) === JSON.stringify(settings.audioOutput?.ltcSlots);
@@ -383,7 +383,7 @@ export class TauriBackend implements Backend {
     const have = new Set(settings.cues.columns.map((column) => column.id));
     const missing = DEFAULT_SETTINGS.cues.columns.filter((column) => !have.has(column.id));
     const same = sameSlots && sameCap && sameVideo && missing.length === 0;
-    if (settings.timecodeIn && settings.osc && same) {
+    if (settings.timecodeIn && settings.osc && settings.exchange && same) {
       return settings;
     }
     return {
@@ -392,6 +392,7 @@ export class TauriBackend implements Backend {
       audioOutput: { ...settings.audioOutput, ltcSlots: slots, cacheCapGb },
       timecodeIn: settings.timecodeIn ?? structuredClone(DEFAULT_SETTINGS.timecodeIn),
       osc: settings.osc ?? structuredClone(DEFAULT_SETTINGS.osc),
+      exchange: settings.exchange ?? structuredClone(DEFAULT_SETTINGS.exchange),
       cues: { ...settings.cues, columns: [...settings.cues.columns, ...structuredClone(missing)] },
     };
   }

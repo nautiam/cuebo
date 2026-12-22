@@ -99,8 +99,19 @@ export interface ExportOptions {
 
 /** A table, or text written as it is with the number of cues it holds. */
 export type ExportFile =
-  | { fileName: string; table: Table; text?: undefined }
-  | { fileName: string; text: string; cues: number; table?: undefined };
+  | { fileName: string; table: Table; text?: undefined; warnings?: undefined }
+  | { fileName: string; text: string; cues: number; warnings: string[]; table?: undefined };
+
+/** The cues on the chosen tracks of the chosen types. */
+export function chosenCues(
+  doc: ProjectDocument,
+  trackIds: readonly string[],
+  typeIds: readonly string[],
+): Cue[] {
+  const tracks = new Set(trackIds);
+  const types = new Set(typeIds);
+  return doc.cues.filter((cue) => tracks.has(cue.trackId) && types.has(cue.typeId));
+}
 
 /** The files to write; none when no cue is left to write. grandMA3 files are always per track. */
 export function exportFiles(
@@ -125,11 +136,7 @@ export function exportFiles(
     fileName: `${fileName}${extension}`,
     table: { delimiter, rows } as Table,
   });
-  const cuesOf = (trackIds: readonly string[]) => {
-    const tracks = new Set(trackIds);
-    const types = new Set(options.typeIds);
-    return doc.cues.filter((cue) => tracks.has(cue.trackId) && types.has(cue.typeId));
-  };
+  const cuesOf = (trackIds: readonly string[]) => chosenCues(doc, trackIds, options.typeIds);
   const rowsOf = (trackIds: readonly string[]) => {
     if (!reaper && !chamsys) return exportRows(doc, trackIds, options.typeIds);
     const cues = cuesOf(trackIds);
@@ -141,7 +148,7 @@ export function exportFiles(
       const cues = options.trackIds.includes(track.id) ? cuesOf([track.id]) : [];
       if (cues.length === 0) return [];
       const name = `${project} - ${safeFileName(track.name, "Track")} - grandMA3 TC${index + 1}.xml`;
-      return [{ fileName: name, text: grandma3Xml(doc, index, cues).text, cues: cues.length }];
+      return [{ fileName: name, ...grandma3Xml(doc, index, cues), cues: cues.length }];
     });
   }
 

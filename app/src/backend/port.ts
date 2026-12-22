@@ -469,6 +469,8 @@ export interface Settings {
   timecodeIn: TimecodeInSettings;
   osc: OscSettings;
   video: VideoSettings;
+  /** Where the export dialog last sent cues to ETC Eos. */
+  exchange: { eos: { host: string; port: number } };
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -534,6 +536,7 @@ export const DEFAULT_SETTINGS: Settings = {
     listen: { enabled: false, interface: null, port: 8000, allowed: [] },
   },
   video: structuredClone(DEFAULT_VIDEO_SETTINGS),
+  exchange: { eos: { host: "", port: 3037 } },
 };
 
 export type BackendErrorCode =

@@ -83,7 +83,8 @@ it (see [`releasing.md`](releasing.md), *Before the first public release* and *A
 |---|---|
 | ChamSys MagicQ cue export (CSV, imported with Import TC Timings) | Done in the code; the file layout was measured on MagicQ 1.9.8.3, and timecode from a live source has not yet been tried |
 | grandMA3 timecode export (XML, imported with Import Timecode; one Goto per cue) | Done in the code; the file layout was tried on grandMA3 onPC 2.5.1.1 |
-| grandMA2, Eos, Hog 4 and Avolites. The order depends on which consoles are at hand to test with. | Not started; Eos comes after 0.1.0, with the tests on real hardware |
+| ETC Eos: event lists sent over OSC on TCP 3037, from the Export Cues dialog; cues are not recorded | Done in the code; not yet tried on an Eos console |
+| grandMA2, Hog 4 and Avolites. The order depends on which consoles are at hand to test with. | Not started |
 | Reaper markers | Done in the code; the file layout has not yet been tried on REAPER itself |
 | XML import from grandMA2, grandMA3 and Hog 4 | Not started |
 | Follow-on cues (trigger and trigger delay columns), project file version 3 | Done |

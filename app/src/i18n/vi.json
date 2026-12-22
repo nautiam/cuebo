@@ -697,6 +697,26 @@
     "grandma3": {
       "format": "grandMA3 (timecode XML)",
       "hint": "Ghi các cue trên bàn trước, rồi mới Import Timecode. Cue chưa có lúc nhập sẽ mất liên kết."
+    },
+    "eos": {
+      "format": "ETC Eos (gửi qua mạng)",
+      "address": "Địa chỉ",
+      "port": "Cổng",
+      "hint": "Bàn phải ở chế độ Live. Eos luôn nghe ở cổng TCP 3037.",
+      "button": "Gửi",
+      "willSend_one": "Sẽ gửi {{count}} cue.",
+      "willSend_other": "Sẽ gửi {{count}} cue.",
+      "sent_one": "Đã gửi {{count}} lệnh tới {{host}}.",
+      "sent_other": "Đã gửi {{count}} lệnh tới {{host}}.",
+      "errors": "Bàn báo lỗi: {{list}}.",
+      "errorsMore": "Bàn báo lỗi: {{list}} và {{count}} lỗi khác.",
+      "incomplete": "Chưa đọc hết các trả lời của bàn.",
+      "unreachable": "Không kết nối được tới {{host}}:{{port}}.",
+      "notLive": "Bàn không chuyển sang Live; hãy tắt Blind rồi thử lại."
+    },
+    "warnings": {
+      "dropFrame": "Track {{track}} chạy 29.97 drop-frame; event list của Eos chỉ chạy 24, 25 hoặc 30, nên track được gửi ở 30.",
+      "duplicate": "Track {{track}} có hai cue cùng số {{number}}."
     }
   },
   "showMode": {

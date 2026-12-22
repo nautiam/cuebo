@@ -1306,3 +1306,10 @@ test("settings from a shell that does not know the OSC columns get them, hidden,
   vi.mocked(invoke).mockResolvedValueOnce(whole);
   expect(await backend.loadSettings()).toBe(whole);
 });
+
+test("the settings of a shell that knows no Eos address get an empty one on port 3037", async () => {
+  const backend = new TauriBackend();
+  const { exchange: _exchange, ...old } = structuredClone(DEFAULT_SETTINGS);
+  vi.mocked(invoke).mockClear().mockResolvedValueOnce(old);
+  expect((await backend.loadSettings()).exchange).toEqual({ eos: { host: "", port: 3037 } });
+});
