@@ -2,13 +2,12 @@
 //! only. Made-up devices that need no card.
 
 use std::any::Any;
-use std::cell::Cell;
 use std::io::Write;
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
+use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cuebo_engine::chase::{
@@ -98,129 +97,27 @@ struct Fake {
 /// A fake that woke this late was starved with the engine: what the chase saw is the machine's.
 const FAKE_LATE: Duration = Duration::from_millis(5);
 
-thread_local! {
-    /// How far past its tolerance a timing check missed, in this run; none if none did.
-    static MISSED_BY: Cell<Option<Duration>> = const { Cell::new(None) };
-    /// What `late_from_now` forgot in this run: a plain assert still weighs it.
-    static FORGOTTEN_LATE: Cell<Duration> = const { Cell::new(Duration::ZERO) };
-    /// How much later than asked the test thread woke at worst, in this run.
-    static WOKE_LATE: Cell<Duration> = const { Cell::new(Duration::ZERO) };
-}
-
-/// As `std::thread::sleep`, keeping how late the thread woke: a test thread held back measures
-/// that much more than the engine did (#72).
-fn sleep(wait: Duration) {
-    let asleep = Instant::now();
-    std::thread::sleep(wait);
-    WOKE_LATE.set(WOKE_LATE.get().max(asleep.elapsed().saturating_sub(wait)));
-}
-
-/// Forgets the lateness seen so far: a check over a window from here weighs only its own.
-fn late_from_now(fake: &Fake) {
-    let forgot = Duration::from_nanos(fake.worst_late_ns.swap(0, Ordering::SeqCst));
-    FORGOTTEN_LATE.set(FORGOTTEN_LATE.get().max(forgot));
-    WOKE_LATE.set(Duration::ZERO);
-}
-
-/// Asserts `|error| <= tolerance`, both in seconds, telling `on_time` by how much it missed.
-fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
-    if error.abs() <= tolerance {
-        return;
-    }
-    // Not a number, or past any clock: never the machine's.
-    let past = Duration::try_from_secs_f64(error.abs() - tolerance).unwrap_or(Duration::MAX);
-    MISSED_BY.set(Some(past));
-    panic!("{message}");
-}
-
-/// Past libtest's capture: a plain assert forgiven must show in the CI log, not pass silently.
-fn forgiven_plain(late: Duration, panic: &(dyn Any + Send)) {
-    let said = panic
-        .downcast_ref::<&str>()
-        .copied()
-        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("?");
-    let test = std::thread::current().name().unwrap_or("?").to_string();
-    let _ = writeln!(
-        std::io::stderr(),
-        "{test}: forgiven plain assert, the fake {late:?} late: {said}"
-    );
-}
-
 fn on_time(make: impl Fn() -> Arc<Fake>, test: impl Fn(&Arc<Fake>)) {
     for run in 1..=3 {
-        MISSED_BY.set(None);
-        WOKE_LATE.set(Duration::ZERO);
-        FORGOTTEN_LATE.set(Duration::ZERO);
         let fake = make();
         let stop = Arc::new(AtomicBool::new(false));
         let watch = watch_late(fake.worst_late_ns.clone(), stop.clone());
         let result = std::panic::catch_unwind(AssertUnwindSafe(|| test(&fake)));
         stop.store(true, Ordering::SeqCst);
         watch.join().unwrap();
-        let fake_late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
-        let late = fake_late.max(WOKE_LATE.get());
-        let fake_late = fake_late.max(FORGOTTEN_LATE.get());
+        let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
         match result {
             Ok(()) => return,
-            // A plain assert or an unwrap, as on main: forgiven once the fake was late (#72).
-            Err(panic) if MISSED_BY.get().is_none() && fake_late >= FAKE_LATE => {
-                forgiven_plain(fake_late, &*panic)
-            }
             Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
-            // Only a timing check can miss for the machine, by up to twice the lateness seen: one
-            // stall holds back both a clock and what it drives (macOS CI, #72).
-            Err(panic) if MISSED_BY.get().is_none_or(|missed| missed >= late * 2) => {
-                std::panic::resume_unwind(panic)
-            }
-            Err(_) => eprintln!("run {run}: the fake or the test was {late:?} late"),
+            Err(_) => eprintln!("run {run}: the fake was {late:?} late"),
         }
     }
     // Past libtest's capture, which shows only what failing tests print.
     let test = std::thread::current().name().unwrap_or("?").to_string();
     let _ = writeln!(
         std::io::stderr(),
-        "{test} not checked: the fake or the test was late in every run"
+        "{test} not checked: the fake was late in every run"
     );
-}
-
-#[test]
-fn on_time_forgives_a_plain_assert_for_the_fake_never_for_the_test_thread() {
-    let fakes = Mutex::new(Vec::new());
-    let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
-        on_time(chasing_fake, |fake| {
-            fakes.lock().unwrap().push(fake.clone());
-            WOKE_LATE.set(Duration::from_secs(1));
-            assert_eq!(1 + 1, 3, "not a timing check");
-        })
-    }));
-    // The fake's watcher wakes late on a slow runner, after the assert too: weigh what it saw.
-    let on_time_once =
-        fakes.lock().unwrap().iter().any(|fake| {
-            Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst)) < FAKE_LATE
-        });
-    assert_eq!(
-        result.is_err(),
-        on_time_once,
-        "{} runs",
-        fakes.lock().unwrap().len()
-    );
-    if let Err(panic) = result {
-        let said = panic.downcast_ref::<String>().map(String::as_str);
-        assert!(
-            said.is_some_and(|said| said.contains("not a timing check")),
-            "{said:?}"
-        );
-    }
-}
-
-#[test]
-fn on_time_forgives_a_plain_assert_once_the_fake_was_late() {
-    on_time(chasing_fake, |fake| {
-        let late = FAKE_LATE.as_nanos() as u64;
-        fake.worst_late_ns.store(late, Ordering::SeqCst);
-        assert_eq!(1 + 1, 3, "not a timing check");
-    });
 }
 
 /// Where the playhead told in `state` is heard now: the state was told up to a report earlier.
@@ -1128,18 +1025,16 @@ fn a_chase_stop_after_its_play_while_the_device_stands_holds_where_told() {
             sleep(Duration::from_millis(5));
         }
         let (told, on) = (stopped.elapsed(), device(&engine));
-        within(
-            told.as_secs_f64(),
-            0.5,
-            format_args!("told after {told:?}, on {on:?}"),
+        assert!(
+            told < Duration::from_millis(500),
+            "told after {told:?}, on {on:?}"
         );
         let at = engine.state().position_samples;
         let back_ms = (ran - at) as f64 / f64::from(RATE) * 1e3;
         let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
-        within(
-            (ran - at).max(0) as f64 / f64::from(RATE),
-            FRAME as f64 / f64::from(RATE),
-            format_args!("paused at {at}, told playing at {ran}: {back_ms:.1} ms back, the probe {late:?} late"),
+        assert!(
+            at >= ran - FRAME,
+            "paused at {at}, told playing at {ran}: {back_ms:.1} ms back, the probe {late:?} late"
         );
     });
 }
@@ -1921,18 +1816,16 @@ fn on_the_timecode(back: &Back) {
     assert!(back.jumped <= 1, "{} seeks after the return", back.jumped);
     let (came_in, breaks) = back.came_in;
     let came_in = came_in.expect("nothing heard on A");
-    within(
-        came_in / 1e3,
-        1.0 / 1e3,
-        format_args!("came in {came_in:.1} ms off the timecode"),
+    assert!(
+        came_in.abs() <= 1.0,
+        "came in {came_in:.1} ms off the timecode"
     );
     assert_eq!(breaks, 0, "the music broke after it came in");
     let (next_seek, breaks) = back.next_seek;
     let next_seek = next_seek.expect("no seek heard after the timecode jumped");
-    within(
-        next_seek / 1e3,
-        16.0 / 1e3,
-        format_args!("the next seek heard {next_seek:.1} ms off"),
+    assert!(
+        next_seek.abs() <= 16.0,
+        "the next seek heard {next_seek:.1} ms off"
     );
     assert_eq!(breaks, 0, "the music broke after the next seek");
 }
@@ -1993,11 +1886,7 @@ fn a_run_on_reattaches_on_its_line_with_large_blocks() {
     on_time(chasing_fake, |fake| {
         let (off, breaks) = run_on_back(fake);
         // Through the silent clock, which starts later than it guesses; a block is 100 ms.
-        within(
-            off / 1e3,
-            1.0 / 1e3,
-            format_args!("came back {off:.1} ms off the line"),
-        );
+        assert!(off.abs() <= 1.0, "came back {off:.1} ms off the line");
         assert_eq!(breaks, 0, "the music broke after it came back");
     });
 }
@@ -3061,8 +2950,6 @@ fn a_device_that_plays_with_a_command_not_taken_yet_runs_on_from_what_it_plays()
             ltc_muted: false,
         });
         fake.unplug("A", None);
-        // A stand starts in the window, so lateness before it cannot have made one.
-        late_from_now(fake);
         // A running device is not run on from the line, which is about 100 ms behind what was heard.
         let (mut last, mut since, mut looked) = (
             engine.state().position_samples,
@@ -3086,11 +2973,7 @@ fn a_device_that_plays_with_a_command_not_taken_yet_runs_on_from_what_it_plays()
             }
             sleep(Duration::from_millis(2));
         }
-        within(
-            longest.as_secs_f64(),
-            0.05,
-            format_args!("stood {longest:?}"),
-        );
+        assert!(longest < Duration::from_millis(50), "stood {longest:?}");
         assert!(device(&engine).is_none(), "not lost");
     });
 }

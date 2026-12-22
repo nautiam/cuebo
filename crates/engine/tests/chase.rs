@@ -1,12 +1,13 @@
 //! Following timecode coming in, on the silent clock: real threads, real time, a fake sender.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::io::Write;
 use std::net::Ipv4Addr;
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cuebo_engine::chase::TimecodeSource;
@@ -264,65 +265,10 @@ impl Devices for Late {
 thread_local! {
     /// The devices a test on this thread made, to tell whether they kept time.
     static LATE_DEVICES: RefCell<Vec<Arc<AtomicU64>>> = const { RefCell::new(Vec::new()) };
-    /// How far past its tolerance a timing check missed, in this run; none if none did.
-    static MISSED_BY: Cell<Option<Duration>> = const { Cell::new(None) };
-    /// What `late_from_now` forgot in this run: a plain assert still weighs it.
-    static FORGOTTEN_LATE: Cell<Duration> = const { Cell::new(Duration::ZERO) };
-    /// How much later than asked the test thread woke at worst, in this run.
-    static WOKE_LATE: Cell<Duration> = const { Cell::new(Duration::ZERO) };
-}
-
-/// As `std::thread::sleep`, keeping how late the thread woke: a test thread held back measures
-/// that much more than the engine did (#72).
-fn sleep(wait: Duration) {
-    let asleep = Instant::now();
-    std::thread::sleep(wait);
-    WOKE_LATE.set(WOKE_LATE.get().max(asleep.elapsed().saturating_sub(wait)));
-}
-
-/// Asserts `|error| <= tolerance`, both in seconds, telling `on_time` by how much it missed.
-fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
-    if error.abs() <= tolerance {
-        return;
-    }
-    // Not a number, or past any clock: never the machine's.
-    let past = Duration::try_from_secs_f64(error.abs() - tolerance).unwrap_or(Duration::MAX);
-    MISSED_BY.set(Some(past));
-    panic!("{message}");
-}
-
-/// The larger of two, a NaN the larger: `f64::max` drops it.
-fn worse(worst: f64, off: f64) -> f64 {
-    if off.is_nan() || off > worst {
-        off
-    } else {
-        worst
-    }
 }
 
 /// A device that woke this late renders after its stamps say: the chase then follows it.
 const DEVICE_LATE: Duration = Duration::from_millis(5);
-
-/// Forgets the lateness of `late` seen so far: a check over a window from here weighs only its own.
-fn late_from_now(late: &Late) {
-    let forgot = Duration::from_nanos(late.worst_late_ns.swap(0, Ordering::SeqCst));
-    FORGOTTEN_LATE.set(FORGOTTEN_LATE.get().max(forgot));
-    WOKE_LATE.set(Duration::ZERO);
-}
-
-/// Past libtest's capture: a plain assert forgiven must show in the CI log, not pass silently.
-fn forgiven_plain(late: Duration, panic: &(dyn std::any::Any + Send)) {
-    let said = panic
-        .downcast_ref::<&str>()
-        .copied()
-        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("?");
-    let test = std::thread::current().name().unwrap_or("?").to_string();
-    let _ = writeln!(
-        std::io::stderr(),
-        "{test}: forgiven plain assert, the device {late:?} late: {said}"
-    );
-}
 
 fn on_time(test: impl Fn()) {
     on_time_within(DEVICE_LATE, test);
@@ -331,9 +277,6 @@ fn on_time(test: impl Fn()) {
 fn on_time_within(excused: Duration, test: impl Fn()) {
     for run in 1..=3 {
         LATE_DEVICES.with(|devices| devices.borrow_mut().clear());
-        MISSED_BY.set(None);
-        WOKE_LATE.set(Duration::ZERO);
-        FORGOTTEN_LATE.set(Duration::ZERO);
         let result = std::panic::catch_unwind(AssertUnwindSafe(&test));
         let late = LATE_DEVICES.with(|devices| {
             let worst = devices
@@ -343,28 +286,17 @@ fn on_time_within(excused: Duration, test: impl Fn()) {
                 .max();
             Duration::from_nanos(worst.unwrap_or(0))
         });
-        let device_late = late.max(FORGOTTEN_LATE.get());
-        let late = late.max(WOKE_LATE.get());
         match result {
             Ok(()) => return,
-            // A plain assert or an unwrap, as on main: forgiven once a device was late (#72).
-            Err(panic) if MISSED_BY.get().is_none() && device_late >= excused => {
-                forgiven_plain(device_late, &*panic)
-            }
             Err(panic) if late < excused => std::panic::resume_unwind(panic),
-            // Only a timing check can miss for the machine, by up to twice the lateness seen: one
-            // stall holds back both a clock and what it drives (macOS CI, #72).
-            Err(panic) if MISSED_BY.get().is_none_or(|missed| missed >= late * 2) => {
-                std::panic::resume_unwind(panic)
-            }
-            Err(_) => eprintln!("run {run}: the device or the test was {late:?} late"),
+            Err(_) => eprintln!("run {run}: the device was {late:?} late"),
         }
     }
     // Past libtest's capture, which shows only what failing tests print.
     let test = std::thread::current().name().unwrap_or("?").to_string();
     let _ = writeln!(
         std::io::stderr(),
-        "{test} not checked: the device or the test was late in every run"
+        "{test} not checked: the device was late in every run"
     );
 }
 
@@ -423,7 +355,7 @@ fn stays_locked(engine: &Engine, sender: &Sender, events: &Events) {
         .collect();
     assert!(seeks.is_empty(), "seeking on, (s in, frames): {seeks:?}");
     let lag = lag(engine, sender);
-    within(lag / FPS, 0.5 / FPS, format_args!("{lag} frames off"));
+    assert!(lag.abs() < 0.5, "{lag} frames off");
 }
 
 #[test]
@@ -508,7 +440,7 @@ fn a_chase_waits_for_a_new_delay_before_it_plays() {
         let seeks = seeks(&events, back + Duration::from_millis(300));
         assert_eq!(seeks, 0, "seeked {seeks} times");
         let lag = lag(&engine, &sender);
-        within(lag / FPS, 0.5 / FPS, format_args!("{lag} frames off"));
+        assert!(lag.abs() < 0.5, "{lag} frames off");
     });
 }
 
@@ -616,11 +548,7 @@ fn plays_once_on_the_timecode(engine: &Engine, events: &Events, sender: &Sender,
     // Heard apart far from told apart, positions apart as told: the wall clock stepped.
     let measured: String = jumps.iter().map(|jump| jump.describe(asked)).collect();
     assert!(jumps.is_empty(), "seeked after the play:{measured}");
-    within(
-        worst / FPS,
-        0.5 / FPS,
-        format_args!("{worst} frames off after the play"),
-    );
+    assert!(worst.abs() < 0.5, "{worst} frames off after the play");
 }
 
 #[test]
@@ -682,11 +610,7 @@ fn a_chase_whose_device_stands_mid_play_comes_back_on_the_timecode() {
         late.stalled.store(false, Ordering::SeqCst);
         sleep(Duration::from_millis(1_500));
         let lag = lag(&engine, &sender);
-        within(
-            lag / FPS,
-            0.5 / FPS,
-            format_args!("{lag} frames off after the stand"),
-        );
+        assert!(lag.abs() < 0.5, "{lag} frames off after the stand");
     });
 }
 
@@ -713,11 +637,7 @@ fn a_chase_whose_device_stands_mid_play_without_dropping_does_not_seek() {
             .count();
         assert_eq!(dips, 0, "faded in again after the stand");
         let lag = lag(&engine, &sender);
-        within(
-            lag / FPS,
-            0.5 / FPS,
-            format_args!("{lag} frames off after the stand"),
-        );
+        assert!(lag.abs() < 0.5, "{lag} frames off after the stand");
     });
 }
 
@@ -752,11 +672,10 @@ fn a_chase_whose_device_will_not_open_plays_on_the_silent_clock_without_waiting(
             done.store(true, Ordering::SeqCst);
             media
         });
-        let (engine, events, late) = start_late_with(latency, latency, loader, true);
+        let (engine, events, _late) = start_late_with(latency, latency, loader, true);
         wait_until("the silent clock", 2.0, || engine.status().device.is_none());
         // A play waits for its music: a slow decode is not what this measures.
         wait_until("the music", 5.0, || decoded.load(Ordering::SeqCst));
-        late_from_now(&late);
         let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
         chase(&engine, &sender, ChaseMode::Chase);
         wait_status(&engine, Status::Playing);
@@ -779,10 +698,9 @@ fn a_chase_whose_device_will_not_open_plays_on_the_silent_clock_without_waiting(
         .expect("the play was not told");
         let took = played.saturating_duration_since(locked);
         // A try that failed leaves the silent clock, whose lead is known: nothing to wait for.
-        within(
-            took.as_secs_f64(),
-            Duration::from_millis(150).as_secs_f64(),
-            format_args!("played {took:?} after the lock"),
+        assert!(
+            took < Duration::from_millis(150),
+            "played {took:?} after the lock"
         );
         assert!(engine.status().device.is_none());
     });
@@ -826,7 +744,7 @@ fn a_device_opened_for_the_first_chase_play_that_tells_no_latency_still_plays() 
         );
         sleep(Duration::from_secs(2));
         let lag = lag(&engine, &sender);
-        within(lag / FPS, 0.5 / FPS, format_args!("{lag} frames off"));
+        assert!(lag.abs() < 0.5, "{lag} frames off");
     });
 }
 
@@ -877,7 +795,7 @@ fn a_chase_with_no_device_chosen_plays_once_on_the_silent_clock() {
             "seeked after the play, (s in, frames): {seeks:?}"
         );
         let lag = lag(&engine, &sender);
-        within(lag / FPS, 0.5 / FPS, format_args!("{lag} frames off"));
+        assert!(lag.abs() < 0.5, "{lag} frames off");
     });
 }
 
@@ -953,7 +871,7 @@ fn chased_within(engine: &Engine, sender: &Sender, events: &Events) -> f64 {
     let from = Instant::now();
     let mut worst: f64 = 0.0;
     while from.elapsed() < Duration::from_secs(5) {
-        worst = worse(worst, lag(engine, sender).abs());
+        worst = worst.max(lag(engine, sender).abs());
         sleep(Duration::from_millis(20));
     }
     assert_eq!(seeks(events, from), 0, "seeking on");
@@ -966,7 +884,7 @@ fn a_slow_device_is_chased_within_half_a_frame() {
         let (engine, events, _late) = start_late(Duration::from_millis(80), silence());
         let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
         let worst = chased_within(&engine, &sender, &events);
-        within(worst / FPS, 0.5 / FPS, format_args!("{worst} frames off"));
+        assert!(worst < 0.5, "{worst} frames off");
         // What the device says is enough: no second seek once the lead is learnt. The first
         // 100 ms hold the start, before its sound is heard.
         let played = events
@@ -994,7 +912,7 @@ fn a_device_heard_later_than_it_says_is_chased_within_half_a_frame() {
         engine.set_output_delay(Duration::from_millis(300));
         let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
         let worst = chased_within(&engine, &sender, &events);
-        within(worst / FPS, 0.5 / FPS, format_args!("{worst} frames off"));
+        assert!(worst < 0.5, "{worst} frames off");
     });
 }
 
@@ -1049,11 +967,7 @@ fn a_device_change_does_not_wait_on_a_device_that_stopped() {
         let took = asked.elapsed();
         releaser.join().unwrap();
         assert_eq!(late.streams.lock().unwrap().len(), old + 1);
-        within(
-            took.as_secs_f64(),
-            Duration::from_millis(250).as_secs_f64(),
-            format_args!("waited {took:?}"),
-        );
+        assert!(took < Duration::from_millis(250), "waited {took:?}");
     });
 }
 
@@ -1281,17 +1195,16 @@ fn plays_soon_after_lock() {
     chase(&engine, &sender, ChaseMode::Chase);
     wait_status(&engine, Status::Playing);
     // Four frames to lock, then under 200 ms to play.
-    let took = asked.elapsed();
-    within(
-        took.as_secs_f64(),
-        Duration::from_millis(160 + 200).as_secs_f64(),
-        format_args!("{took:?}"),
+    assert!(
+        asked.elapsed() < Duration::from_millis(160 + 200),
+        "{:?}",
+        asked.elapsed()
     );
     assert_eq!(engine.state().driver, Driver::Chase);
 
     sleep(Duration::from_secs(2));
     let lag = lag(&engine, &sender);
-    within(lag / FPS, 1.0 / FPS, format_args!("{lag} frames off"));
+    assert!(lag.abs() < 1.0, "{lag} frames off");
     let status = engine.status().timecode_in.expect("timecode in");
     assert_eq!(
         status.state,
@@ -1319,7 +1232,7 @@ fn a_jump_is_followed_at_once() {
         });
         sleep(Duration::from_millis(500));
         let lag = lag(&engine, &sender);
-        within(lag / FPS, 1.0 / FPS, format_args!("{lag} frames off"));
+        assert!(lag.abs() < 1.0, "{lag} frames off");
         assert_eq!(engine.state().status, Status::Playing);
     });
 }
@@ -1343,19 +1256,9 @@ fn drift_past_two_frames_is_resynced() {
     wait_until("three seeks", 20.0, || seeks(&events, from) >= 3);
     for (_, jump) in &seek_jumps(&events, from, 0.05)[1..3] {
         let frames = jump * 25.0;
-        // Measured between two reports, by when each was heard or told: one late moves it.
-        within(
-            worse(0.0, 2.0 - frames.abs()) / FPS,
-            0.0,
-            format_args!("resynced {frames} frames off"),
-        );
+        assert!(frames.abs() > 2.0, "resynced {frames} frames off");
     }
-    let lag = lag(&engine, &sender);
-    within(
-        lag / FPS,
-        3.0 / FPS,
-        format_args!("{lag} frames off after the resyncs"),
-    );
+    assert!(lag(&engine, &sender).abs() < 3.0);
 }
 
 fn drift_within_two_frames_is_left_alone() {
@@ -1448,18 +1351,23 @@ fn artnet_run() {
     chase(&engine, &sender, ChaseMode::Chase);
     wait_status(&engine, Status::Playing);
     // Late while the chase locked is not what excuses the packets measured.
-    late_from_now(&late);
+    late.worst_late_ns.store(0, Ordering::SeqCst);
     sleep(Duration::from_millis(500));
     let from = Instant::now();
     sleep(Duration::from_millis(1_500));
     drop(engine);
 
-    let frames = packets_since(&sent, from, &sender, 1.0);
+    let frames = packets_since(&sent, from, &sender, 1.0).unwrap_or_else(|why| panic!("{why}"));
     assert!(frames.len() > 25, "{} packets", frames.len());
 }
 
 /// The frames sent after `from`, each within `off` of the input when it went out.
-fn packets_since(sent: &Sent, from: Instant, sender: &Sender, off: f64) -> Vec<f64> {
+fn packets_since(
+    sent: &Sent,
+    from: Instant,
+    sender: &Sender,
+    off: f64,
+) -> Result<Vec<f64>, String> {
     let sent = sent.lock().unwrap();
     let mut frames = Vec::new();
     // A packet names the frame that has just begun, late by what its thread waited to run;
@@ -1475,16 +1383,12 @@ fn packets_since(sent: &Sent, from: Instant, sender: &Sender, off: f64) -> Vec<f
             _ => 0.0,
         };
         allowed = (allowed - 1.0).max(0.0) + stalled;
-        let ahead = frame - truth;
-        let tolerance = if ahead > 0.0 { off } else { off + allowed };
-        within(
-            ahead / FPS,
-            tolerance / FPS,
-            format_args!("sent {frame} at {truth}"),
-        );
+        if frame > truth + off || frame < truth - off - allowed {
+            return Err(format!("sent {frame} at {truth}"));
+        }
         frames.push(frame);
     }
-    frames
+    Ok(frames)
 }
 
 #[test]
@@ -1740,7 +1644,7 @@ fn artnet_out_follows_the_input_on_a_track_whose_music_failed() {
     sleep(Duration::from_millis(1_500));
     drop(engine);
 
-    let frames = packets_since(&sent, from, &sender, 6.0);
+    let frames = packets_since(&sent, from, &sender, 6.0).unwrap();
     assert!(frames.len() > 5, "{} packets", frames.len());
     assert!(frames.last() > frames.first(), "stood at {frames:?}");
 }
@@ -2157,7 +2061,7 @@ fn a_chase_held_at_the_end_plays_again_on_the_timecode_once_it_comes_back_into_t
         let state = engine.state();
         assert_eq!(state.track_id.as_deref(), Some("a"));
         let lag = lag(&engine, &sender);
-        within(lag / FPS, 0.5 / FPS, format_args!("{lag} frames off"));
+        assert!(lag.abs() < 0.5, "{lag} frames off");
     });
 }
 
@@ -2208,13 +2112,9 @@ fn a_chase_on_a_device_that_renders_in_bursts_lands_each_locate_on_the_timecode(
         let from = Instant::now();
         sleep(Duration::from_millis(200));
         assert_eq!(seeks(&events, from), 0, "seeking on");
-        let worst = lags
-            .iter()
-            .fold(0.0_f64, |worst, lag| worse(worst, lag.abs()));
-        within(
-            worst / FPS,
-            0.5 / FPS,
-            format_args!("frames off after each locate: {lags:.2?}"),
+        assert!(
+            lags.iter().all(|lag| lag.abs() < 0.5),
+            "frames off after each locate: {lags:.2?}"
         );
     });
 }

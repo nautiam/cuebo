@@ -1,13 +1,12 @@
 //! Slots 2 and 3 play from a cache, mixed into the main music at their offsets.
 
 use std::any::Any;
-use std::cell::Cell;
 use std::io::Write;
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
+use std::thread::{sleep, JoinHandle};
 use std::time::{Duration, Instant};
 
 use cuebo_engine::chase::{ChaseConfig, InputProblem, TimecodeSample, TimecodeSource};
@@ -675,50 +674,8 @@ struct Socket {
 /// the machine's.
 const FAKE_LATE: Duration = Duration::from_millis(5);
 
-thread_local! {
-    /// How far past its tolerance a timing check missed, in this run; none if none did.
-    static MISSED_BY: Cell<Option<Duration>> = const { Cell::new(None) };
-    /// How much later than asked the test thread woke at worst, in this run.
-    static WOKE_LATE: Cell<Duration> = const { Cell::new(Duration::ZERO) };
-}
-
-/// As `std::thread::sleep`, keeping how late the thread woke: a test thread held back measures
-/// that much more than the engine did (#72).
-fn sleep(wait: Duration) {
-    let asleep = Instant::now();
-    std::thread::sleep(wait);
-    WOKE_LATE.set(WOKE_LATE.get().max(asleep.elapsed().saturating_sub(wait)));
-}
-
-/// Asserts `|error| <= tolerance`, both in seconds, telling `on_time` by how much it missed.
-fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
-    if error.abs() <= tolerance {
-        return;
-    }
-    // Not a number, or past any clock: never the machine's.
-    let past = Duration::try_from_secs_f64(error.abs() - tolerance).unwrap_or(Duration::MAX);
-    MISSED_BY.set(Some(past));
-    panic!("{message}");
-}
-
-/// Past libtest's capture: a plain assert forgiven must show in the CI log, not pass silently.
-fn forgiven_plain(late: Duration, panic: &(dyn Any + Send)) {
-    let said = panic
-        .downcast_ref::<&str>()
-        .copied()
-        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("?");
-    let test = std::thread::current().name().unwrap_or("?").to_string();
-    let _ = writeln!(
-        std::io::stderr(),
-        "{test}: forgiven plain assert, the fake {late:?} late: {said}"
-    );
-}
-
 fn on_time(test: impl Fn(&Arc<Socket>)) {
     for run in 1..=3 {
-        MISSED_BY.set(None);
-        WOKE_LATE.set(Duration::ZERO);
         let socket = Arc::new(Socket {
             listed: AtomicBool::new(true),
             opens: AtomicUsize::new(0),
@@ -731,28 +688,18 @@ fn on_time(test: impl Fn(&Arc<Socket>)) {
         let result = std::panic::catch_unwind(AssertUnwindSafe(|| test(&socket)));
         stop.store(true, Ordering::SeqCst);
         watch.join().unwrap();
-        let fake_late = Duration::from_nanos(socket.worst_late_ns.load(Ordering::SeqCst));
-        let late = fake_late.max(WOKE_LATE.get());
+        let late = Duration::from_nanos(socket.worst_late_ns.load(Ordering::SeqCst));
         match result {
             Ok(()) => return,
-            // A plain assert or an unwrap, as on main: forgiven once the fake was late (#72).
-            Err(panic) if MISSED_BY.get().is_none() && fake_late >= FAKE_LATE => {
-                forgiven_plain(fake_late, &*panic)
-            }
             Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
-            // Only a timing check can miss for the machine, by up to twice the lateness seen: one
-            // stall holds back both a clock and what it drives (macOS CI, #72).
-            Err(panic) if MISSED_BY.get().is_none_or(|missed| missed >= late * 2) => {
-                std::panic::resume_unwind(panic)
-            }
-            Err(_) => eprintln!("run {run}: the fake or the test was {late:?} late"),
+            Err(_) => eprintln!("run {run}: the fake was {late:?} late"),
         }
     }
     // Past libtest's capture, which shows only what failing tests print.
     let test = std::thread::current().name().unwrap_or("?").to_string();
     let _ = writeln!(
         std::io::stderr(),
-        "{test} not checked: the fake or the test was late in every run"
+        "{test} not checked: the fake was late in every run"
     );
 }
 
@@ -960,10 +907,9 @@ fn line_up_after_a_return(socket: &Arc<Socket>) {
     let from = heard().len();
     sleep(Duration::from_millis(800));
     let before = slot_ahead(&heard()[from + RATE as usize / 5..]);
-    within(
-        before - 2.0,
-        0.003,
-        format_args!("{before} s ahead before the loss"),
+    assert!(
+        (before - 2.0).abs() < 0.003,
+        "{before} s ahead before the loss"
     );
     socket.unplug();
     sleep(Duration::from_millis(100));
@@ -988,23 +934,20 @@ fn line_up_after_a_return(socket: &Arc<Socket>) {
     let playhead = engine.state().position_samples as f64 / f64::from(TRACK_RATE);
     // Played on through the loss: as far on as the time gone by.
     let ran = at_start as f64 / f64::from(TRACK_RATE) + started.elapsed().as_secs_f64();
-    within(
-        playhead - ran,
-        0.1,
-        format_args!("playhead at {playhead} s, {ran} s gone by"),
+    assert!(
+        (playhead - ran).abs() < 0.1,
+        "playhead at {playhead} s, {ran} s gone by"
     );
     let music = music_at(&back);
-    // The playhead is reported every 50 ms, the device renders a block ahead.
-    within(
-        music - playhead,
-        0.15,
-        format_args!("music at {music} s, playhead at {playhead} s"),
+    assert!(
+        // The playhead is reported every 50 ms, the device renders a block ahead.
+        (music - playhead).abs() < 0.15,
+        "music at {music} s, playhead at {playhead} s"
     );
     let slot_2 = slot_ahead(&back[from..]);
-    within(
-        slot_2 - 2.0,
-        0.003,
-        format_args!("slot 2 {slot_2} s ahead after the return"),
+    assert!(
+        (slot_2 - 2.0).abs() < 0.003,
+        "slot 2 {slot_2} s ahead after the return"
     );
     engine.set_slot_mix(
         "t",
@@ -1018,10 +961,9 @@ fn line_up_after_a_return(socket: &Arc<Socket>) {
     let from = heard().len();
     sleep(Duration::from_millis(500));
     let slot_3 = slot_ahead(&heard()[from..]);
-    within(
-        slot_3 - 5.0,
-        0.003,
-        format_args!("slot 3 {slot_3} s ahead after the return"),
+    assert!(
+        (slot_3 - 5.0).abs() < 0.003,
+        "slot 3 {slot_3} s ahead after the return"
     );
 }
 
