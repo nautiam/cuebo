@@ -63,7 +63,7 @@ test("saves reach the backend in the order they were made", async () => {
   await Promise.all([second, third]);
   const last = backend.saved.at(-1);
   expect(last?.returnToStartOnStop).toBe(true);
-  expect(last?.layout).toEqual({ breakdown: true, timelineShare: 0.5 });
+  expect(last?.layout).toEqual({ ...DEFAULT_SETTINGS.layout, breakdown: true, timelineShare: 0.5 });
   expect(backend.saved[0]?.layout).toEqual(DEFAULT_SETTINGS.layout);
 });
 

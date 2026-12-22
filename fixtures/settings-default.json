@@ -22,7 +22,7 @@
     ],
     "columnWidths": {}
   },
-  "layout": { "breakdown": false, "timelineShare": 0.6 },
+  "layout": { "breakdown": false, "timelineShare": 0.6, "sideWidth": 360 },
   "backup": { "enabled": true, "intervalMinutes": 5, "keep": 20, "folder": null },
   "shortcuts": {
     "nudge": {

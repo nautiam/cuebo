@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { type CSSProperties, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import "./App.css";
 import { beginEdit } from "./cues/session";
@@ -19,6 +19,7 @@ import { ProjectMenu } from "./panels/ProjectMenu";
 import { RelinkDialog } from "./panels/RelinkDialog";
 import { SettingsDialog } from "./panels/SettingsDialog";
 import { ShowModeDialog } from "./panels/ShowModeDialog";
+import { SideDivider } from "./panels/SideDivider";
 import { StartScreen } from "./panels/StartScreen";
 import { LoadTemplateDialog, SaveTemplateDialog } from "./panels/TemplateDialogs";
 import { TimecodeClock } from "./panels/TimecodeClock";
@@ -62,6 +63,7 @@ function Shell() {
   useOscCommands();
   useVideoServing();
   const share = useSettings((state) => state.settings.layout.timelineShare);
+  const sideWidth = useSettings((state) => state.settings.layout.sideWidth);
   const shell = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // The start screen took the focused button with it; a dialog opened at once keeps its own.
@@ -69,7 +71,11 @@ function Shell() {
     shell.current?.querySelector<HTMLElement>("[data-first-focus]:not(:disabled)")?.focus();
   }, []);
   return (
-    <div ref={shell} className="shell" style={shareStyle(share)}>
+    <div
+      ref={shell}
+      className="shell"
+      style={{ ...shareStyle(share), "--side-width": `${sideWidth}px` } as CSSProperties}
+    >
       <aside className="region region-tracks" data-testid="track-panel">
         <header className="panel-header">
           <h2 className="panel-title">{t("tracks.title")}</h2>
@@ -105,6 +111,7 @@ function Shell() {
         <LowerPanel />
       </section>
       <aside className="region region-side" data-testid="side-panel" aria-label={t("side.label")}>
+        <SideDivider />
         <TimecodeClock />
         <CueList />
       </aside>

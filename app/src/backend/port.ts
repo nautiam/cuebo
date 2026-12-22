@@ -433,7 +433,7 @@ export interface Settings {
     columns: { id: CueColumn; shown: boolean }[];
     columnWidths: Partial<Record<SizedColumn, number>>;
   };
-  layout: { breakdown: boolean; timelineShare: number };
+  layout: { breakdown: boolean; timelineShare: number; sideWidth: number };
   backup: { enabled: boolean; intervalMinutes: number; keep: number; folder: string | null };
   shortcuts: {
     nudge: { small: NudgeStep; medium: NudgeStep; large: NudgeStep };
@@ -497,7 +497,7 @@ export const DEFAULT_SETTINGS: Settings = {
     ],
     columnWidths: {},
   },
-  layout: { breakdown: false, timelineShare: 0.6 },
+  layout: { breakdown: false, timelineShare: 0.6, sideWidth: 360 },
   backup: { enabled: true, intervalMinutes: 5, keep: 20, folder: null },
   shortcuts: {
     nudge: {

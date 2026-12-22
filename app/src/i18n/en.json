@@ -595,7 +595,8 @@
     "noTypes": "No cue types are shown."
   },
   "layout": {
-    "resizeWaveform": "Resize the waveform"
+    "resizeWaveform": "Resize the waveform",
+    "resizeSide": "Resize the cue list"
   },
   "templates": {
     "save": "Save Template…",
