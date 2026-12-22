@@ -116,6 +116,15 @@ test("a message that does not read gets a red edge and says where and why", asyn
   expect(cellOf(grid, "a", "command").getAttribute("data-invalid")).toBeNull();
 });
 
+test("a message that does not read keeps saying why while it is edited", async () => {
+  const { grid, user } = await show(project({ osc: "/a 1,5" }));
+  await user.dblClick(cellOf(grid, "a", "osc"));
+  expect(within(grid).getByRole("textbox", { name: "OSC" })).toBeTruthy();
+  expect(cellOf(grid, "a", "osc").getAttribute("title")).toBe(
+    "Character 4: this looks like a number but is not one (use a dot: 1.5)",
+  );
+});
+
 test("a message that reads, and an empty one, have no red edge", async () => {
   const { grid } = await show(project({ osc: "/a 1.5" }));
   expect(cellOf(grid, "a", "osc").getAttribute("data-invalid")).toBeNull();
@@ -179,7 +188,7 @@ test("an empty OSC cell shows the message of the cue's type, dimmed", async () =
   const td = cellOf(grid, "a", "osc");
   const inherited = td.querySelector(".cue-list-inherited");
   expect(inherited?.textContent).toBe("/type/go");
-  expect(inherited?.getAttribute("title")).toBe("From its cue type");
+  expect(inherited?.getAttribute("title")).toBe("/type/go\nFrom its cue type");
   // The cue's own message takes its place.
   act(() => useDocument.getState().setCueOsc("a", "/own"));
   expect(td.querySelector(".cue-list-inherited")).toBeNull();

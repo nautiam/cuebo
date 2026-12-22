@@ -13,6 +13,11 @@ builds of `main` come from CI.
   narrower, from 300 to 720 px; Cuebo remembers the width. In a narrow window the cue list
   stays narrower, because the waveform keeps at least 400 px.
 
+### Fixed
+
+- In the cue list, pointing at a cell shows all of its text, so a long label, note, OSC
+  message or cue type name can be read when its column is too narrow.
+
 ## [0.3.0] - 2026-12-22
 
 Still early and not yet ready for a show: read *Not yet tried* and *Known limits* in the
