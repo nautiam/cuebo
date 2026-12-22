@@ -91,13 +91,20 @@ function pushesFollowerPastEnd(cueId: string, delta: number, maxFrame: number): 
 
 const DELAY = /^\d+(?:[.,]\d+)?$/;
 
-function renumberTargets(cueId: string): string[] {
+// The selected cues in list order when `cueId` is one of several, else null.
+function selectionWith(cueId: string): string[] | null {
   const { document, selectedTrackId, selectedCueIds } = useDocument.getState();
-  const rows = trackCues(document, selectedTrackId, useCueSession.getState().solo);
   const chosen = new Set(selectedCueIds);
-  if (chosen.size >= 2 && chosen.has(cueId)) {
-    return rows.filter((cue) => chosen.has(cue.id)).map((cue) => cue.id);
-  }
+  if (chosen.size < 2 || !chosen.has(cueId)) return null;
+  const rows = trackCues(document, selectedTrackId, useCueSession.getState().solo);
+  return rows.filter((cue) => chosen.has(cue.id)).map((cue) => cue.id);
+}
+
+function renumberTargets(cueId: string): string[] {
+  const chosen = selectionWith(cueId);
+  if (chosen) return chosen;
+  const { document, selectedTrackId } = useDocument.getState();
+  const rows = trackCues(document, selectedTrackId, useCueSession.getState().solo);
   const from = rows.findIndex((cue) => cue.id === cueId);
   const typeId = rows[from]?.typeId;
   return rows
@@ -179,6 +186,9 @@ export function commitCell(cueId: string, cell: CueCell, text: string): CellProb
       store.updateCue(cueId, fade.value);
       return null;
     }
+    case "type":
+      store.setCueType(selectionWith(cueId) ?? [cueId], text);
+      return null;
     case "trigger": {
       store.setCueTrigger([cueId], text === "tc" ? null : (text as TriggerKind));
       return null;

@@ -70,6 +70,7 @@ const OVERSCAN = 10;
 function cellText(cue: Cue, cell: CueCell, tc: string): string {
   // The time needs the track; the TIME cell gives its own text.
   if (cell === "time") return "";
+  if (cell === "type") return cue.typeId;
   if (cell === "number") return cue.number ?? "";
   if (cell === "fade") return formatFade(cue);
   if (cell === "trigger") return cue.trigger ? TRIGGER_NAMES[cue.trigger.kind] : tc;
@@ -231,7 +232,6 @@ export function CueList() {
       if (event.target !== event.currentTarget) return;
       const { cueIds: ids, columns: shown } = latest.current;
       if (event.key === "Enter" || event.key === "F2") {
-        if (column === "type") return;
         event.preventDefault();
         open(cueId, column);
         return;
@@ -534,11 +534,21 @@ const CueRow = memo(function CueRow(props: CueRowProps) {
               tabIndex={stop === "type" ? 0 : -1}
               title={type?.name}
               className="cue-list-cell cue-list-type"
+              onDoubleClick={() => edit("type")}
               onFocus={() => props.onCellFocus(cue.id, "type")}
               onKeyDown={(event) => props.onCellKey(event, cue.id, "type")}
               style={{ "--type": type?.color } as CSSProperties}
             >
-              {type?.name}
+              {editingCell === "type" ? (
+                <CellEditor
+                  cue={cue}
+                  cell="type"
+                  label={t("cueList.columns.type")}
+                  onMove={props.onMove}
+                />
+              ) : (
+                type?.name
+              )}
             </td>
           );
         }
@@ -632,8 +642,9 @@ function CellEditor({ cue, cell, label, opened: shown, onMove }: CellEditorProps
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => {
     // Enter or an arrow here confirms what an input method is still composing.
     if (event.nativeEvent.isComposing) return;
-    // In the TRIGGER list the arrows pick an option; Enter or Tab leaves, as in other cells.
-    if (cell === "trigger" && (event.key === "ArrowUp" || event.key === "ArrowDown")) return;
+    // In a list the arrows pick an option; Enter or Tab leaves, as in other cells.
+    const list = cell === "trigger" || cell === "type";
+    if (list && (event.key === "ArrowUp" || event.key === "ArrowDown")) return;
     const direction: CellMove | null =
       event.key === "Tab"
         ? event.shiftKey
@@ -688,6 +699,18 @@ function CellEditor({ cue, cell, label, opened: shown, onMove }: CellEditorProps
               <option value="afterPrevious">{t("cueList.trigger.afterPrevious")}</option>
             </>
           ) : null}
+        </select>
+      ) : cell === "type" ? (
+        // A locked type takes no cues, so it is not offered.
+        <select ref={input} defaultValue={opened} {...common}>
+          {useDocument
+            .getState()
+            .document.cueTypes.filter((type) => !type.locked)
+            .map((type) => (
+              <option key={type.id} value={type.id}>
+                {type.name}
+              </option>
+            ))}
         </select>
       ) : (
         <input ref={input} type="text" defaultValue={opened} {...common} />

@@ -742,3 +742,67 @@ test("a note with line breaks reads on one line in the table and opens in the bo
   await user.keyboard("{ArrowUp}");
   expect(cueOf("a")?.note).toBe("one\ntwo");
 });
+
+test("Enter on CUE TYPE lists the unlocked types; Enter applies, Escape keeps the old one", async () => {
+  const { grid, user } = await showList([["a", 30, 0, { label: "Go", osc: "" }]]);
+  const types = useDocument.getState().document.cueTypes;
+  act(() => useDocument.getState().setCueTypeLocked(types[2]?.id ?? "", true));
+  cell(grid, "a", "type").focus();
+  await user.keyboard("{Enter}");
+  const list = within(grid).getByRole<HTMLSelectElement>("combobox", { name: "CUE TYPE" });
+  expect(document.activeElement).toBe(list);
+  const names = [...list.options].map((option) => option.textContent);
+  expect(names).toEqual(types.filter((_, i) => i !== 2).map((type) => type.name));
+  expect(list.value).toBe(types[0]?.id);
+  await user.selectOptions(list, types[1]?.id ?? "");
+  await user.keyboard("{Escape}");
+  expect(cueOf("a")?.typeId).toBe(types[0]?.id);
+  expect(document.activeElement).toBe(cell(grid, "a", "type"));
+
+  await user.dblClick(cell(grid, "a", "type"));
+  await user.selectOptions(
+    within(grid).getByRole("combobox", { name: "CUE TYPE" }),
+    types[3]?.id ?? "",
+  );
+  await user.keyboard("{Enter}");
+  expect(cueOf("a")).toMatchObject({ typeId: types[3]?.id, label: "Go", frame: 30 });
+  expect(cell(grid, "a", "type").textContent).toBe(types[3]?.name);
+});
+
+test("a new type for one of several selected cues goes to all of them, as one undo step", async () => {
+  const { grid, user } = await showList([
+    ["a", 30],
+    ["b", 60],
+    ["c", 90],
+  ]);
+  const types = useDocument.getState().document.cueTypes;
+  act(() => useDocument.getState().selectCues(["a", "c"], "a"));
+  cell(grid, "c", "type").focus();
+  await user.keyboard("{F2}");
+  await user.selectOptions(
+    within(grid).getByRole("combobox", { name: "CUE TYPE" }),
+    types[1]?.id ?? "",
+  );
+  await user.keyboard("{Enter}");
+  expect(["a", "b", "c"].map((id) => cueOf(id)?.typeId)).toEqual([
+    types[1]?.id,
+    types[0]?.id,
+    types[1]?.id,
+  ]);
+  act(() => useDocument.getState().undo());
+  expect(["a", "b", "c"].map((id) => cueOf(id)?.typeId)).toEqual([
+    types[0]?.id,
+    types[0]?.id,
+    types[0]?.id,
+  ]);
+});
+
+test("a locked cue's type does not open", async () => {
+  const { grid, user } = await showList([["a", 30]]);
+  act(() => {
+    const store = useDocument.getState();
+    store.setCueTypeLocked(store.document.cueTypes[0]?.id ?? "", true);
+  });
+  await user.dblClick(cell(grid, "a", "type"));
+  expect(within(grid).queryByRole("combobox")).toBeNull();
+});

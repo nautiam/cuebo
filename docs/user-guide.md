@@ -1916,8 +1916,8 @@ plays the list scrolls to keep it in view.
   puts the old value back. Tab and Shift+Tab apply and move to the next or previous cell;
   the up and down arrows apply and move to the same cell one row up or down. If Cuebo
   cannot use what you typed, the cell stays open and says why. Clicking outside the cell
-  keeps a value Cuebo can use and drops one it cannot. CUE TYPE is not edited here. Cues of
-  a locked type cannot be edited.
+  keeps a value Cuebo can use and drops one it cannot. Cues of a locked type cannot be
+  edited.
 - **TIME** takes a timecode as the list shows it, with the track's offset: `HH:MM:SS:FF`, and
   `;` before the frames works too. Cuebo takes the offset off, moves the cue there as dragging
   its pin would, orders the list again and keeps the cue selected; this is one undo step. A
@@ -1932,6 +1932,14 @@ plays the list scrolls to keep it in view.
   the cues of the same type below it 11, 12, and so on; with several rows selected, the
   selected cues are numbered instead, in time order. The number after `+` is the step:
   `10+5` gives 10, 15, 20, and `10+0.5` gives 10, 10.5, 11. A step of 0 is refused.
+- **CUE TYPE** opens a list of the project's cue types: pick one with the arrows or the
+  mouse, then Enter applies it and Escape keeps the old one. With several rows selected, the
+  selected cues all take the new type, as one undo step. A locked type is not in the list.
+  The cue keeps its time, number, label, fade, note and its own OSC message; an empty OSC
+  cell now sends the message of the new type. A cue whose new type already has a cue at the
+  same time stays as it was. A follow-on cue stays where it is and follows the cue before it
+  in its new type, or becomes a TC cue if there is none. A cue of a type hidden on this
+  track leaves the list.
 - **FADE** takes seconds: `2` fades up in 2 seconds, `1/2` fades up in 1 and down in 2,
   and `+` fades to the next cue of the same type. A comma works as the decimal point. A
   fade lasts at most 3600 seconds; a longer one is refused with *A fade can last up to 3600
@@ -1956,7 +1964,7 @@ cell, the one you were last on, or else the TIME of the current cue. From there:
 | ← / → | The cell to the left or right |
 | ↑ / ↓ | The same cell one row up or down; that cue is selected |
 | Home / End | The first or last cell of the row |
-| Enter or F2 | Edit the cell (not CUE TYPE); Escape puts the old value back and returns to the cell |
+| Enter or F2 | Edit the cell; Escape puts the old value back and returns to the cell |
 
 In the list, ↑ and ↓ only select a cue: they do not move the playhead, and ← and → do not
 move it either. With Shift, Alt or Mod the arrows do what they do elsewhere (move the

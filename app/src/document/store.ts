@@ -77,6 +77,7 @@ interface DocumentState {
   updateCue(id: string, patch: cues.CuePatch): void;
   renumberCues(idsInOrder: readonly string[], start: string, step: string): void;
   setCueTrigger(ids: readonly string[], kind: TriggerKind | null): void;
+  setCueType(ids: readonly string[], typeId: string): void;
   setCueTriggerDelay(ids: readonly string[], seconds: number): void;
   /** The OSC message and the command text of a cue; a text over 512 characters is refused. */
   setCueOsc(id: string, text: string): void;
@@ -180,6 +181,7 @@ const REFUSED = {
   updateCue: () => undefined,
   renumberCues: () => undefined,
   setCueTrigger: () => undefined,
+  setCueType: () => undefined,
   setCueTriggerDelay: () => undefined,
   setCueOsc: () => undefined,
   setCueCommand: () => undefined,
@@ -331,6 +333,7 @@ function build(set: SetState, get: () => DocumentState): DocumentState {
     renumberCues: (ids, start, step) =>
       edit((document) => cues.renumberCues(document, ids, start, step)),
     setCueTrigger: (ids, kind) => edit((document) => cues.setCueTrigger(document, ids, kind)),
+    setCueType: (ids, typeId) => edit((document) => cues.setCueType(document, ids, typeId)),
     setCueTriggerDelay: (ids, seconds) =>
       edit((document) => cues.setCueTriggerDelay(document, ids, seconds)),
     setCueOsc: (id, text) => edit((document) => cues.setCueOsc(document, id, text)),

@@ -1814,7 +1814,7 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
   trị cũ. Tab và Shift+Tab áp dụng rồi sang ô kế hoặc ô trước; mũi tên lên xuống áp dụng
   rồi sang cùng ô ở dòng trên hoặc dưới. Nếu Cuebo không dùng được điều bạn gõ, ô vẫn mở
   và báo lý do. Bấm ra ngoài ô thì giá trị dùng được được giữ, giá trị không dùng được bị
-  bỏ. Ô LOẠI CUE không sửa ở đây. Cue của loại đã khóa không sửa được.
+  bỏ. Cue của loại đã khóa không sửa được.
 - **TIME** nhận timecode như bảng đang hiện, đã cộng offset của track: `HH:MM:SS:FF`, dùng
   `;` trước số khung cũng được. Cuebo trừ offset, dời cue tới đó như khi kéo ghim, sắp lại
   bảng và giữ cue đang chọn; mỗi lần là một bước undo. Giờ trước đầu track, sau cuối track,
@@ -1828,6 +1828,13 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
   loại phía dưới là 11, 12…; khi đang chọn nhiều dòng thì các cue đang chọn được đánh số,
   theo thứ tự thời gian. Số sau `+` là bước: `10+5` cho 10, 15, 20, còn `10+0.5` cho 10,
   10.5, 11. Bước 0 bị từ chối.
+- **LOẠI CUE** mở danh sách các loại cue của dự án: chọn bằng mũi tên hay bằng chuột, rồi
+  Enter áp dụng, Esc giữ loại cũ. Khi đang chọn nhiều dòng thì mọi cue đang chọn đổi sang
+  loại mới, thành một bước undo. Loại đã khóa không có trong danh sách. Cue giữ thời điểm,
+  số, nhãn, fade, ghi chú và lệnh OSC riêng; ô OSC để trống thì từ đó gửi lệnh của loại mới.
+  Cue mà loại mới đã có một cue ở cùng thời điểm thì giữ nguyên. Cue nối tiếp vẫn ở chỗ cũ
+  và đi theo cue ngay trước nó trong loại mới, không có thì thành cue TC. Cue sang một loại
+  đang ẩn trên track này thì biến khỏi bảng.
 - **FADE** nhận số giây: `2` là fade lên trong 2 giây, `1/2` là lên 1 giây và xuống 2 giây,
   `+` là fade tới cue kế cùng loại. Dấu phẩy thập phân cũng dùng được. Fade dài tối đa 3600
   giây; dài hơn thì bị từ chối với lời *Fade dài tối đa 3600 giây.*
@@ -1849,7 +1856,7 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
 | ← / → | Ô bên trái hoặc bên phải |
 | ↑ / ↓ | Cùng ô ở dòng trên hoặc dòng dưới; cue đó được chọn |
 | Home / End | Ô đầu hoặc ô cuối của dòng |
-| Enter hoặc F2 | Sửa ô (trừ LOẠI CUE); Esc trả lại giá trị cũ và về lại ô |
+| Enter hoặc F2 | Sửa ô; Esc trả lại giá trị cũ và về lại ô |
 
 Trong bảng, ↑ và ↓ chỉ chọn cue: không dời kim phát, ← và → cũng không dời kim. Có Shift, Alt
 hay Mod thì mũi tên làm như ở chỗ khác (dời kim phát hay dời cue), và Space với các phím số

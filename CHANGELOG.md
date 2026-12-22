@@ -11,6 +11,8 @@ builds of `main` come from CI.
 
 - With one cue selected, a box under the cue list shows its label and its whole note, and
   the note can take several lines. In the list a note's line breaks read as spaces.
+- The CUE TYPE cell of the cue list can be edited: pick another type for the cue, or for
+  all the selected cues at once.
 - Drag the edge between the waveform and the cue list to make the cue list wider or
   narrower, from 300 to 720 px; Cuebo remembers the width. In a narrow window the cue list
   stays narrower, because the waveform keeps at least 400 px.
