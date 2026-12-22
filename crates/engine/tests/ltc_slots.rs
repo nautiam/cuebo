@@ -1682,34 +1682,35 @@ fn a_slot_that_needs_more_than_500_ms_is_behind_and_the_other_still_plays() {
 
 #[test]
 fn a_fast_slot_beside_a_slow_one_drops_nothing() {
-    let fake = Fake::new();
-    fake.plugs["music"].block.store(64, Ordering::SeqCst);
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 450);
-    set_latency(&fake, "ltc b", 5);
-    let late = LtcSlot {
-        delay_ms: 250,
-        ..music_slot("ltc b")
-    };
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a")), Some(late)]);
-    wait_until("a delay near the most", || output_delay_ms(&engine) > 400);
-    engine.play(2);
-    wait_until("play", || engine.state().status == Status::Playing);
-    // Most of the track, which is a minute long.
-    let until = Instant::now() + Duration::from_secs(45);
-    while Instant::now() < until {
-        assert!(!behind(&engine, 0), "slot 2 behind");
-        assert!(!behind(&engine, 1), "slot 3 behind");
-        sleep(Duration::from_millis(50));
-    }
-    record(&fake, &["music", "ltc b"]);
-    sleep(Duration::from_secs(1));
-    let worst = worst_offset_later(&fake, "music", "ltc b", 250e6);
-    assert!(
-        worst < 3.0,
-        "slot 3 is {worst} samples off slot 1, the fake {:?} late at worst",
-        late_at_worst(&fake)
-    );
+    on_time(|fake| {
+        fake.plugs["music"].block.store(64, Ordering::SeqCst);
+        set_latency(fake, "music", 10);
+        set_latency(fake, "ltc a", 450);
+        set_latency(fake, "ltc b", 5);
+        let late = LtcSlot {
+            delay_ms: 250,
+            ..music_slot("ltc b")
+        };
+        let engine = engine_with(fake, vec![Some(music_slot("ltc a")), Some(late)]);
+        wait_until("a delay near the most", || output_delay_ms(&engine) > 400);
+        engine.play(2);
+        wait_until("play", || engine.state().status == Status::Playing);
+        // Most of the track, which is a minute long.
+        let until = Instant::now() + Duration::from_secs(45);
+        while Instant::now() < until {
+            assert!(!behind(&engine, 0), "slot 2 behind");
+            assert!(!behind(&engine, 1), "slot 3 behind");
+            sleep(Duration::from_millis(50));
+        }
+        record(fake, &["music", "ltc b"]);
+        sleep(Duration::from_secs(1));
+        let worst = worst_offset_later(fake, "music", "ltc b", 250e6);
+        assert!(
+            worst < 3.0,
+            "slot 3 is {worst} samples off slot 1, the fake {:?} late at worst",
+            late_at_worst(fake)
+        );
+    });
 }
 
 /// As `worst_offset`, with `other` meant to be `later_ns` behind.
