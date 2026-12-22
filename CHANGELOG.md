@@ -14,7 +14,8 @@ builds of `main` come from CI.
   stays narrower, because the waveform keeps at least 400 px.
 - Double-click a `.cuebo` file to open it in Cuebo: the installers declare the file type
   (on Linux with a MIME type of its own, `application/x-cuebo-project`). While Cuebo runs,
-  the file opens in the window already open, after asking about unsaved changes.
+  the file opens in the window already open, after asking about unsaved changes. In Show
+  Mode, Cuebo asks before the file replaces the show.
 
 ### Fixed
 

@@ -31,6 +31,7 @@ import {
   normalizeVideoSettings,
   type OpenedProject,
   type ProjectDocument,
+  type ProjectsToOpen,
   SEMICOLON_REFUSED,
   type Settings,
   SLOT_EXTENSIONS,
@@ -475,13 +476,13 @@ export class TauriBackend implements Backend {
     return () => void listening.then((unlisten) => unlisten());
   }
 
-  onProjectsToOpen(handler: (paths: string[]) => void): () => void {
+  onProjectsToOpen(handler: (asked: ProjectsToOpen) => void): () => void {
     let stopped = false;
     const take = () => {
       if (stopped) return;
-      call<string[]>("project_open_requested")
-        .then((paths) => {
-          if (!stopped && paths.length > 0) handler(paths);
+      call<ProjectsToOpen>("project_open_requested")
+        .then((asked) => {
+          if (!stopped && asked.paths.length + asked.unreadable.length > 0) handler(asked);
         })
         .catch((reason) => console.error("project_open_requested", reason));
     };

@@ -133,7 +133,16 @@ fn the_linux_packages_teach_the_system_the_type_of_a_cuebo_file() {
             "linux/cuebo.xml",
             "{format}"
         );
+        for script in ["postInstallScript", "postRemoveScript"] {
+            assert_eq!(
+                conf["bundle"]["linux"][format][script], "linux/refresh-file-types.sh",
+                "{format} {script}"
+            );
+        }
     }
+    let script = include_str!("../linux/refresh-file-types.sh");
+    assert!(script.contains("update-mime-database /usr/share/mime || true"));
+    assert!(script.contains("update-desktop-database -q /usr/share/applications || true"));
 }
 
 #[test]

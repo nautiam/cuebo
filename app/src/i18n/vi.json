@@ -206,7 +206,11 @@
     "save": "Lưu",
     "saveAs": "Lưu thành…",
     "close": "Đóng dự án",
-    "menu": "Menu dự án"
+    "menu": "Menu dự án",
+    "openBusy": "Chưa mở {{name}}: Cuebo đang mở, đóng hoặc đang hỏi về một dự án. Hãy mở lại.",
+    "othersNotOpened_one": "Đã mở {{name}}. Cuebo mở mỗi lần một dự án: {{count}} file khác chưa được mở.",
+    "othersNotOpened_other": "Đã mở {{name}}. Cuebo mở mỗi lần một dự án: {{count}} file khác chưa được mở.",
+    "notUnicode": "Chưa mở {{name}}: đường dẫn của nó có ký tự Cuebo không đọc được."
   },
   "start": {
     "recent": "Dự án gần đây",
@@ -730,6 +734,9 @@
     "quitTitle": "Thoát khi đang phát?",
     "quitBody": "Nhạc đang phát và Show Mode đang bật.",
     "quit": "Thoát",
+    "openFileTitle": "Mở dự án khác khi đang ở Show Mode?",
+    "openFileBody": "Show Mode đang bật. File bạn mở sẽ thay dự án của show.",
+    "openFile": "Mở",
     "ltcTitle": "Đổi thiết bị LTC khi đang phát?",
     "ltcBody": "Nhạc đang phát và Show Mode đang bật. Timecode trên thiết bị này có thể ngắt trong chốc lát.",
     "ltcChange": "Đổi",

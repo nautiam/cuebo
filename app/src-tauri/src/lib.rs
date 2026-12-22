@@ -139,6 +139,7 @@ pub fn run() {
     app.run(|app, event| {
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Opened { urls } = &event {
+            main_window::bring_to_front(app);
             let paths = urls.iter().filter_map(|url| url.to_file_path().ok());
             opened::request(app, opened::projects_in(paths));
         }

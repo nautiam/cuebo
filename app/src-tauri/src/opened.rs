@@ -2,6 +2,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::menu::MAIN_LABEL;
@@ -9,26 +10,45 @@ use crate::menu::MAIN_LABEL;
 /// Tells the page that `project_open_requested` has paths for it.
 pub const OPEN_EVENT: &str = "project://open-requested";
 
-/// Paths the system asked Cuebo to open, kept until the page takes them: the first ones come
-/// before the page listens.
+/// The `.cuebo` files the system asked Cuebo to open. `unreadable` are those whose path is not
+/// UTF-8, which the page could not hand back, named with the bytes it cannot read replaced.
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct Asked {
+    pub paths: Vec<String>,
+    pub unreadable: Vec<String>,
+}
+
+impl Asked {
+    fn is_empty(&self) -> bool {
+        self.paths.is_empty() && self.unreadable.is_empty()
+    }
+}
+
+/// Kept until the page takes them: the first ones come before the page listens.
 #[derive(Default)]
-pub struct Requested(Mutex<Vec<String>>);
+pub struct Requested(Mutex<Asked>);
 
 /// The existing `.cuebo` files among `paths`.
-pub fn projects_in(paths: impl IntoIterator<Item = PathBuf>) -> Vec<String> {
-    paths
-        .into_iter()
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("cuebo"))
-                && path.is_file()
-        })
-        .filter_map(|path| path.into_os_string().into_string().ok())
-        .collect()
+pub fn projects_in(paths: impl IntoIterator<Item = PathBuf>) -> Asked {
+    let mut asked = Asked::default();
+    for path in paths {
+        let is_project = path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("cuebo"))
+            && path.is_file();
+        if !is_project {
+            continue;
+        }
+        match path.into_os_string().into_string() {
+            Ok(path) => asked.paths.push(path),
+            Err(path) => asked.unreadable.push(path.to_string_lossy().into_owned()),
+        }
+    }
+    asked
 }
 
 /// The `.cuebo` files among a start's arguments, the program first; relative ones from `cwd`.
-pub fn projects_in_args<A: AsRef<OsStr>>(args: &[A], cwd: &Path) -> Vec<String> {
+pub fn projects_in_args<A: AsRef<OsStr>>(args: &[A], cwd: &Path) -> Asked {
     projects_in(
         args.iter()
             .skip(1)
@@ -38,21 +58,20 @@ pub fn projects_in_args<A: AsRef<OsStr>>(args: &[A], cwd: &Path) -> Vec<String> 
     )
 }
 
-pub fn request(app: &AppHandle, paths: Vec<String>) {
-    if paths.is_empty() {
+pub fn request(app: &AppHandle, asked: Asked) {
+    if asked.is_empty() {
         return;
     }
     let requested = app.state::<Requested>();
-    requested
-        .0
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .extend(paths);
+    let mut kept = requested.0.lock().unwrap_or_else(PoisonError::into_inner);
+    kept.paths.extend(asked.paths);
+    kept.unreadable.extend(asked.unreadable);
+    drop(kept);
     let _ = app.emit_to(MAIN_LABEL, OPEN_EVENT, ());
 }
 
 #[tauri::command]
-pub fn project_open_requested(requested: State<Requested>) -> Vec<String> {
+pub fn project_open_requested(requested: State<Requested>) -> Asked {
     std::mem::take(&mut *requested.0.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
@@ -79,7 +98,7 @@ mod tests {
             "LOUD.CUEBO".to_owned(),
         ];
         assert_eq!(
-            projects_in_args(&args, dir.path()),
+            projects_in_args(&args, dir.path()).paths,
             [
                 show.to_str().unwrap().to_owned(),
                 dir.path().join("LOUD.CUEBO").to_str().unwrap().to_owned(),
@@ -94,5 +113,32 @@ mod tests {
         std::fs::write(&program, "{}").unwrap();
         assert!(projects_in_args(&[program.as_os_str()], dir.path()).is_empty());
         assert!(projects_in_args::<&str>(&[], dir.path()).is_empty());
+    }
+
+    #[test]
+    fn a_path_with_spaces_and_vietnamese_letters_is_kept_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Đêm nhạc");
+        std::fs::create_dir(&folder).unwrap();
+        let show = folder.join("mở màn 1.cuebo");
+        std::fs::write(&show, "{}").unwrap();
+        let args = ["cuebo", "Đêm nhạc/mở màn 1.cuebo"];
+        assert_eq!(
+            projects_in_args(&args, dir.path()).paths,
+            [show.to_str().unwrap().to_owned()]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_is_not_utf8_is_named_as_unreadable() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile::tempdir().unwrap();
+        let name = OsStr::from_bytes(b"show\xff.cuebo");
+        std::fs::write(dir.path().join(name), "{}").unwrap();
+        let asked = projects_in_args(&[OsStr::new("cuebo"), name], dir.path());
+        assert!(asked.paths.is_empty());
+        assert_eq!(asked.unreadable.len(), 1);
+        assert!(asked.unreadable[0].ends_with("show\u{fffd}.cuebo"));
     }
 }

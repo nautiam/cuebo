@@ -1,11 +1,12 @@
 import i18n from "i18next";
-import { type Backend, type OpenedProject, toError } from "../backend/port";
+import { type Backend, type OpenedProject, type ProjectsToOpen, toError } from "../backend/port";
 import { addTemplateTypes } from "../document/cueTypes";
 import { newProject } from "../document/defaults";
 import { useDocument } from "../document/store";
 import { oscDestinationsOf } from "../osc/warning";
+import { closeDialogs } from "../panels/ui";
 import { updateSettings, useSettings } from "../settings/store";
-import { askBeforeQuit, editsLocked } from "../show/showMode";
+import { askBeforeOpenFile, askBeforeQuit, editsLocked, useShowMode } from "../show/showMode";
 import { clearVideoSources, replacingVideos } from "../video/sources";
 import { addTracksFromFiles } from "./addFiles";
 import { clearMediaCache } from "./mediaCache";
@@ -40,6 +41,8 @@ function sendsOscNotice(): Notice | null {
 
 export function createLifecycle(backend: Backend) {
   let pendingAnswer: Promise<boolean> | null = null;
+  // Opens, new projects, closes and quits under way: one answer must not release two of them.
+  let acting = 0;
   let writing = 0;
   // Raised as another document replaces this one: a save still running must not mark it saved.
   let generation = 0;
@@ -56,6 +59,20 @@ export function createLifecycle(backend: Backend) {
     });
     return false;
   };
+
+  const info = (key: string, values: Record<string, unknown>) =>
+    useSession.setState({ notice: { kind: "info", key, values } });
+
+  function acts<A extends unknown[]>(run: (...args: A) => Promise<boolean>) {
+    return async (...args: A): Promise<boolean> => {
+      acting += 1;
+      try {
+        return await run(...args);
+      } finally {
+        acting -= 1;
+      }
+    };
+  }
 
   const addRecent = (path: string) => {
     const others = useSettings.getState().settings.recentProjects.filter((p) => p !== path);
@@ -215,6 +232,7 @@ export function createLifecycle(backend: Backend) {
     } catch (reason) {
       return fail("open", target, reason);
     }
+    closeDialogs();
     clearMediaCache();
     clearVideoSources();
     // A backup is not the project: it opens as a copy that was never saved, to be saved elsewhere.
@@ -233,6 +251,30 @@ export function createLifecycle(backend: Backend) {
     });
     if (!isBackup) await addRecent(opened.path);
     return true;
+  }
+
+  // Only from the system: Open… in the menu does not ask about Show Mode.
+  function openAsked({ paths, unreadable }: ProjectsToOpen): void {
+    const [first] = paths;
+    if (first === undefined) {
+      const [name] = unreadable;
+      if (name !== undefined) info("project.notUnicode", { name: backend.fileName(name) });
+      return;
+    }
+    const name = backend.fileName(first);
+    if (acting > 0 || useShowMode.getState().asking) {
+      info("project.openBusy", { name });
+      return;
+    }
+    const others = paths.length - 1 + unreadable.length;
+    void acts(async () => {
+      if (!(await askBeforeOpenFile()) || !(await openProject(first))) return false;
+      // A failure or the OSC warning matters more and stays.
+      if (others > 0 && useSession.getState().notice === null) {
+        info("project.othersNotOpened", { name, count: others });
+      }
+      return true;
+    })();
   }
 
   async function closeToStart(): Promise<boolean> {
@@ -276,14 +318,11 @@ export function createLifecycle(backend: Backend) {
       useSession.subscribe(updateTitle),
       useDocument.subscribe(updateTitle),
       // Quitting in the middle of a show is asked about before anything is saved.
-      backend.onCloseRequested(async () => (await askBeforeQuit()) && confirmDiscard()),
+      backend.onCloseRequested(acts(async () => (await askBeforeQuit()) && confirmDiscard())),
       backend.onFilesDropped((paths) => {
         if (useSession.getState().screen === "project" && !editsLocked()) addTracksFromFiles(paths);
       }),
-      backend.onProjectsToOpen((paths) => {
-        const path = paths.at(-1);
-        if (path !== undefined) void openProject(path);
-      }),
+      backend.onProjectsToOpen(openAsked),
     ];
     updateTitle();
     return () => {
@@ -292,12 +331,12 @@ export function createLifecycle(backend: Backend) {
   }
 
   return {
-    newProject: startNew,
-    openProject,
+    newProject: acts(startNew),
+    openProject: acts(openProject),
     save,
     saveInPlace,
     saveAs,
-    closeToStart,
+    closeToStart: acts(closeToStart),
     removeRecent,
     dismissNotice: () => useSession.setState({ notice: null }),
     start,

@@ -82,7 +82,9 @@ Cuebo opens on a start screen with two buttons, a choice and a list:
 
 Double-clicking a `.cuebo` file also opens it in Cuebo, once Cuebo is installed. If Cuebo
 is already running, the file opens in the window already open, and Cuebo first asks about
-unsaved changes, as **Open…** does.
+unsaved changes, as **Open…** does. In Show Mode it first asks whether to open another
+project; **Cancel** keeps the show as it is. Cuebo opens one project at a time: of several
+files opened at once, only the first opens.
 
 ## The main window
 
@@ -1799,7 +1801,9 @@ Tracks…** are off in the project menu.
 Turning Show Mode off while the music plays asks first: *Turn off Show Mode while
 playing?*, with **Turn Off** and **Cancel**. Closing the window or quitting while the
 music plays in Show Mode asks *Quit while playing?*, before the question about unsaved
-changes if there is one. **Cancel** is the button that has the keyboard, so Enter keeps
+changes if there is one. Double-clicking a `.cuebo` file in Show Mode, playing or not, asks
+*Open another project in Show Mode?*, also before the question about unsaved changes;
+**Open…** in the project menu does not ask it. **Cancel** is the button that has the keyboard, so Enter keeps
 you where you are.
 
 Show Mode has no key at first. To give it one, open **Settings > Shortcuts** and click

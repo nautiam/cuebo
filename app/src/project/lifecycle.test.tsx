@@ -3,6 +3,7 @@ import { expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import { type BackendErrorCode, DEFAULT_SETTINGS } from "../backend/port";
 import { useDocument } from "../document/store";
+import { useUi } from "../panels/ui";
 import { useSettings } from "../settings/store";
 import { setShowMode, useShowMode } from "../show/showMode";
 import { sampleProject, startApp } from "../test/app";
@@ -190,6 +191,82 @@ test("a file the system asks to open opens as Open… does, asking first about u
   expect((await screen.findByRole("alert")).textContent).toContain("gone.cuebo");
   expect(useSession.getState().path).toBe("/shows/b.cuebo");
   expect(pick).not.toHaveBeenCalled();
+});
+
+test("a path with spaces and Vietnamese letters opens", async () => {
+  const backend = await withRecents(["/shows/Đêm nhạc/mở màn.cuebo"]);
+  await startApp(backend);
+  act(() => backend.requestOpen(["/shows/Đêm nhạc/mở màn.cuebo"]));
+  await screen.findByTestId("track-panel");
+  expect(useSession.getState().path).toBe("/shows/Đêm nhạc/mở màn.cuebo");
+  expect(backend.title).toBe("mở màn.cuebo — Cuebo");
+});
+
+test("of several files asked for at once, the first opens and the others are named as not", async () => {
+  const backend = await withRecents(["/shows/a.cuebo", "/shows/b.cuebo", "/shows/c.cuebo"]);
+  await startApp(backend);
+  act(() => backend.requestOpen(["/shows/a.cuebo", "/shows/b.cuebo", "/shows/c.cuebo"]));
+  expect((await screen.findByRole("status")).textContent).toContain(
+    "2 other files were not opened",
+  );
+  expect(useSession.getState().path).toBe("/shows/a.cuebo");
+});
+
+test("a path that is not Unicode is named as not opened", async () => {
+  const { backend } = await startApp();
+  act(() => backend.requestOpen([], ["/shows/x\uFFFD.cuebo"]));
+  expect((await screen.findByRole("status")).textContent).toContain("x\uFFFD.cuebo");
+  expect(useSession.getState().screen).toBe("start");
+});
+
+test("a file asked for while another open waits for an answer is not opened", async () => {
+  const backend = await withRecents(["/shows/a.cuebo", "/shows/b.cuebo"]);
+  const { user } = await startApp(backend);
+  const pick = vi.spyOn(backend, "pickProjectToOpen");
+  await user.click(screen.getByRole("button", { name: /a\.cuebo/ }));
+  await screen.findByTestId("track-panel");
+  edit();
+  await chooseFromMenu(user, "Open…");
+  await screen.findByRole("dialog");
+  act(() => backend.requestOpen(["/shows/b.cuebo"]));
+  expect((await screen.findByRole("status")).textContent).toContain("b.cuebo was not opened");
+  await user.click(screen.getByRole("button", { name: "Don't Save" }));
+  await waitFor(() => expect(pick).toHaveBeenCalledTimes(1));
+  expect(useSession.getState().path).toBe("/shows/a.cuebo");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("opening closes the dialogs of the project before", async () => {
+  const backend = await withRecents(["/shows/a.cuebo", "/shows/b.cuebo"]);
+  await startApp(backend);
+  act(() => backend.requestOpen(["/shows/a.cuebo"]));
+  await screen.findByTestId("track-panel");
+  act(() => useUi.setState({ importOpen: true, ltcAsk: { paths: ["/m/x.wav"] } }));
+  act(() => backend.requestOpen(["/shows/b.cuebo"]));
+  await waitFor(() => expect(useSession.getState().path).toBe("/shows/b.cuebo"));
+  expect(useUi.getState().importOpen).toBe(false);
+  expect(useUi.getState().ltcAsk).toBeNull();
+});
+
+test("in Show Mode a file from the system asks before it replaces the show", async () => {
+  const backend = await withRecents(["/shows/a.cuebo", "/shows/b.cuebo"]);
+  const { user } = await startApp(backend);
+  act(() => backend.requestOpen(["/shows/a.cuebo"]));
+  await screen.findByTestId("track-panel");
+  edit();
+  await act(() => setShowMode(true));
+  act(() => backend.requestOpen(["/shows/b.cuebo"]));
+  expect(await screen.findByText("Open another project in Show Mode?")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(useSession.getState().path).toBe("/shows/a.cuebo");
+
+  expect(useShowMode.getState().on).toBe(true);
+
+  act(() => backend.requestOpen(["/shows/b.cuebo"]));
+  await user.click(await screen.findByRole("button", { name: "Open" }));
+  // The unsaved question comes next.
+  await user.click(await screen.findByRole("button", { name: "Don't Save" }));
+  await waitFor(() => expect(useSession.getState().path).toBe("/shows/b.cuebo"));
 });
 
 test("closing the window with unsaved changes is held until answered", async () => {

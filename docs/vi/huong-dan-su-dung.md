@@ -85,6 +85,8 @@ Cuebo mở ra màn hình khởi động với hai nút, một ô chọn và mộ
 
 Khi đã cài Cuebo, bấm đúp vào một file `.cuebo` cũng mở nó trong Cuebo. Nếu Cuebo đang
 chạy, file mở trong cửa sổ đang mở, và Cuebo hỏi trước về thay đổi chưa lưu, như **Mở…**.
+Khi đang ở Show Mode, Cuebo hỏi trước có mở dự án khác không; **Hủy** giữ nguyên show.
+Cuebo mở mỗi lần một dự án: mở nhiều file cùng lúc thì chỉ file đầu tiên được mở.
 
 ## Cửa sổ chính
 
@@ -1703,7 +1705,10 @@ template…** và **Sửa mọi track…** bị tắt.
 
 Tắt Show Mode khi nhạc đang phát thì hỏi trước: *Tắt Show Mode khi đang phát?*,
 với **Tắt** và **Hủy**. Đóng cửa sổ hay thoát khi nhạc đang phát trong Show Mode thì
-hỏi *Thoát khi đang phát?*, trước câu hỏi về thay đổi chưa lưu nếu có. **Hủy** là nút đang
+hỏi *Thoát khi đang phát?*, trước câu hỏi về thay đổi chưa lưu nếu có. Bấm đúp một file
+`.cuebo` khi đang ở Show Mode, dù nhạc có phát hay không, thì hỏi *Mở dự án khác khi đang ở
+Show Mode?*, cũng trước câu hỏi về thay đổi chưa lưu; **Mở…** trong menu dự án không hỏi câu
+này. **Hủy** là nút đang
 giữ bàn phím, nên nhấn Enter là ở lại.
 
 Show Mode lúc đầu không có phím. Để gán, mở **Cài đặt > Phím tắt** và bấm vào

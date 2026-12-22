@@ -66,11 +66,15 @@
     "linux": {
       "deb": {
         "depends": ["libasound2"],
-        "files": { "/usr/share/mime/packages/cuebo.xml": "linux/cuebo.xml" }
+        "files": { "/usr/share/mime/packages/cuebo.xml": "linux/cuebo.xml" },
+        "postInstallScript": "linux/refresh-file-types.sh",
+        "postRemoveScript": "linux/refresh-file-types.sh"
       },
       "rpm": {
         "depends": ["alsa-lib"],
-        "files": { "/usr/share/mime/packages/cuebo.xml": "linux/cuebo.xml" }
+        "files": { "/usr/share/mime/packages/cuebo.xml": "linux/cuebo.xml" },
+        "postInstallScript": "linux/refresh-file-types.sh",
+        "postRemoveScript": "linux/refresh-file-types.sh"
       }
     },
     "icon": [
