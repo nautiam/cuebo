@@ -389,7 +389,8 @@ Kéo mép giữa dạng sóng và phần bên dưới để chia chiều cao; d�
 ### Độ rộng bảng cue
 
 Kéo mép giữa dạng sóng và bảng bên phải để đổi độ rộng bảng; bảng rộng từ 300 tới 720 px.
-Bạn cũng có thể bấm vào mép đó rồi nhấn ← hoặc →. Cuebo nhớ độ rộng này.
+Bạn cũng có thể bấm vào mép đó rồi nhấn ← hoặc →. Cuebo nhớ độ rộng này. Khi cửa sổ hẹp,
+bảng hẹp hơn vì dạng sóng luôn giữ ít nhất 400 px.
 
 ## Âm thanh và timecode ra
 

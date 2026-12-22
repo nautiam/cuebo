@@ -10,7 +10,8 @@ builds of `main` come from CI.
 ### Added
 
 - Drag the edge between the waveform and the cue list to make the cue list wider or
-  narrower, from 300 to 720 px; Cuebo remembers the width.
+  narrower, from 300 to 720 px; Cuebo remembers the width. In a narrow window the cue list
+  stays narrower, because the waveform keeps at least 400 px.
 
 ## [0.3.0] - 2026-12-22
 

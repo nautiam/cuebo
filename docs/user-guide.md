@@ -400,7 +400,8 @@ Cuebo remembers the share.
 
 Drag the edge between the waveform and the panel on the right to change the width of that
 panel; it takes from 300 to 720 px. You can also click the edge and press ← or →. Cuebo
-remembers the width.
+remembers the width. In a narrow window the panel stays narrower, because the waveform
+keeps at least 400 px.
 
 ## Sound and timecode out
 

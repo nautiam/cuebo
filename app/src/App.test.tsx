@@ -154,6 +154,48 @@ test("a cancelled drag or Escape keeps the cue list width it had", async () => {
   vi.restoreAllMocks();
 });
 
+test("in a narrow window the cue list edge reports and keeps the width the window has room for", async () => {
+  await openApp(songProject());
+  const edge = screen.getByRole("separator", { name: "Resize the cue list" });
+  for (let i = 0; i < 30; i += 1) fireEvent.keyDown(edge, { key: "ArrowLeft" });
+  expect(sideWidth()).toBe(720);
+  // 1024 px wide with a 220 px track column: the waveform keeps 400 px, 404 px are left.
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("shell") ? 1024 : 0;
+  });
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const tracks = this.getAttribute("data-testid") === "track-panel";
+    return {
+      left: 0,
+      right: 0,
+      top: 0,
+      bottom: 0,
+      width: tracks ? 220 : 0,
+      height: 0,
+      x: 0,
+      y: 0,
+    } as DOMRect;
+  });
+  fireEvent(window, new Event("resize"));
+  expect(edge.getAttribute("aria-valuenow")).toBe("404");
+  expect(edge.getAttribute("aria-valuemax")).toBe("404");
+  fireEvent.keyDown(edge, { key: "ArrowLeft" });
+  expect(sideWidth()).toBe(404);
+  fireEvent.keyDown(edge, { key: "ArrowRight" });
+  expect(sideWidth()).toBe(388);
+  vi.restoreAllMocks();
+});
+
+test("pressing on the cue list edge gives it the keyboard", async () => {
+  await openApp(songProject());
+  const edge = screen.getByRole("separator", { name: "Resize the cue list" });
+  fireEvent.pointerDown(edge, { button: 0, clientX: 920 });
+  expect(document.activeElement).toBe(edge);
+  fireEvent.pointerUp(window, { clientX: 920 });
+});
+
 test("after New Project the keyboard is on New Track, not lost with the start screen", async () => {
   const { user } = await startApp();
   screen.getByRole("button", { name: "New Project" }).focus();
