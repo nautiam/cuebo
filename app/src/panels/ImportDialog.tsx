@@ -1,12 +1,25 @@
 import type { TFunction } from "i18next";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type BackendError, type CueType, errorText, type Table, toError } from "../backend/port";
+import {
+  type Backend,
+  type BackendError,
+  type CueType,
+  errorText,
+  type Table,
+  toError,
+} from "../backend/port";
 import { Modal } from "../components/Modal";
 import { selectedTrackBounds } from "../cues/bounds";
 import { useCueSession } from "../cues/session";
 import { hiddenTypeIds, shownTypes } from "../document/cueQueries";
 import { useDocument } from "../document/store";
+import {
+  MA3_MAPPING_COLUMNS,
+  type Ma3File,
+  ma3Rows,
+  readGrandma3,
+} from "../exchange/grandma3Import";
 import {
   guessMapping,
   type ImportField,
@@ -30,10 +43,24 @@ export function ImportDialog() {
   return open ? <ImportFlow /> : null;
 }
 
+type Failure = BackendError | "empty" | "notMa3" | "noMa3Events";
+
 type Loaded =
   | { state: "reading" }
-  | { state: "failed"; error: BackendError | "empty" }
-  | { state: "ready"; table: Table };
+  | { state: "failed"; error: Failure }
+  | { state: "ready"; table: Table }
+  | { state: "ma3"; file: Ma3File };
+
+async function load(backend: Backend, path: string): Promise<Loaded> {
+  if (/\.xml$/i.test(path)) {
+    const file = readGrandma3(await backend.readText(path));
+    if (!file) return { state: "failed", error: "notMa3" };
+    if (file.tracks.length === 0) return { state: "failed", error: "noMa3Events" };
+    return { state: "ma3", file };
+  }
+  const table = await backend.readTable(path);
+  return table.rows.length === 0 ? { state: "failed", error: "empty" } : { state: "ready", table };
+}
 
 function ImportFlow() {
   const { backend } = useServices();
@@ -53,10 +80,7 @@ function ImportFlow() {
       }
       if (path === null) return close();
       try {
-        const table = await backend.readTable(path);
-        setLoaded(
-          table.rows.length === 0 ? { state: "failed", error: "empty" } : { state: "ready", table },
-        );
+        setLoaded(await load(backend, path));
       } catch (reason) {
         setLoaded({ state: "failed", error: toError(reason) });
       }
@@ -65,12 +89,19 @@ function ImportFlow() {
 
   if (loaded.state === "reading") return null;
   if (loaded.state === "failed") return <ImportFailed error={loaded.error} />;
+  if (loaded.state === "ma3") return <Ma3Form file={loaded.file} />;
   return <ImportForm table={loaded.table} />;
 }
 
 const close = () => useUi.setState({ importOpen: false });
 
-function ImportFailed({ error }: { error: BackendError | "empty" }) {
+const FAILURE_KEYS = {
+  empty: "import.empty",
+  notMa3: "import.ma3.notMa3",
+  noMa3Events: "import.ma3.noEvents",
+} as const;
+
+function ImportFailed({ error }: { error: Failure }) {
   const { t } = useTranslation();
   return (
     <Modal
@@ -83,7 +114,9 @@ function ImportFailed({ error }: { error: BackendError | "empty" }) {
       }
     >
       <p className="field-error" role="alert">
-        {error === "empty" ? t("import.empty") : errorText(error, t(`errors.${error.code}`))}
+        {typeof error === "string"
+          ? t(FAILURE_KEYS[error])
+          : errorText(error, t(`errors.${error.code}`))}
       </p>
     </Modal>
   );
@@ -94,36 +127,180 @@ function usableTypes(types: readonly CueType[], solo: readonly string[] | null):
   return types.filter((type) => !type.locked && (solo === null || solo.includes(type.id)));
 }
 
-function skipDetails(skipped: ImportResult["skipped"], t: TFunction) {
-  return (Object.keys(skipped) as (keyof ImportResult["skipped"])[])
-    .filter((reason) => skipped[reason] > 0)
-    .map((reason) => t(`import.reasons.${reason}`, { count: skipped[reason] }))
+function skipDetails(skipped: Partial<Record<string, number>>, t: TFunction) {
+  return Object.entries(skipped)
+    .filter(([, count = 0]) => count > 0)
+    .map(([reason, count]) => t(`import.reasons.${reason}`, { count }))
     .join(", ");
+}
+
+// Taken once, when the dialog opens: the track and its cues as they were then.
+function importSnapshot() {
+  const store = useDocument.getState();
+  const bounds = selectedTrackBounds();
+  const solo = useCueSession.getState().solo;
+  const target: ImportTarget | null = bounds
+    ? {
+        trackId: bounds.track.id,
+        rate: bounds.track.frameRate,
+        offsetFrames: bounds.track.offsetFrames,
+        maxFrame: bounds.maxFrame,
+        existing: store.document.cues.filter((cue) => cue.trackId === bounds.track.id),
+        solo,
+        hidden: hiddenTypeIds(store.document, bounds.track.id),
+      }
+    : null;
+  return {
+    target,
+    types: store.document.cueTypes,
+    usable: usableTypes(shownTypes(store.document, bounds?.track.id ?? null), solo),
+  };
+}
+
+function finishImport(result: ImportResult, mapping: ImportMapping, details: string) {
+  const ids = useDocument.getState().importCues(result, mapping);
+  useDocument.getState().selectCues(ids, ids[0] ?? null);
+  close();
+  useSession.setState({
+    notice: {
+      kind: "info",
+      key: details === "" ? "import.done" : "import.doneSkipped",
+      values: { count: ids.length, details },
+    },
+  });
+}
+
+function ImportCount({ count, details }: { count: number; details: string }) {
+  const { t } = useTranslation();
+  return (
+    <p className="import-count" role="status">
+      {t("import.willImport", { count })}
+      {details === "" ? "" : ` ${t("import.skipLine", { details })}`}
+    </p>
+  );
+}
+
+function TypeChoice({
+  usable,
+  value,
+  onChange,
+}: {
+  usable: CueType[];
+  value: string;
+  onChange: (typeId: string) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <label className="field">
+      {t("import.defaultType")}
+      <select value={value} onChange={(event) => onChange(event.target.value)}>
+        {usable.map((type) => (
+          <option key={type.id} value={type.id}>
+            {type.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function NoType() {
+  const { t } = useTranslation();
+  return (
+    <p className="field-error" role="alert">
+      {t("import.noType")}
+    </p>
+  );
+}
+
+function ImportActions({ count, onImport }: { count: number; onImport: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <button type="button" className="button" onClick={close}>
+        {t("unsaved.cancel")}
+      </button>
+      <button
+        type="button"
+        className="button button-primary"
+        disabled={count === 0}
+        onClick={onImport}
+      >
+        {t("import.button")}
+      </button>
+    </>
+  );
+}
+
+function Ma3Form({ file }: { file: Ma3File }) {
+  const { t } = useTranslation();
+  const [{ target, types, usable }] = useState(importSnapshot);
+  const [choice, setChoice] = useState(0);
+  const [typeId, setTypeId] = useState(usable[0]?.id ?? "");
+  const track = file.tracks[choice] ?? file.tracks[0];
+  const mapping: ImportMapping = useMemo(
+    () => ({ header: false, columns: MA3_MAPPING_COLUMNS, timeFormat: "timecode", typeId }),
+    [typeId],
+  );
+  const result = useMemo(
+    () =>
+      target && track && usable.length > 0
+        ? mapRows(ma3Rows(track, target.rate), mapping, target, types)
+        : null,
+    [target, track, mapping, types, usable.length],
+  );
+  const count = result?.cues.length ?? 0;
+  const details =
+    result && track
+      ? skipDetails(
+          {
+            ...result.skipped,
+            unreadable: result.skipped.unreadable + track.skipped.unreadable,
+            otherToken: track.skipped.otherToken,
+            noDestination: track.skipped.noDestination,
+          },
+          t,
+        )
+      : "";
+  const run = () => {
+    if (result && count > 0) finishImport(result, mapping, details);
+  };
+
+  return (
+    <Modal
+      title={t("import.title")}
+      onCancel={close}
+      actions={<ImportActions count={count} onImport={run} />}
+    >
+      {file.oldVersion ? <p className="import-warning">{t("import.ma3.oldVersion")}</p> : null}
+      {file.tracks.length > 1 ? (
+        <label className="field">
+          {t("import.ma3.track")}
+          <select value={choice} onChange={(event) => setChoice(Number(event.target.value))}>
+            {file.tracks.map((one, index) => (
+              <option key={one.position} value={index}>
+                {one.name === "" ? t("import.ma3.trackN", { n: one.position }) : one.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {track && track.goPlus > 0 ? (
+        <p className="import-warning">{t("import.ma3.goPlus", { count: track.goPlus })}</p>
+      ) : null}
+      {usable.length > 0 ? (
+        <div className="import-options">
+          <TypeChoice usable={usable} value={typeId} onChange={setTypeId} />
+        </div>
+      ) : null}
+      {usable.length === 0 ? <NoType /> : <ImportCount count={count} details={details} />}
+    </Modal>
+  );
 }
 
 function ImportForm({ table }: { table: Table }) {
   const { t } = useTranslation();
-  const [snapshot] = useState(() => {
-    const store = useDocument.getState();
-    const bounds = selectedTrackBounds();
-    const solo = useCueSession.getState().solo;
-    const target: ImportTarget | null = bounds
-      ? {
-          trackId: bounds.track.id,
-          rate: bounds.track.frameRate,
-          offsetFrames: bounds.track.offsetFrames,
-          maxFrame: bounds.maxFrame,
-          existing: store.document.cues.filter((cue) => cue.trackId === bounds.track.id),
-          solo,
-          hidden: hiddenTypeIds(store.document, bounds.track.id),
-        }
-      : null;
-    return {
-      target,
-      types: store.document.cueTypes,
-      usable: usableTypes(shownTypes(store.document, bounds?.track.id ?? null), solo),
-    };
-  });
+  const [snapshot] = useState(importSnapshot);
   const { target, types, usable } = snapshot;
   // A very wide row would draw thousands of column choices; only the first columns are used.
   const [rows, tooWide] = useMemo(() => {
@@ -156,18 +333,7 @@ function ImportForm({ table }: { table: Table }) {
   };
 
   const run = () => {
-    if (!result || count === 0) return;
-    const store = useDocument.getState();
-    const ids = store.importCues(result, mapping);
-    useDocument.getState().selectCues(ids, ids[0] ?? null);
-    close();
-    useSession.setState({
-      notice: {
-        kind: "info",
-        key: details === "" ? "import.done" : "import.doneSkipped",
-        values: { count: ids.length, details },
-      },
-    });
+    if (result && count > 0) finishImport(result, mapping, details);
   };
 
   return (
@@ -175,21 +341,7 @@ function ImportForm({ table }: { table: Table }) {
       title={t("import.title")}
       wide
       onCancel={close}
-      actions={
-        <>
-          <button type="button" className="button" onClick={close}>
-            {t("unsaved.cancel")}
-          </button>
-          <button
-            type="button"
-            className="button button-primary"
-            disabled={count === 0}
-            onClick={run}
-          >
-            {t("import.button")}
-          </button>
-        </>
-      }
+      actions={<ImportActions count={count} onImport={run} />}
     >
       <label className="settings-check">
         <input
@@ -261,32 +413,15 @@ function ImportForm({ table }: { table: Table }) {
           </select>
         </label>
         {usable.length > 0 ? (
-          <label className="field">
-            {t("import.defaultType")}
-            <select
-              value={mapping.typeId}
-              onChange={(event) => setMapping({ ...mapping, typeId: event.target.value })}
-            >
-              {usable.map((type) => (
-                <option key={type.id} value={type.id}>
-                  {type.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <TypeChoice
+            usable={usable}
+            value={mapping.typeId}
+            onChange={(typeId) => setMapping({ ...mapping, typeId })}
+          />
         ) : null}
       </div>
 
-      {usable.length === 0 ? (
-        <p className="field-error" role="alert">
-          {t("import.noType")}
-        </p>
-      ) : (
-        <p className="import-count" role="status">
-          {t("import.willImport", { count })}
-          {details === "" ? "" : ` ${t("import.skipLine", { details })}`}
-        </p>
-      )}
+      {usable.length === 0 ? <NoType /> : <ImportCount count={count} details={details} />}
     </Modal>
   );
 }

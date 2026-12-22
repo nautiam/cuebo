@@ -1950,9 +1950,10 @@ phát. Mỗi lần bật tắt, Cuebo báo trạng thái mới.
 
 ### Nhập cue
 
-**⋯ › Nhập cue…** trong menu dự án, hoặc Mod+Shift+I, đọc một file CSV hoặc TAB vào track
-đang chọn. Trên macOS còn có **File › Import Cues…** ở thanh menu; mục đó lúc nào cũng bấm
-được, nhưng không làm gì trong Show Mode hay khi đang mở một hộp thoại. Cuebo tự nhận dấu
+**⋯ › Nhập cue…** trong menu dự án, hoặc Mod+Shift+I, đọc một file CSV hoặc TAB, hay một
+timecode grandMA3, vào track đang chọn. Trên macOS còn có **File › Import Cues…** ở thanh
+menu; mục đó lúc nào cũng bấm được, nhưng không làm gì trong Show Mode hay khi đang mở một
+hộp thoại. Cuebo tự nhận dấu
 phân cách (phẩy, chấm phẩy hay tab: dấu có mặt trên nhiều dòng đầu nhất, nên một dòng tiêu
 đề không làm lẫn) và đọc được file UTF-8, có hoặc không có BOM, và file UTF-16 có BOM. Chữ ở
 bảng mã khác được đọc như Latin-1, và hộp thoại cảnh báo chữ có dấu có thể sai; hãy lưu lại
@@ -1987,6 +1988,33 @@ chúng, khi thời gian không đọc được hoặc nằm ngoài track (trư�
 nhạc), khi loại của nó đang khóa, đang ẩn trên track nhận cue hay nằm ngoài solo, hoặc khi
 đã có cue cùng loại ở khung đó, trên track hay ở dòng trước trong file. Dòng trống bị bỏ qua
 mà không đếm. Cả lần nhập là một bước undo và các cue vừa nhập được chọn sẵn.
+
+#### Timecode của grandMA3
+
+File có tên đuôi `.xml` được đọc như một timecode do grandMA3 xuất ra
+(`Export Timecode N "<file>"`, nằm trong `gma3_library/datapools/timecodes`). File do Cuebo
+ghi cũng đọc được (xem [Xuất timecode cho grandMA3](#xuất-timecode-cho-grandma3)). Không có
+cột nào để chọn, chỉ có **Loại cue khi file không nêu loại**, và các dòng bị bỏ cũng như với
+một bảng.
+
+- Mỗi event `Goto` của một sequence thành một cue, mang số cue của nó. Nhãn của cue là tên
+  cue, khi grandMA3 ghi tên cue thay cho `Cue <số>`. Event `Go+` có cue đích cũng được nhập,
+  và hộp thoại ghi chú rằng `Go+` chạy cue mà không assert cue đó.
+- Bị bỏ và có đếm: event loại khác (*không phải Goto hay Go+*), và event không trỏ tới một cue
+  của sequence (*không có cue đích*). Track có target không phải sequence, track không có cue,
+  sub-track fader và marker bị bỏ mà không đếm. Track không có target vẫn được đọc: onPC bỏ
+  target khi không tìm thấy sequence nhưng vẫn giữ các event.
+- Khi có nhiều track chứa cue, chọn một track ở **Track grandMA3**. Track không có tên hiện là
+  *Track 2*, v.v., theo vị trí trong file.
+- Thời gian là chỗ của event trong time range, cộng chỗ bắt đầu của range, cộng offset của
+  timecode. Đó là timecode bàn nhận, nên được đọc như timecode trong bảng, theo offset của
+  track. Thời gian được làm tròn tới khung gần nhất của track nhận cue. grandMA3 chỉ dùng
+  khung để hiển thị, nên frame rate của nó không được dùng.
+  Trên track 29.97 drop-frame, thời gian rơi vào nhãn bị bỏ được dời sang nhãn kế tiếp.
+  Event có thời gian, chỗ bắt đầu time range hay offset của timecode không đọc được thì tính là
+  *thời gian không đọc được*.
+- File do grandMA3 trước bản 2.0 tạo ra vẫn được đọc, kèm lời nhắc kiểm lại các cue.
+- Đã thử với timecode do grandMA3 onPC 2.5.1.1 xuất ra.
 
 ### Xuất cue
 
@@ -2315,7 +2343,7 @@ Dvorak, Cmd+Option+L trên Mac là phím ở chỗ chữ L của bàn phím Mỹ
 | Ctrl+X / Ctrl+C / Ctrl+V | Cmd+X / Cmd+C / Cmd+V | Cắt / sao chép / dán cue |
 | Ctrl+G | Cmd+G | Tới cue |
 | Ctrl+F | Cmd+F | Tìm cue trong bảng cue |
-| Ctrl+Shift+I | Cmd+Shift+I | Nhập cue từ file CSV hoặc TAB |
+| Ctrl+Shift+I | Cmd+Shift+I | Nhập cue từ file CSV, TAB hoặc timecode grandMA3 |
 | Ctrl+Shift+E | Cmd+Shift+E | Xuất cue (CSV, TAB, Reaper, MagicQ, grandMA3, bảng in hoặc Eos) |
 | Ctrl+T | Cmd+T | Bật hoặc tắt Timeline Breakdown |
 | | | Bật hoặc tắt Show Mode (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |

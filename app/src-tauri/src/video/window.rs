@@ -904,7 +904,7 @@ mod tests {
             to_main += usize::from(main.contains(&permission));
         }
         // A count, so a command added or dropped by a merge is seen.
-        assert_eq!((declared.len(), to_main), (57, 55));
+        assert_eq!((declared.len(), to_main), (58, 56));
     }
 
     #[test]

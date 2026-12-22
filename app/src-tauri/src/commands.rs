@@ -727,6 +727,11 @@ pub fn table_read(path: String) -> Result<Table, CommandError> {
 }
 
 #[tauri::command(async)]
+pub fn text_read(path: String) -> Result<String, CommandError> {
+    Ok(cuebo_exchange::read_text(Path::new(&path))?)
+}
+
+#[tauri::command(async)]
 pub fn table_write(
     path: String,
     table: Table,

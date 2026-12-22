@@ -983,6 +983,8 @@ export interface Backend {
   /** The folder backups go to now: the chosen one, or the default one. */
   backupFolder(): Promise<string>;
   readTable(path: string): Promise<Table>;
+  /** A whole text file, decoded as a table is, within the same size limit. */
+  readText(path: string): Promise<string>;
   /** CSV is written with a byte order mark, TAB without; semicolons are refused. */
   writeTable(
     path: string,

@@ -457,7 +457,7 @@
   "dialogs": {
     "projectFilter": "Dự án Cuebo",
     "audioFilter": "File nhạc",
-    "tableFilter": "Bảng",
+    "tableFilter": "Bảng hoặc timecode grandMA3",
     "csvFilter": "CSV",
     "tabFilter": "TAB",
     "htmlFilter": "HTML",
@@ -653,10 +653,21 @@
       "outside": "ngoài track: {{count}}",
       "locked": "loại đã khóa: {{count}}",
       "hidden": "loại đang ẩn hoặc ngoài solo: {{count}}",
-      "duplicate": "trùng loại và khung với cue khác: {{count}}"
+      "duplicate": "trùng loại và khung với cue khác: {{count}}",
+      "otherToken": "không phải Goto hay Go+: {{count}}",
+      "noDestination": "không có cue đích: {{count}}"
     },
     "legacyEncoding": "File này không phải UTF-8 nên chữ có dấu có thể sai. Hãy lưu lại dạng “CSV UTF-8” trong bảng tính rồi nhập lại.",
-    "tooWide": "Chỉ {{count}} cột đầu được dùng."
+    "tooWide": "Chỉ {{count}} cột đầu được dùng.",
+    "ma3": {
+      "track": "Track grandMA3",
+      "trackN": "Track {{n}}",
+      "notMa3": "File này không phải timecode xuất từ grandMA3.",
+      "noEvents": "Timecode này không có event nào đọc được thành cue của sequence.",
+      "oldVersion": "File này do grandMA3 trước bản 2.0 tạo ra. Hãy kiểm lại các cue đã nhập.",
+      "goPlus_one": "{{count}} event Go+ được nhập thành cue. Trên bàn, Go+ chạy cue của nó mà không assert cue đó.",
+      "goPlus_other": "{{count}} event Go+ được nhập thành cue. Trên bàn, Go+ chạy cue của nó mà không assert cue đó."
+    }
   },
   "export": {
     "menu": "Xuất cue…",

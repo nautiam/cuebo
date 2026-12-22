@@ -42,8 +42,9 @@ async function open(
 async function start(
   app: Awaited<ReturnType<typeof open>>,
   how: "keys" | "menu" | "macOS" = "keys",
+  file = FILE,
 ) {
-  app.backend.queuePick(FILE);
+  app.backend.queuePick(file);
   if (how === "keys") {
     await app.user.keyboard("{Control>}{Shift>}i{/Shift}{/Control}");
   } else if (how === "macOS") {
@@ -400,4 +401,122 @@ test("a failure without a code shows its message after the sentence, as one with
     act(() => useUi.setState({ importOpen: false }));
     app.view.unmount();
   }
+});
+
+const XML = "/in/show.xml";
+const SEQ = "ShowData.DataPools.Default.Sequences.1";
+
+const ma3 = (tracks: string, version = "2.5.1.1") =>
+  `\uFEFF<?xml version="1.0" encoding="UTF-8"?>\n<GMA3 DataVersion="${version}"><Timecode TCSlot="0" FrameReadout="25 fps"><TrackGroup><MarkerTrack Name="Marker"/>${tracks}</TrackGroup></Timecode></GMA3>`;
+
+const ma3Event = (time: string, token: string, destination: string, value?: string) =>
+  `<CmdEvent Name="${token}" Time="${time}" CueDestination="${destination}"><RealtimeCmd Type="Key" ExecToken="${token}"${value === undefined ? "" : ` ValCueDestination="${value}"`}/></CmdEvent>`;
+
+const ma3Track = (name: string | null, ...events: string[]) =>
+  `<Track${name === null ? "" : ` Name="${name}"`} Target="${SEQ}"><TimeRange Duration="To End"><CmdSubTrack>${events.join("")}</CmdSubTrack></TimeRange></Track>`;
+
+async function openXml(text: string) {
+  const app = await open(null);
+  await app.backend.writeText(XML, text, "replace");
+  return app;
+}
+
+test("a grandMA3 timecode brings its cues into the selected track at that track's frames", async () => {
+  const app = await openXml(
+    ma3(
+      ma3Track(
+        "Song",
+        ma3Event("1.000", "Goto", "Cue 1", "0.6.0.1000"),
+        ma3Event("2.340", "Goto", "Điệp khúc", "0.6.0.2500"),
+      ),
+    ),
+  );
+  const dialog = await start(app, "keys", XML);
+  expect(dialog.queryByRole("table")).toBeNull();
+  expect(dialog.queryByRole("combobox", { name: "grandMA3 track" })).toBeNull();
+  expect(status(dialog)).toBe("2 cues will be imported.");
+  await app.user.click(dialog.getByRole("button", { name: "Import" }));
+  const trackId = useDocument.getState().selectedTrackId;
+  // The sample track runs at 30 fps: 2.34 s is frame 70.2, so 70.
+  expect(cues().map((cue) => [cue.trackId, cue.frame, cue.number, cue.label])).toEqual([
+    [trackId, 30, "1", ""],
+    [trackId, 70, "2.5", "Điệp khúc"],
+  ]);
+  expect(screen.getByRole("status").textContent).toContain("Imported 2 cues.");
+});
+
+test("with several tracks the grandMA3 track to import is chosen, by name or by place", async () => {
+  const app = await openXml(
+    ma3(
+      ma3Track("Intro", ma3Event("1.000", "Goto", "Cue 1", "0.6.0.1000")) +
+        ma3Track(
+          null,
+          ma3Event("3.000", "Goto", "Cue 7", "0.6.1.7000"),
+          ma3Event("4.000", "Goto", "Cue 8", "0.6.1.8000"),
+        ),
+    ),
+  );
+  const dialog = await start(app, "keys", XML);
+  const choice = dialog.getByRole("combobox", { name: "grandMA3 track" }) as HTMLSelectElement;
+  expect(Array.from(choice.options).map((option) => option.textContent)).toEqual([
+    "Intro",
+    "Track 2",
+  ]);
+  expect(status(dialog)).toBe("1 cue will be imported.");
+  await app.user.selectOptions(choice, "Track 2");
+  expect(status(dialog)).toBe("2 cues will be imported.");
+  await app.user.click(dialog.getByRole("button", { name: "Import" }));
+  expect(cues().map((cue) => [cue.frame, cue.number])).toEqual([
+    [90, "7"],
+    [120, "8"],
+  ]);
+});
+
+test("Go+ events, an old file and the events left out are each named", async () => {
+  const app = await openXml(
+    ma3(
+      ma3Track(
+        "Song",
+        ma3Event("1.000", "Go+", "Cue 1", "0.6.0.1000"),
+        ma3Event("2.000", "Flash", "Cue 2", "0.6.0.2000"),
+        ma3Event("3.000", "Goto", "Cue 3"),
+        ma3Event("later", "Goto", "Cue 4", "0.6.0.4000"),
+      ),
+      "1.9.7.0",
+    ),
+  );
+  const dialog = await start(app, "keys", XML);
+  expect(dialog.getByText(/before version 2\.0/)).toBeTruthy();
+  expect(dialog.getByText(/1 Go\+ event is imported as a cue/)).toBeTruthy();
+  expect(status(dialog)).toContain("1 cue will be imported.");
+  expect(status(dialog)).toContain("not a Goto or Go+: 1");
+  expect(status(dialog)).toContain("no cue to go to: 1");
+  expect(status(dialog)).toContain("unreadable time: 1");
+  await app.user.click(dialog.getByRole("button", { name: "Import" }));
+  expect(screen.getByRole("status").textContent).toContain("not a Goto or Go+: 1");
+});
+
+test.each([
+  [
+    "XML that is not a grandMA3 timecode",
+    "<Project><Cue/></Project>",
+    "This file is not a grandMA3 timecode export.",
+  ],
+  [
+    "a timecode with no event that goes to a cue",
+    ma3(ma3Track("Song", ma3Event("1.000", "Flash", "Cue 1", "0.6.0.1000"))),
+    "This timecode has no event that can be read as a cue of a sequence.",
+  ],
+])("%s says so", async (_name, text, message) => {
+  const app = await openXml(text);
+  const dialog = await start(app, "keys", XML);
+  expect((await dialog.findByRole("alert")).textContent).toBe(message);
+});
+
+test("a grandMA3 file that cannot be read shows the backend detail", async () => {
+  const app = await open(null);
+  const dialog = await start(app, "keys", XML);
+  expect((await dialog.findByRole("alert")).textContent).toBe(
+    `The file could not be read or written. No such file: ${XML}`,
+  );
 });

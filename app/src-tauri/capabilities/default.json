@@ -18,6 +18,7 @@
     "allow-media-window",
     "allow-media-window-cancel",
     "allow-table-read",
+    "allow-text-read",
     "allow-table-write",
     "allow-text-write",
     "allow-templates-list",

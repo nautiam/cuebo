@@ -1,0 +1,46 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<GMA3 DataVersion="2.5.1.1">
+    <Timecode Guid="E4 A7 7A BA E4 47 0C 04 D8 C2 9A 7C 98 06 D7 AB" Cursor="30.00" Duration="3m00.00" OffsetTCSlot="1h00m00.00" LoopCount="0" TCSlot="0" AutoStop="No" SwitchOff="Keep Playbacks" TimeDisplayFormat="10d11h23m45" FrameReadout="25 fps">
+        <TrackGroup Play="" Rec="">
+            <MarkerTrack Name="Marker" Guid="E4 A7 7A BA 87 33 0C 04 F4 BF 38 50 6F D4 DF A9">
+                <Marker Name="Marker A" Guid="E4 A7 7A BA 79 4E 0C 04 3D E5 3A 86 F0 9F E2 C3" Start="30.000" Duration="0.017"/>
+            </MarkerTrack>
+            <Track Guid="E4 A7 7A BA AB 0B 0C 04 43 20 20 55 74 D4 DF A9" Play="" Rec="">
+                <TimeRange Guid="E4 A7 7A BA 25 5F 0C 04 9E AA 0F 5A 74 D4 DF A9" Duration="To End" Play="" Rec="">
+                    <CmdSubTrack/>
+                </TimeRange>
+            </Track>
+            <Track Name="Default" Guid="E4 A7 7A BA 9D 1B 0C 04 D5 13 F7 5E A5 6A 7D A9" Target="ShowData.DataPools.Default.Sequences.Default" Play="" Rec="">
+                <TimeRange Guid="E4 A7 7A BA 32 32 0C 04 20 94 DE A3 A6 6A 7D A9" Duration="2m09.356" Play="" Rec="">
+                    <CmdSubTrack>
+                        <CmdEvent Name="Go+" Time="5.000" CueDestination="Cue 1">
+                            <RealtimeCmd Type="Key" Source="Original" UserProfile="0" Environment="0" User="0" Status="On" IsRealtime="0" IsXFade="0" IgnoreFollow="0" IgnoreCommand="0" Assert="0" IgnoreNetwork="0" FromTriggerNode="0" IgnoreExecTime="0" IssuedByTimecode="0" IgnoreExecXFade="0" IsExecXFade="0" ExecToken="Go+"/>
+                        </CmdEvent>
+                        <CmdEvent Name="Go+" Time="12.340" CueDestination="Cue 3.5">
+                            <RealtimeCmd Type="Key" Source="Original" UserProfile="0" Environment="0" User="0" Status="On" IsRealtime="0" IsXFade="0" IgnoreFollow="0" IgnoreCommand="0" Assert="0" IgnoreNetwork="0" FromTriggerNode="0" IgnoreExecTime="0" IssuedByTimecode="0" IgnoreExecXFade="0" IsExecXFade="0" ExecToken="Go+" ValCueDestination="0.6.0.3500" ValFadeTime="2.00"/>
+                        </CmdEvent>
+                        <CmdEvent Name="Goto" Time="1m05.500" CueDestination="Điệp khúc">
+                            <RealtimeCmd Type="Key" Source="Original" UserProfile="0" Environment="0" User="0" Status="On" IsRealtime="0" IsXFade="0" IgnoreFollow="0" IgnoreCommand="0" Assert="0" IgnoreNetwork="0" FromTriggerNode="0" IgnoreExecTime="0" IssuedByTimecode="0" IgnoreExecXFade="0" IsExecXFade="0" ExecToken="Goto" ValCueDestination="0.6.0.2000"/>
+                        </CmdEvent>
+                    </CmdSubTrack>
+                </TimeRange>
+                <TimeRange Guid="E4 A7 7A BA 43 69 0C 04 12 59 F1 94 A8 50 48 C1" Start="2m00.000" Duration="5.000" Play="" Rec="">
+                    <CmdSubTrack>
+                        <CmdEvent Name="Go+" Time="1.000" CueDestination="Cue 1">
+                            <RealtimeCmd Type="Key" Source="Original" UserProfile="0" Environment="0" User="0" Status="On" IsRealtime="0" IsXFade="0" IgnoreFollow="0" IgnoreCommand="0" Assert="0" IgnoreNetwork="0" FromTriggerNode="0" IgnoreExecTime="0" IssuedByTimecode="0" IgnoreExecXFade="0" IsExecXFade="0" ExecToken="Go+"/>
+                        </CmdEvent>
+                    </CmdSubTrack>
+                </TimeRange>
+            </Track>
+            <Track Guid="E4 A7 7A BA F4 3C 0C 04 7F 1D C6 A8 A8 7F C6 A8" Target="ShowData.DataPools.Default.Sequences.2" Play="" Rec="">
+                <TimeRange Guid="E4 A7 7A BA 38 61 0C 04 CA 87 AD AD A9 7F C6 A8" Duration="To End" Play="" Rec="">
+                    <CmdSubTrack>
+                        <CmdEvent Name="Go+" Time="20.000" CueDestination="Cue 1">
+                            <RealtimeCmd Type="Key" Source="Original" UserProfile="0" Environment="0" User="0" Status="On" IsRealtime="0" IsXFade="0" IgnoreFollow="0" IgnoreCommand="0" Assert="0" IgnoreNetwork="0" FromTriggerNode="0" IgnoreExecTime="0" IssuedByTimecode="0" IgnoreExecXFade="0" IsExecXFade="0" ExecToken="Go+"/>
+                        </CmdEvent>
+                    </CmdSubTrack>
+                </TimeRange>
+            </Track>
+        </TrackGroup>
+    </Timecode>
+</GMA3>

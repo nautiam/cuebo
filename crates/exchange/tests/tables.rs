@@ -2,8 +2,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use cuebo_exchange::{
-    read_table, sniff_delimiter, write_table, write_text, Delimiter, ExchangeError, Table,
-    MAX_TABLE_BYTES, MAX_TABLE_ROWS,
+    read_table, read_text, sniff_delimiter, write_table, write_text, Delimiter, ExchangeError,
+    Table, MAX_TABLE_BYTES, MAX_TABLE_ROWS,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -366,4 +366,32 @@ fn text_is_written_byte_for_byte_and_new_refuses_an_existing_file() {
     assert_eq!(write_text(&path, "new", true), Err(ExchangeError::Exists));
     write_text(&path, "new", false).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "new");
+}
+
+#[test]
+fn a_grandma3_export_reads_as_text_without_its_byte_order_mark() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/grandma3/cuebo-25fps-roundtrip.xml");
+    let text = read_text(&path).unwrap();
+    assert!(text.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<GMA3"));
+    assert!(text.contains("Name=\"Bài 1\""));
+    assert!(read_text(&fixture("utf16le.txt"))
+        .unwrap()
+        .starts_with("TIME\tCUE\tLABEL\r\n"));
+}
+
+#[test]
+fn text_is_refused_like_a_table_when_too_large_binary_or_a_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("big.xml");
+    fs::File::create(&path)
+        .unwrap()
+        .set_len(MAX_TABLE_BYTES + 1)
+        .unwrap();
+    assert_eq!(read_text(&path), Err(ExchangeError::TooLarge));
+    assert_eq!(
+        read_text(&fixture("binary.csv")),
+        Err(ExchangeError::NotText)
+    );
+    assert!(matches!(read_text(dir.path()), Err(ExchangeError::Io(_))));
 }

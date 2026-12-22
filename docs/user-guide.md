@@ -2059,9 +2059,10 @@ and a click on Play then leaves it playing. Cuebo says which way each one is now
 
 ### Importing cues
 
-**⋯ › Import Cues…** in the project menu, or Mod+Shift+I, reads a CSV or TAB file into the
-selected track. On macOS it is also **File › Import Cues…** in the menu bar, which can
-always be chosen but does nothing in Show Mode or while a dialog is open. Cuebo recognises
+**⋯ › Import Cues…** in the project menu, or Mod+Shift+I, reads a CSV or TAB file, or a
+grandMA3 timecode, into the selected track. On macOS it is also **File › Import Cues…** in the
+menu bar, which can always be chosen but does nothing in Show Mode or while a dialog is open.
+Cuebo recognises
 the separator itself (comma, semicolon or tab: the one most of the first lines have, so a
 title line does not matter) and reads UTF-8 files, with or without a byte order mark, and
 UTF-16 files with one. Text in any other encoding is read as Latin-1, and the dialog warns
@@ -2099,6 +2100,33 @@ offset, or after the end of the audio), when its type is locked, hidden on the t
 cues go to, or left out of solo, or when a cue of that type is already on that frame, on the
 track or earlier in the file. Blank rows are skipped without being counted. The whole import
 is one undo step and the imported cues are selected.
+
+#### A grandMA3 timecode
+
+A file whose name ends in `.xml` is read as a timecode that grandMA3 exported
+(`Export Timecode N "<file>"`, in `gma3_library/datapools/timecodes`). This includes the files
+Cuebo writes (see [Exporting a timecode for grandMA3](#exporting-a-timecode-for-grandma3)).
+There are no columns to choose, only the **Cue type when the file gives none**, and the same
+rows are left out as for a table.
+
+- Each `Goto` event of a sequence becomes a cue, with its cue number. Its label is the cue's
+  name when grandMA3 wrote the name instead of `Cue <number>`. A `Go+` event with a cue comes in
+  too, and the dialog notes that a `Go+` fires its cue without asserting it.
+- Left out and counted: events of any other kind (*not a Goto or Go+*), and events that do not
+  name a cue of a sequence (*no cue to go to*). Tracks whose target is not a sequence, tracks
+  without a cue, fader sub-tracks and markers are left out without a count. A track with no
+  target is read: onPC removes the target when it cannot find the sequence, and keeps the events.
+- With several tracks that have cues, choose one under **grandMA3 track**. A track without a
+  name is shown as *Track 2* and so on, by its place in the file.
+- The time is the event's place in its time range, plus where the range starts, plus the
+  timecode's offset. That gives the timecode the console receives, so it is read like a
+  timecode in a table, with the track's offset. It is rounded to the nearest frame of the
+  track the cues go to. grandMA3 shows frames only as a readout, so its frame rate is not used.
+  On a 29.97 drop-frame track, a time on a label that drop frame skips moves to the next label.
+  An event whose time, time range start or timecode offset cannot be read counts as
+  *unreadable time*.
+- A file made by a grandMA3 older than 2.0 is read, with a warning to check the cues.
+- Tried with timecodes exported by grandMA3 onPC 2.5.1.1.
 
 ### Exporting cues
 
@@ -2451,7 +2479,7 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | Ctrl+X / Ctrl+C / Ctrl+V | Cmd+X / Cmd+C / Cmd+V | Cut / copy / paste cues |
 | Ctrl+G | Cmd+G | Go to Cue |
 | Ctrl+F | Cmd+F | Find cues in the cue list |
-| Ctrl+Shift+I | Cmd+Shift+I | Import cues from a CSV or TAB file |
+| Ctrl+Shift+I | Cmd+Shift+I | Import cues from a CSV or TAB file or a grandMA3 timecode |
 | Ctrl+Shift+E | Cmd+Shift+E | Export cues (CSV, TAB, Reaper, MagicQ, grandMA3, printable sheet or Eos) |
 | Ctrl+T | Cmd+T | Timeline Breakdown, on or off |
 | | | Show Mode, on or off (no key at first; [give it one](#changing-keys)) |
