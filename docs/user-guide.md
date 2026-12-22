@@ -1931,6 +1931,7 @@ plays the list scrolls to keep it in view.
   seconds.*
 - Drag the edge of a column heading to make it wider or narrower. Cuebo remembers the
   width for every track and project.
+- Point at a cell to read all of its text when the cell is too narrow.
 
 **Using the cue list from the keyboard.** The list is one stop for Tab: Tab lands on one
 cell, the one you were last on, or else the TIME of the current cue. From there:

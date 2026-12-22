@@ -117,6 +117,18 @@ test("optional columns follow the settings, in the settings' order", async () =>
   expect(cell(grid, "a", "number")).toBeNull();
 });
 
+test("a text cell shows its full text on hover", async () => {
+  const note = "Bump the strobes on the downbeat, then fade the wash over the bridge";
+  const label = "Second chorus big look with every mover";
+  const { grid } = await showList([
+    ["a", 30, 0, { note, label }],
+    ["b", 60],
+  ]);
+  expect(cell(grid, "a", "note").title).toBe(note);
+  expect(cell(grid, "a", "label").title).toBe(label);
+  expect(cell(grid, "b", "note").hasAttribute("title")).toBe(false);
+});
+
 // Widths measured in the app's fonts: the headers, the longest default type names and GHI CHÚ.
 test("the default columns fit their headers and type names, and the side panel", async () => {
   const { grid } = await showList([["a", 30]]);

@@ -517,13 +517,14 @@ const CueRow = memo(function CueRow(props: CueRowProps) {
         // An empty OSC cell sends the message of its type, and is read as that.
         const inherited = column === "osc" && cue.osc === "" ? (type?.osc ?? "") : "";
         const problem = column === "osc" ? cellProblem(t, inherited || cue.osc) : null;
+        const text = cellText(cue, column, t("cueList.trigger.tc"));
         return (
           <td
             key={column}
             data-cell={column}
             tabIndex={stop === column ? 0 : -1}
             data-invalid={problem ? "true" : undefined}
-            title={problem ?? undefined}
+            title={editingCell === column ? undefined : problem || text || undefined}
             className={`cue-list-cell cue-list-${column}`}
             onDoubleClick={() => edit(column)}
             onFocus={() => props.onCellFocus(cue.id, column)}
@@ -541,7 +542,7 @@ const CueRow = memo(function CueRow(props: CueRowProps) {
                 {inherited}
               </span>
             ) : (
-              cellText(cue, column, t("cueList.trigger.tc"))
+              text
             )}
           </td>
         );

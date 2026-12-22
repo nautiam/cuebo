@@ -1826,6 +1826,7 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
   `+` là fade tới cue kế cùng loại. Dấu phẩy thập phân cũng dùng được. Fade dài tối đa 3600
   giây; dài hơn thì bị từ chối với lời *Fade dài tối đa 3600 giây.*
 - Kéo mép tiêu đề cột để đổi độ rộng. Cuebo nhớ độ rộng cho mọi track và mọi dự án.
+- Trỏ chuột vào một ô để xem trọn chữ khi ô quá hẹp.
 
 **Dùng bảng cue bằng bàn phím.** Với Tab, cả bảng là một điểm dừng: Tab tới một ô, là ô bạn
 đứng lần trước, không thì ô TIME của cue hiện tại. Từ đó:
