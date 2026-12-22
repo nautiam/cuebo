@@ -36,11 +36,8 @@ test("Mod+T swaps the track details for the breakdown, and the choice is saved",
   );
 });
 
-test("dragging the divider under the waveform changes its share and saves it", async () => {
-  const backend = new MemoryBackend();
-  const save = vi.spyOn(backend, "saveSettings");
-  await openApp(songProject(), backend);
-  // The waveform and the lower panel share 500 px from y = 100.
+// The waveform and the lower panel share 500 px from y = 100.
+function waveformSharesFrom100() {
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     const id = this.getAttribute("data-testid");
     const box = id === "timeline" ? [100, 300] : id === "lower-panel" ? [400, 200] : [0, 0];
@@ -56,6 +53,13 @@ test("dragging the divider under the waveform changes its share and saves it", a
       y: top,
     } as DOMRect;
   });
+}
+
+test("dragging the divider under the waveform changes its share and saves it", async () => {
+  const backend = new MemoryBackend();
+  const save = vi.spyOn(backend, "saveSettings");
+  await openApp(songProject(), backend);
+  waveformSharesFrom100();
   const divider = screen.getByRole("separator", { name: "Resize the waveform" });
   fireEvent.pointerDown(divider, { button: 0, clientY: 400 });
   fireEvent.pointerMove(window, { clientY: 450 });
@@ -194,6 +198,7 @@ test("pressing on the cue list edge gives it the keyboard", async () => {
   fireEvent.pointerDown(edge, { button: 0, clientX: 920 });
   expect(document.activeElement).toBe(edge);
   fireEvent.pointerUp(window, { clientX: 920 });
+  expect(document.activeElement).toBe(edge);
 });
 
 test("pressing on the waveform edge gives it the keyboard", async () => {
@@ -202,6 +207,40 @@ test("pressing on the waveform edge gives it the keyboard", async () => {
   fireEvent.pointerDown(edge, { button: 0, clientY: 400 });
   expect(document.activeElement).toBe(edge);
   fireEvent.pointerUp(window, { clientY: 400 });
+  expect(document.activeElement).toBe(edge);
+});
+
+test("after a drag neither divider keeps the keyboard, so the arrow shortcuts work again", async () => {
+  await openApp(songProject());
+  waveformSharesFrom100();
+  const waveform = screen.getByRole("separator", { name: "Resize the waveform" });
+  fireEvent.pointerDown(waveform, { button: 0, clientY: 400 });
+  fireEvent.pointerMove(window, { clientY: 450 });
+  fireEvent.pointerUp(window, { clientY: 450 });
+  expect(document.activeElement).not.toBe(waveform);
+  vi.restoreAllMocks();
+
+  sidePanelEndsAt(1280);
+  const side = screen.getByRole("separator", { name: "Resize the cue list" });
+  fireEvent.pointerDown(side, { button: 0, clientX: 920 });
+  fireEvent.pointerMove(window, { clientX: 800 });
+  fireEvent.pointerUp(window, { clientX: 800 });
+  expect(document.activeElement).not.toBe(side);
+  vi.restoreAllMocks();
+});
+
+test("an arrow with a modifier on a focused divider is left to the shortcuts", async () => {
+  await openApp(songProject());
+  const waveform = screen.getByRole("separator", { name: "Resize the waveform" });
+  waveform.focus();
+  fireEvent.keyDown(waveform, { key: "ArrowUp", altKey: true });
+  expect(useSettings.getState().settings.layout.timelineShare).toBe(0.6);
+  const side = screen.getByRole("separator", { name: "Resize the cue list" });
+  side.focus();
+  for (const modifier of ["altKey", "shiftKey", "ctrlKey", "metaKey"]) {
+    fireEvent.keyDown(side, { key: "ArrowLeft", [modifier]: true });
+  }
+  expect(sideWidth()).toBe(360);
 });
 
 test("after New Project the keyboard is on New Track, not lost with the start screen", async () => {

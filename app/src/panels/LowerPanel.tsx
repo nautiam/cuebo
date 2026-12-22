@@ -53,17 +53,20 @@ export function PanelDivider() {
   const drag = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     event.preventDefault();
-    event.currentTarget.focus();
-    const shell = event.currentTarget.closest<HTMLElement>(".shell");
+    const handle = event.currentTarget;
+    handle.focus();
+    const shell = handle.closest<HTMLElement>(".shell");
     const above = shell?.querySelector('[data-testid="timeline"]')?.getBoundingClientRect();
     const below = shell?.querySelector('[data-testid="lower-panel"]')?.getBoundingClientRect();
     if (!shell || !above || !below) return;
     const total = above.height + below.height;
     if (total <= 0) return;
     let next = share;
+    let moved = false;
     // The grid follows the pointer without a render; the setting is written on release.
     trackPointer(
       (move) => {
+        moved = true;
         next = clampShare((move.clientY - above.top) / total);
         for (const [name, value] of Object.entries(shareStyle(next))) {
           shell.style.setProperty(name, String(value));
@@ -75,11 +78,14 @@ export function PanelDivider() {
           shell.style.setProperty(name, String(value));
         }
         if (next !== share) save(next);
+        // A click keeps the keyboard for the arrows; after a drag they go back to the shortcuts.
+        if (moved) handle.blur();
       },
     );
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
     const step = event.key === "ArrowUp" ? -KEY_STEP : event.key === "ArrowDown" ? KEY_STEP : 0;
     if (step === 0) return;
     event.preventDefault();
