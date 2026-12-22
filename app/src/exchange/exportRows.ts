@@ -1,32 +1,9 @@
 import type { Cue, ProjectDocument, Table } from "../backend/port";
-import { formatFade } from "../document/cueText";
-import { formatTimecode, timecodeFromFrameNumber, wrapFrame } from "../timecode/timecode";
 import { chamsysRows } from "./chamsys";
+import { cueSheetHtml } from "./cueSheet";
+import { cueRow, cuesByTrack } from "./exportCues";
 import { grandma3Xml } from "./grandma3";
 import { reaperRows } from "./reaper";
-
-/** Track, Time (offset added), Cue, Type, Label, Fade, Note: what is copied as text too. */
-export function cueRow(doc: ProjectDocument, cue: Cue): string[] {
-  const track = doc.tracks.find((candidate) => candidate.id === cue.trackId);
-  const type = doc.cueTypes.find((candidate) => candidate.id === cue.typeId);
-  const time = track
-    ? formatTimecode(
-        timecodeFromFrameNumber(
-          wrapFrame(cue.frame + track.offsetFrames, track.frameRate),
-          track.frameRate,
-        ),
-      )
-    : "";
-  return [
-    track?.name ?? "",
-    time,
-    cue.number ?? "",
-    type?.name ?? "",
-    cue.label,
-    formatFade(cue),
-    cue.note,
-  ];
-}
 
 export const EXPORT_HEADER = [
   "Track",
@@ -53,23 +30,10 @@ export function exportRows(
   trackIds: readonly string[],
   typeIds: readonly string[],
 ): string[][] {
-  const tracks = new Set(trackIds);
-  const types = new Set(typeIds);
-  const typeOrder = new Map(doc.cueTypes.map((type, index) => [type.id, index]));
-  const rows: string[][] = [[...EXPORT_HEADER]];
-  for (const track of doc.tracks) {
-    if (!tracks.has(track.id)) continue;
-    doc.cues
-      .filter((cue) => cue.trackId === track.id && types.has(cue.typeId))
-      .sort(
-        (a, b) =>
-          a.frame - b.frame || (typeOrder.get(a.typeId) ?? 0) - (typeOrder.get(b.typeId) ?? 0),
-      )
-      .forEach((cue) => {
-        rows.push(fileRow(doc, cue));
-      });
-  }
-  return rows;
+  const rows = cuesByTrack(doc, trackIds, typeIds).flatMap(({ cues }) =>
+    cues.map((cue) => fileRow(doc, cue)),
+  );
+  return [[...EXPORT_HEADER], ...rows];
 }
 
 const NAME_LIMIT = 120;
@@ -91,7 +55,7 @@ export function safeFileName(text: string, fallback: string, limit = NAME_LIMIT)
 }
 
 export interface ExportOptions {
-  format: "csv" | "tab" | "reaper" | "chamsys" | "grandma3";
+  format: "csv" | "tab" | "reaper" | "chamsys" | "grandma3" | "html";
   trackIds: string[];
   typeIds: string[];
   perTrack: boolean;
@@ -118,6 +82,7 @@ export function exportFiles(
   doc: ProjectDocument,
   options: ExportOptions,
   projectName: string,
+  exportedAt = new Date(),
 ): ExportFile[] {
   const reaper = options.format === "reaper";
   const chamsys = options.format === "chamsys";
@@ -149,6 +114,21 @@ export function exportFiles(
       if (cues.length === 0) return [];
       const name = `${project} - ${safeFileName(track.name, "Track")} - grandMA3 TC${index + 1}.xml`;
       return [{ fileName: name, ...grandma3Xml(doc, index, cues), cues: cues.length }];
+    });
+  }
+
+  if (options.format === "html") {
+    const sheet = (name: string, trackIds: readonly string[]) => {
+      const built = cueSheetHtml(doc, trackIds, options.typeIds, projectName, exportedAt);
+      return built.cues === 0
+        ? []
+        : [{ fileName: `${name} - cue sheet.html`, ...built, warnings: [] }];
+    };
+    if (!options.perTrack) return sheet(project, options.trackIds);
+    return doc.tracks.flatMap((track, index) => {
+      if (!options.trackIds.includes(track.id)) return [];
+      const number = String(index + 1).padStart(2, "0");
+      return sheet(`${project} - ${number} ${safeFileName(track.name, "Track")}`, [track.id]);
     });
   }
 

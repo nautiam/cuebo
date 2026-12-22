@@ -42,6 +42,7 @@ const ENDINGS = {
   reaper: [".csv"],
   chamsys: [".csv"],
   grandma3: [".xml"],
+  html: [".html", ".htm"],
 } as const;
 const ADDED = {
   csv: ".csv",
@@ -49,6 +50,7 @@ const ADDED = {
   reaper: ".csv",
   chamsys: ".csv",
   grandma3: ".xml",
+  html: ".html",
 } as const;
 
 function finishedFile(file: File, path: string) {
@@ -177,7 +179,8 @@ function ExportForm() {
     try {
       const folder = projectFolder();
       const suggested = folder ? `${folder}${file.fileName}` : file.fileName;
-      chosen = await backend.pickTableSavePath(suggested, options.format === "tab" ? "tab" : "csv");
+      const kind = options.format === "tab" || options.format === "html" ? options.format : "csv";
+      chosen = await backend.pickTableSavePath(suggested, kind);
     } catch (reasonGiven) {
       setError(t("export.pickFailed", { reason: reason(toError(reasonGiven)) }));
       return;
@@ -246,9 +249,11 @@ function ExportForm() {
     if (files.length === 0 || busy) return;
     setBusy(true);
     setError(null);
+    // Built again so a printable sheet carries the time of the click.
+    const now = exportFiles(doc, options, projectName);
     try {
-      if (perTrack) await toFolder(files);
-      else await toFile(files[0] as File);
+      if (perTrack) await toFolder(now);
+      else await toFile(now[0] as File);
     } finally {
       setBusy(false);
     }
@@ -419,23 +424,25 @@ function ExportForm() {
         </fieldset>
         <fieldset className="settings-choices">
           <legend>{t("export.format")}</legend>
-          {(["csv", "tab", "reaper", "chamsys", "grandma3", "eos"] as const).map((choice) => (
-            <label key={choice}>
-              <input
-                type="radio"
-                name="export-format"
-                checked={format === choice}
-                disabled={busy}
-                onChange={() => {
-                  setFormat(choice);
-                  setError(null);
-                }}
-              />
-              {choice === "csv" || choice === "tab"
-                ? t(`export.formats.${choice}`)
-                : t(`export.${choice}.format`)}
-            </label>
-          ))}
+          {(["csv", "tab", "reaper", "chamsys", "grandma3", "html", "eos"] as const).map(
+            (choice) => (
+              <label key={choice}>
+                <input
+                  type="radio"
+                  name="export-format"
+                  checked={format === choice}
+                  disabled={busy}
+                  onChange={() => {
+                    setFormat(choice);
+                    setError(null);
+                  }}
+                />
+                {choice === "csv" || choice === "tab"
+                  ? t(`export.formats.${choice}`)
+                  : t(`export.${choice}.format`)}
+              </label>
+            ),
+          )}
           {format !== "csv" && format !== "tab" && !eos ? (
             <p className="modal-body">{t(`export.${format}.hint`)}</p>
           ) : null}

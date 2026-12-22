@@ -1954,8 +1954,8 @@ mà không đếm. Cả lần nhập là một bước undo và các cue vừa n
 
 ### Xuất cue
 
-**⋯ › Xuất cue…** trong menu dự án, hoặc Mod+Shift+E, ghi cue ra file CSV hoặc TAB, hay file
-cho REAPER, ChamSys MagicQ hoặc grandMA3, hay gửi sang ETC Eos (bên dưới). Trên macOS còn có **File › Export Cues…** ở thanh
+**⋯ › Xuất cue…** trong menu dự án, hoặc Mod+Shift+E, ghi cue ra file CSV hoặc TAB, file
+cho REAPER, ChamSys MagicQ hoặc grandMA3, hay bảng cue để in, hoặc gửi sang ETC Eos (bên dưới). Trên macOS còn có **File › Export Cues…** ở thanh
 menu; mục đó lúc nào cũng bấm được, nhưng không làm gì khi đang mở một hộp thoại. Hộp thoại
 có ba phần: **loại cue** cần ghi, **track** (có **Chọn tất cả**) và **định dạng**. Lúc đầu
 mọi track đều được tích, và mọi loại hiện trên ít nhất một track trong số đó cũng vậy. Loại
@@ -2074,6 +2074,22 @@ sequence.
 - Frame rate hiện ra là của track; track 29.97 drop-frame hiện 30 fps, với giờ lấy theo nhãn
   timecode.
 - Cách ghi file đã được thử trên grandMA3 onPC 2.5.1.1. Giờ quá một tiếng chưa được thử.
+
+### In bảng cue
+
+Trong hộp thoại **Xuất cue**, định dạng **Bảng in (HTML)** ghi một trang web chứa các cue đã
+chọn. Mở trang đó bằng trình duyệt web, rồi dùng lệnh In của trình duyệt để in hoặc lưu
+thành PDF. Cuebo không tự ghi PDF.
+
+- Trang ghi tên dự án và ngày giờ xuất. Mỗi track có một phần riêng, kèm frame rate và
+  offset, và khi in thì bắt đầu ở trang mới.
+- Các cột: TIME (đã cộng offset của track, như trong bảng cue), CUE, LOẠI CUE (kèm một ô vuông
+  nhỏ màu của loại), NHÃN, FADE và GHI CHÚ. Ghi chú có xuống dòng thì giữ nguyên. Tên cột theo
+  ngôn ngữ của Cuebo. Các dòng xếp theo thời gian.
+- Trang đặt sẵn khổ A4 dọc, chữ đen trên nền trắng. Tên cột lặp lại ở mỗi trang in, và một
+  dòng không bao giờ bị cắt ngang hai trang.
+- Tên file là `Show - cue sheet.html`. Khi tích **Mỗi track một file**, mỗi file là
+  `Show - 01 Tên track - cue sheet.html`. Trang không tải gì từ mạng.
 
 ### Gửi cue sang ETC Eos
 
@@ -2263,7 +2279,7 @@ Dvorak, Cmd+Option+L trên Mac là phím ở chỗ chữ L của bàn phím Mỹ
 | Ctrl+X / Ctrl+C / Ctrl+V | Cmd+X / Cmd+C / Cmd+V | Cắt / sao chép / dán cue |
 | Ctrl+G | Cmd+G | Tới cue |
 | Ctrl+Shift+I | Cmd+Shift+I | Nhập cue từ file CSV hoặc TAB |
-| Ctrl+Shift+E | Cmd+Shift+E | Xuất cue (CSV, TAB, Reaper, MagicQ, grandMA3 hoặc Eos) |
+| Ctrl+Shift+E | Cmd+Shift+E | Xuất cue (CSV, TAB, Reaper, MagicQ, grandMA3, bảng in hoặc Eos) |
 | Ctrl+T | Cmd+T | Bật hoặc tắt Timeline Breakdown |
 | | | Bật hoặc tắt Show Mode (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
 | | | Mở hoặc đóng cửa sổ video (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |

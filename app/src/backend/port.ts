@@ -998,7 +998,7 @@ export interface Backend {
   /** One file for Media 2 or 3, filtered by `SLOT_EXTENSIONS`. */
   pickSlotFile(): Promise<string | null>;
   pickTableToImport(): Promise<string | null>;
-  pickTableSavePath(suggestedName: string, format: "csv" | "tab"): Promise<string | null>;
+  pickTableSavePath(suggestedName: string, format: "csv" | "tab" | "html"): Promise<string | null>;
   pickFolder(defaultPath?: string): Promise<string | null>;
   pickAudioSavePath(suggestedName: string): Promise<string | null>;
   /**

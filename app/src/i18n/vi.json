@@ -456,6 +456,7 @@
     "tableFilter": "Bảng",
     "csvFilter": "CSV",
     "tabFilter": "TAB",
+    "htmlFilter": "HTML",
     "wavFilter": "Âm thanh WAV",
     "slotFilter": "Âm thanh và video"
   },
@@ -698,6 +699,11 @@
     "grandma3": {
       "format": "grandMA3 (timecode XML)",
       "hint": "Ghi các cue trên bàn trước, rồi mới Import Timecode. Cue chưa có lúc nhập sẽ mất liên kết."
+    },
+    "html": {
+      "format": "Bảng in (HTML)",
+      "hint": "Mở file bằng trình duyệt web, rồi In hoặc Lưu thành PDF.",
+      "exported": "Xuất lúc {{date}}"
     },
     "eos": {
       "format": "ETC Eos (gửi qua mạng)",
