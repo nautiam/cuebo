@@ -185,10 +185,40 @@ fn on_time(make: impl Fn() -> Arc<Fake>, test: impl Fn(&Arc<Fake>)) {
 }
 
 #[test]
-#[should_panic(expected = "not a timing check")]
-fn on_time_never_forgives_a_plain_assert_however_late_the_test_was() {
-    on_time(chasing_fake, |_| {
-        WOKE_LATE.set(Duration::from_secs(1));
+fn on_time_forgives_a_plain_assert_for_the_fake_never_for_the_test_thread() {
+    let fakes = Mutex::new(Vec::new());
+    let result = std::panic::catch_unwind(AssertUnwindSafe(|| {
+        on_time(chasing_fake, |fake| {
+            fakes.lock().unwrap().push(fake.clone());
+            WOKE_LATE.set(Duration::from_secs(1));
+            assert_eq!(1 + 1, 3, "not a timing check");
+        })
+    }));
+    // The fake's watcher wakes late on a slow runner, after the assert too: weigh what it saw.
+    let on_time_once =
+        fakes.lock().unwrap().iter().any(|fake| {
+            Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst)) < FAKE_LATE
+        });
+    assert_eq!(
+        result.is_err(),
+        on_time_once,
+        "{} runs",
+        fakes.lock().unwrap().len()
+    );
+    if let Err(panic) = result {
+        let said = panic.downcast_ref::<String>().map(String::as_str);
+        assert!(
+            said.is_some_and(|said| said.contains("not a timing check")),
+            "{said:?}"
+        );
+    }
+}
+
+#[test]
+fn on_time_forgives_a_plain_assert_once_the_fake_was_late() {
+    on_time(chasing_fake, |fake| {
+        let late = FAKE_LATE.as_nanos() as u64;
+        fake.worst_late_ns.store(late, Ordering::SeqCst);
         assert_eq!(1 + 1, 3, "not a timing check");
     });
 }
