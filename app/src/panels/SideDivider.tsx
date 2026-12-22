@@ -42,13 +42,15 @@ export function SideDivider() {
     if (event.button !== 0) return;
     event.preventDefault();
     // Without the default the webview gives no focus, and the arrow keys would go elsewhere.
-    event.currentTarget.focus();
-    const shell = event.currentTarget.closest<HTMLElement>(".shell");
+    const handle = event.currentTarget;
+    handle.focus();
+    const shell = handle.closest<HTMLElement>(".shell");
     const side = shell?.querySelector('[data-testid="side-panel"]')?.getBoundingClientRect();
     if (!shell || !side) return;
     const show = (value: number) => shell.style.setProperty("--side-width", `${value}px`);
     const room = measure();
     let next = width;
+    let moved = false;
     const cancelOnEscape = (key: globalThis.KeyboardEvent) => {
       if (key.key !== "Escape") return;
       key.preventDefault();
@@ -56,10 +58,12 @@ export function SideDivider() {
       window.removeEventListener("keydown", cancelOnEscape, true);
       stop();
       show(width);
+      if (moved) handle.blur();
     };
     // The grid follows the pointer without a render; the setting is written on release.
     const stop = trackPointer(
       (move) => {
+        moved = true;
         next = clampWidth(side.right - move.clientX, room);
         show(next);
       },
@@ -68,12 +72,15 @@ export function SideDivider() {
         if (end.type === "pointercancel") next = width;
         show(next);
         if (next !== width) save(next);
+        // A click keeps the keyboard for the arrows; after a drag they go back to the shortcuts.
+        if (moved) handle.blur();
       },
     );
     window.addEventListener("keydown", cancelOnEscape, true);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
     const step = event.key === "ArrowLeft" ? KEY_STEP : event.key === "ArrowRight" ? -KEY_STEP : 0;
     if (step === 0) return;
     event.preventDefault();

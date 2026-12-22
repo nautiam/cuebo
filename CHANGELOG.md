@@ -15,6 +15,8 @@ builds of `main` come from CI.
 
 ### Fixed
 
+- Pressing on the edge between the waveform and the lower panel gives it the keyboard, so
+  the up and down arrow keys then change the height of the waveform, as the guide says.
 - In the cue list, pointing at a cell shows all of its text, so a long label, note, OSC
   message or cue type name can be read when its column is too narrow.
 
