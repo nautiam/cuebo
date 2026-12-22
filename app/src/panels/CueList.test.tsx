@@ -555,7 +555,7 @@ test("Tab reaches the grid once, at the TIME cell of the current cue", async () 
     (each) => each.tabIndex === 0,
   );
   expect(stops).toEqual([cell(grid, "b", "time")]);
-  screen.getByRole("separator", { name: "Resize the waveform" }).focus();
+  screen.getByRole("separator", { name: "Resize the cue list" }).focus();
   await user.tab();
   expect(document.activeElement).toBe(cell(grid, "b", "time"));
 });

@@ -595,7 +595,8 @@
     "noTypes": "Không có loại cue nào đang hiện."
   },
   "layout": {
-    "resizeWaveform": "Đổi chiều cao dạng sóng"
+    "resizeWaveform": "Đổi chiều cao dạng sóng",
+    "resizeSide": "Đổi độ rộng bảng cue"
   },
   "templates": {
     "save": "Lưu template…",

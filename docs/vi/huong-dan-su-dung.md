@@ -386,6 +386,11 @@ cộng thêm. Bấm vào chỗ trống của một làn thì không có gì xả
 Kéo mép giữa dạng sóng và phần bên dưới để chia chiều cao; dạng sóng chiếm từ 30 % tới
 80 %. Bạn cũng có thể bấm vào mép đó rồi nhấn ↑ hoặc ↓. Cuebo nhớ tỉ lệ này.
 
+### Độ rộng bảng cue
+
+Kéo mép giữa dạng sóng và bảng bên phải để đổi độ rộng bảng; bảng rộng từ 300 tới 720 px.
+Bạn cũng có thể bấm vào mép đó rồi nhấn ← hoặc →. Cuebo nhớ độ rộng này.
+
 ## Âm thanh và timecode ra
 
 Cuebo phát nhạc của track đang chọn qua một thiết bị âm thanh (khe 1), và qua tối đa hai

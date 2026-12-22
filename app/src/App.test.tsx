@@ -76,6 +76,84 @@ test("dragging the divider under the waveform changes its share and saves it", a
   vi.restoreAllMocks();
 });
 
+function sidePanelEndsAt(right: number) {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const side = this.getAttribute("data-testid") === "side-panel";
+    return {
+      left: 0,
+      right: side ? right : 0,
+      top: 0,
+      bottom: 0,
+      width: 0,
+      height: 0,
+      x: 0,
+      y: 0,
+    } as DOMRect;
+  });
+}
+
+const sideWidth = () => useSettings.getState().settings.layout.sideWidth;
+
+test("the arrow keys on the cue list edge widen and narrow it by 16 px, within 300 to 720", async () => {
+  await openApp(songProject());
+  const edge = screen.getByRole("separator", { name: "Resize the cue list" });
+  expect(edge.getAttribute("aria-valuenow")).toBe("360");
+  edge.focus();
+  fireEvent.keyDown(edge, { key: "ArrowLeft" });
+  expect(sideWidth()).toBe(376);
+  for (let i = 0; i < 6; i += 1) fireEvent.keyDown(edge, { key: "ArrowRight" });
+  expect(sideWidth()).toBe(300);
+  for (let i = 0; i < 40; i += 1) fireEvent.keyDown(edge, { key: "ArrowLeft" });
+  expect(sideWidth()).toBe(720);
+});
+
+test("dragging the cue list edge to the left widens it and saves the width on release", async () => {
+  const backend = new MemoryBackend();
+  const save = vi.spyOn(backend, "saveSettings");
+  await openApp(songProject(), backend);
+  sidePanelEndsAt(1280);
+  const edge = screen.getByRole("separator", { name: "Resize the cue list" });
+  fireEvent.pointerDown(edge, { button: 0, clientX: 920 });
+  fireEvent.pointerMove(window, { clientX: 780 });
+  expect(sideWidth()).toBe(360);
+  fireEvent.pointerUp(window, { clientX: 780 });
+  expect(sideWidth()).toBe(500);
+  await waitFor(() =>
+    expect(save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ layout: expect.objectContaining({ sideWidth: 500 }) }),
+    ),
+  );
+
+  fireEvent.pointerDown(edge, { button: 0, clientX: 780 });
+  fireEvent.pointerMove(window, { clientX: 100 });
+  fireEvent.pointerUp(window, { clientX: 100 });
+  expect(sideWidth()).toBe(720);
+  vi.restoreAllMocks();
+});
+
+test("a cancelled drag or Escape keeps the cue list width it had", async () => {
+  const backend = new MemoryBackend();
+  await openApp(songProject(), backend);
+  const save = vi.spyOn(backend, "saveSettings");
+  sidePanelEndsAt(1280);
+  const edge = screen.getByRole("separator", { name: "Resize the cue list" });
+  const shell = edge.closest<HTMLElement>(".shell");
+  fireEvent.pointerDown(edge, { button: 0, clientX: 920 });
+  fireEvent.pointerMove(window, { clientX: 700 });
+  expect(shell?.style.getPropertyValue("--side-width")).toBe("580px");
+  fireEvent.pointerCancel(window, { clientX: 700 });
+  expect(shell?.style.getPropertyValue("--side-width")).toBe("360px");
+
+  fireEvent.pointerDown(edge, { button: 0, clientX: 920 });
+  fireEvent.pointerMove(window, { clientX: 700 });
+  fireEvent.keyDown(window, { key: "Escape" });
+  fireEvent.pointerUp(window, { clientX: 700 });
+  expect(shell?.style.getPropertyValue("--side-width")).toBe("360px");
+  expect(sideWidth()).toBe(360);
+  expect(save).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
+});
+
 test("after New Project the keyboard is on New Track, not lost with the start screen", async () => {
   const { user } = await startApp();
   screen.getByRole("button", { name: "New Project" }).focus();

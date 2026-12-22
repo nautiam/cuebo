@@ -396,6 +396,12 @@ Drag the edge between the waveform and the panel under it to share the height be
 them; the waveform takes from 30 % to 80 %. You can also click the edge and press ↑ or ↓.
 Cuebo remembers the share.
 
+### Cue list width
+
+Drag the edge between the waveform and the panel on the right to change the width of that
+panel; it takes from 300 to 720 px. You can also click the edge and press ← or →. Cuebo
+remembers the width.
+
 ## Sound and timecode out
 
 Cuebo plays the music of the selected track through one audio device (slot 1), and on up to

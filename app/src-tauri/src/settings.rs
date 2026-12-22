@@ -196,6 +196,7 @@ impl Default for Cues {
 pub struct Layout {
     pub breakdown: bool,
     pub timeline_share: f64,
+    pub side_width: u32,
 }
 
 impl Default for Layout {
@@ -203,6 +204,7 @@ impl Default for Layout {
         Self {
             breakdown: false,
             timeline_share: 0.6,
+            side_width: 360,
         }
     }
 }
@@ -977,6 +979,9 @@ impl Settings {
         if !(0.3..=0.8).contains(&self.layout.timeline_share) {
             self.layout.timeline_share = Layout::default().timeline_share;
         }
+        if !(300..=720).contains(&self.layout.side_width) {
+            self.layout.side_width = Layout::default().side_width;
+        }
 
         let backup = &mut self.backup;
         if !(1..=120).contains(&backup.interval_minutes) {
@@ -1362,6 +1367,8 @@ mod tests {
     // Files from before the TRIGGER, OSC and COMMAND columns come back with them added, off,
     // at the end; and without the osc and video sections.
     fn without_new_parts(settings: &mut serde_json::Value) {
+        let layout = settings["layout"].as_object_mut().unwrap();
+        assert_eq!(layout.remove("sideWidth"), Some(serde_json::json!(360)));
         let columns = settings["cues"]["columns"].as_array_mut().unwrap();
         for id in ["command", "osc", "trigger"] {
             assert_eq!(
@@ -1434,6 +1441,20 @@ mod tests {
         assert_eq!(settings.recent_projects, vec!["/a.cuebo".to_string()]);
         assert!(settings.layout.breakdown);
         assert!(!dir.path().join("settings.bad.json").exists());
+    }
+
+    #[test]
+    fn the_side_width_reads_back_only_inside_its_range() {
+        let width = |layout: &str| {
+            load_text(&format!(r#"{{ "layout": {layout} }}"#))
+                .0
+                .layout
+                .side_width
+        };
+        assert_eq!(width(r#"{ "breakdown": true }"#), 360);
+        assert_eq!(width(r#"{ "sideWidth": 200 }"#), 360);
+        assert_eq!(width(r#"{ "sideWidth": 900 }"#), 360);
+        assert_eq!(width(r#"{ "sideWidth": 500 }"#), 500);
     }
 
     #[test]
