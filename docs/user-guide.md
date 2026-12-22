@@ -2060,7 +2060,7 @@ and a click on Play then leaves it playing. Cuebo says which way each one is now
 ### Importing cues
 
 **⋯ › Import Cues…** in the project menu, or Mod+Shift+I, reads a CSV or TAB file, or a
-grandMA3 timecode, into the selected track. On macOS it is also **File › Import Cues…** in the
+grandMA2 or grandMA3 timecode, into the selected track. On macOS it is also **File › Import Cues…** in the
 menu bar, which can always be chosen but does nothing in Show Mode or while a dialog is open.
 Cuebo recognises
 the separator itself (comma, semicolon or tab: the one most of the first lines have, so a
@@ -2128,10 +2128,31 @@ rows are left out as for a table.
 - A file made by a grandMA3 older than 2.0 is read, with a warning to check the cues.
 - Tried with timecodes exported by grandMA3 onPC 2.5.1.1.
 
+#### A grandMA2 timecode
+
+An `.xml` file that grandMA2 exported with `Export Timecode N "<file>"` (written to the
+`importexport` folder) is read too, and so are the files Cuebo writes (see
+[Exporting a timecode for grandMA2](#exporting-a-timecode-for-grandma2)). As for grandMA3,
+there is only the **Cue type when the file gives none** to choose.
+
+- Each `Goto` event becomes a cue. grandMA2 names the cue `<name> <number>`, or
+  `Cue <number>` when it has no name, and Cuebo reads the number and the label from that.
+- Left out and counted: other events, such as `Go` or `Top` (*not a Goto or Go+*), and events
+  without a cue (*no cue to go to*).
+- When a cue's number cannot be read from its name, the dialog says how many such events there
+  are and takes the cue's place in the sequence as its number. **Choose Sequence File…** then
+  reads a sequence that grandMA2 exported (`Export Sequence N "<file>"`) and takes the numbers
+  and names from it.
+- With several tracks, in one timecode or more, choose one under **grandMA2 track**. Each is
+  shown as *timecode name: track name*.
+- Times count in thirtieths of a second, whatever frame format the timecode shows, plus the
+  timecode's offset. They are rounded to the frames of the track the cues go to.
+- Tried with timecodes exported by grandMA2 onPC 3.9.63.11.
+
 ### Exporting cues
 
 **⋯ › Export Cues…** in the project menu, or Mod+Shift+E, writes the cues to a CSV or TAB
-file, a file for REAPER, ChamSys MagicQ or grandMA3, or a cue sheet to print, or sends them to ETC Eos (below). On macOS it is also
+file, a file for REAPER, ChamSys MagicQ, grandMA2 or grandMA3, or a cue sheet to print, or sends them to ETC Eos (below). On macOS it is also
 **File › Export Cues…** in the menu bar, which can always be chosen but does nothing while a
 dialog is open. The dialog has three parts: the **cue types** to write, the **tracks** (with
 **Select All**), and the **format**. At first every track is ticked, and so is every type
@@ -2255,6 +2276,32 @@ never the sequence.
 - The frame rate shown is that of the track; a 29.97 drop-frame track shows 30 fps, with the
   times of its timecode labels.
 - The layout was tried on grandMA3 onPC 2.5.1.1. Times past one hour have not been tried.
+
+### Exporting a timecode for grandMA2
+
+In the **Export Cues** dialog, the format **grandMA2 (timecode XML)** writes two files for each
+track that has cues: a sequence and a timecode. Track L goes to Sequence L on executor 1.L,
+and to Timecode L. grandMA2 points an event at a cue by its place in the sequence, not by its
+number. So the sequence file holds exactly the cue numbers of the export, in order, with the
+cues' labels as names. Cue numbers are worked out as for grandMA3.
+
+1. Copy both files into the `importexport` folder. On onPC it is
+   `C:\ProgramData\MA Lighting Technologies\grandma\gma2_V_<version>\importexport`.
+2. Run `Import "<sequence file>" At Sequence L /nc` into an empty sequence, with the file name
+   but without `.xml`. The cues it makes hold no values yet: record into them afterwards. A
+   sequence of your own works too, if it has exactly these cue numbers in this order.
+3. Run `Assign Sequence L At Executor 1.L`.
+4. Run `Import "<timecode file>" At Timecode L /nc`.
+
+- Times are thirtieths of a second, counted from the track's **Offset**, which becomes the
+  timecode's offset. The frame format shown follows the track's frame rate. A 29.97 drop-frame
+  track shows 30 FPS, with the times of its timecode labels.
+- The file names are `Show - Track name - grandMA2 TC1.xml` and
+  `Show - Track name - grandMA2 Seq1.xml`.
+- Tried on grandMA2 onPC 3.9.63.11. Both files imported. With the timecode played on onPC's own
+  clock, the right cues ran at the right times. Timecode from an outside source has not been
+  tried, because onPC cannot receive it without MA hardware. How the offset applies is read from
+  onPC's timecode window.
 
 ### Printing a cue sheet
 
@@ -2479,8 +2526,8 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | Ctrl+X / Ctrl+C / Ctrl+V | Cmd+X / Cmd+C / Cmd+V | Cut / copy / paste cues |
 | Ctrl+G | Cmd+G | Go to Cue |
 | Ctrl+F | Cmd+F | Find cues in the cue list |
-| Ctrl+Shift+I | Cmd+Shift+I | Import cues from a CSV or TAB file or a grandMA3 timecode |
-| Ctrl+Shift+E | Cmd+Shift+E | Export cues (CSV, TAB, Reaper, MagicQ, grandMA3, printable sheet or Eos) |
+| Ctrl+Shift+I | Cmd+Shift+I | Import cues from a CSV or TAB file or a grandMA2 or grandMA3 timecode |
+| Ctrl+Shift+E | Cmd+Shift+E | Export cues (CSV, TAB, Reaper, MagicQ, grandMA2, grandMA3, printable sheet or Eos) |
 | Ctrl+T | Cmd+T | Timeline Breakdown, on or off |
 | | | Show Mode, on or off (no key at first; [give it one](#changing-keys)) |
 | | | The video window, open or close (no key at first; [give it one](#changing-keys)) |

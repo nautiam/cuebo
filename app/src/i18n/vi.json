@@ -457,7 +457,7 @@
   "dialogs": {
     "projectFilter": "Dự án Cuebo",
     "audioFilter": "File nhạc",
-    "tableFilter": "Bảng hoặc timecode grandMA3",
+    "tableFilter": "Bảng hoặc timecode grandMA",
     "csvFilter": "CSV",
     "tabFilter": "TAB",
     "htmlFilter": "HTML",
@@ -659,14 +659,23 @@
     },
     "legacyEncoding": "File này không phải UTF-8 nên chữ có dấu có thể sai. Hãy lưu lại dạng “CSV UTF-8” trong bảng tính rồi nhập lại.",
     "tooWide": "Chỉ {{count}} cột đầu được dùng.",
+    "ma": {
+      "notTimecode": "File này không phải timecode xuất từ grandMA2 hay grandMA3.",
+      "noEvents": "Timecode này không có event nào đọc được thành cue của sequence."
+    },
     "ma3": {
       "track": "Track grandMA3",
       "trackN": "Track {{n}}",
-      "notMa3": "File này không phải timecode xuất từ grandMA3.",
-      "noEvents": "Timecode này không có event nào đọc được thành cue của sequence.",
       "oldVersion": "File này do grandMA3 trước bản 2.0 tạo ra. Hãy kiểm lại các cue đã nhập.",
       "goPlus_one": "{{count}} event Go+ được nhập thành cue. Trên bàn, Go+ chạy cue của nó mà không assert cue đó.",
       "goPlus_other": "{{count}} event Go+ được nhập thành cue. Trên bàn, Go+ chạy cue của nó mà không assert cue đó."
+    },
+    "ma2": {
+      "track": "Track grandMA2",
+      "byIndex_one": "{{count}} event không ghi số cue, nên vị trí của cue trong sequence được dùng làm số. Hãy chọn file sequence xuất từ bàn để đọc đúng số.",
+      "byIndex_other": "{{count}} event không ghi số cue, nên vị trí của cue trong sequence được dùng làm số. Hãy chọn file sequence xuất từ bàn để đọc đúng số.",
+      "pickSequence": "Chọn file sequence…",
+      "notSequence": "File này không phải sequence xuất từ grandMA2."
     }
   },
   "export": {
@@ -714,6 +723,10 @@
     "chamsys": {
       "format": "ChamSys MagicQ (CSV)",
       "hint": "Trong MagicQ: Cue Stack › View TC › Import TC Timings › Make Cues. Chọn Timecode Frame Type khớp frame rate của track (xem hướng dẫn sử dụng)."
+    },
+    "grandma2": {
+      "format": "grandMA2 (timecode XML)",
+      "hint": "Mỗi track hai file: sequence (Import At Sequence n, vào một sequence trống đặt ở executor 1.n), rồi timecode (Import At Timecode n). Event trỏ tới cue theo vị trí của cue trong sequence, nên sequence phải có đúng các số cue này."
     },
     "grandma3": {
       "format": "grandMA3 (timecode XML)",

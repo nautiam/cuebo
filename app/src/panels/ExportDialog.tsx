@@ -41,6 +41,7 @@ const ENDINGS = {
   tab: [".tsv", ".tab", ".txt"],
   reaper: [".csv"],
   chamsys: [".csv"],
+  grandma2: [".xml"],
   grandma3: [".xml"],
   html: [".html", ".htm"],
 } as const;
@@ -49,6 +50,7 @@ const ADDED = {
   tab: ".tsv",
   reaper: ".csv",
   chamsys: ".csv",
+  grandma2: ".xml",
   grandma3: ".xml",
   html: ".html",
 } as const;
@@ -117,7 +119,7 @@ function ExportForm() {
   const [asking, setAsking] = useState<Clash | null>(null);
 
   const eos = format === "eos";
-  const perTrack = perTrackTicked || format === "grandma3";
+  const perTrack = perTrackTicked || format === "grandma2" || format === "grandma3";
   const projectName = path
     ? backend.fileName(path).replace(/\.cuebo$/i, "")
     : t("project.untitled");
@@ -424,25 +426,25 @@ function ExportForm() {
         </fieldset>
         <fieldset className="settings-choices">
           <legend>{t("export.format")}</legend>
-          {(["csv", "tab", "reaper", "chamsys", "grandma3", "html", "eos"] as const).map(
-            (choice) => (
-              <label key={choice}>
-                <input
-                  type="radio"
-                  name="export-format"
-                  checked={format === choice}
-                  disabled={busy}
-                  onChange={() => {
-                    setFormat(choice);
-                    setError(null);
-                  }}
-                />
-                {choice === "csv" || choice === "tab"
-                  ? t(`export.formats.${choice}`)
-                  : t(`export.${choice}.format`)}
-              </label>
-            ),
-          )}
+          {(
+            ["csv", "tab", "reaper", "chamsys", "grandma2", "grandma3", "html", "eos"] as const
+          ).map((choice) => (
+            <label key={choice}>
+              <input
+                type="radio"
+                name="export-format"
+                checked={format === choice}
+                disabled={busy}
+                onChange={() => {
+                  setFormat(choice);
+                  setError(null);
+                }}
+              />
+              {choice === "csv" || choice === "tab"
+                ? t(`export.formats.${choice}`)
+                : t(`export.${choice}.format`)}
+            </label>
+          ))}
           {format !== "csv" && format !== "tab" && !eos ? (
             <p className="modal-body">{t(`export.${format}.hint`)}</p>
           ) : null}
@@ -474,7 +476,7 @@ function ExportForm() {
               <input
                 type="checkbox"
                 checked={perTrack}
-                disabled={format === "grandma3"}
+                disabled={format === "grandma2" || format === "grandma3"}
                 onChange={(event) => setPerTrack(event.target.checked)}
               />
               {t("export.perTrack")}

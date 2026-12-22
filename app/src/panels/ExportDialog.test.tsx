@@ -622,6 +622,26 @@ test("grandMA3 writes one timecode XML per track into a folder, with its hint", 
   expect(notice()).toBe("Exported 4 cues to 3 files in /out.");
 });
 
+test("grandMA2 writes a timecode and a sequence XML per track into a folder, with its hint", async () => {
+  const backend = new MemoryBackend();
+  const app = await open(backend);
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("radio", { name: "grandMA2 (timecode XML)" }));
+  expect(dialog.getByText(/the sequence must hold exactly these cue numbers/)).toBeTruthy();
+  const each = box(dialog, "One file for each track");
+  expect(each.checked).toBe(true);
+  expect(each.disabled).toBe(true);
+  backend.queuePick("/out");
+  await app.user.click(exportButton(dialog));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const text = backend.writtenText("/out/a - T1 - grandMA2 TC1.xml") ?? "";
+  expect(text.startsWith('\uFEFF<?xml version="1.0" encoding="utf-8"?>\n<MA ')).toBe(true);
+  expect(backend.writtenText("/out/a - T1 - grandMA2 Seq1.xml")).toContain('<Sequ index="0"');
+  expect(backend.writtenText("/out/a - T3 - grandMA2 TC3.xml")).toContain('<Object name="T3 1.3">');
+  expect(backend.writtenText("/out/a - T4 - grandMA2 TC4.xml")).toBeUndefined();
+  expect(notice()).toBe("Exported 4 cues to 6 files in /out.");
+});
+
 test("a grandMA3 file already in the folder is replaced only after a yes", async () => {
   const backend = new MemoryBackend();
   await backend.writeText("/out/a - T2 - grandMA3 TC2.xml", "old", "create");
