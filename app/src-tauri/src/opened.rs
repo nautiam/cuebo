@@ -122,14 +122,16 @@ mod tests {
         std::fs::create_dir(&folder).unwrap();
         let show = folder.join("mở màn 1.cuebo");
         std::fs::write(&show, "{}").unwrap();
-        let args = ["cuebo", "Đêm nhạc/mở màn 1.cuebo"];
+        let relative = Path::new("Đêm nhạc").join("mở màn 1.cuebo");
+        let args = [OsStr::new("cuebo"), relative.as_os_str()];
         assert_eq!(
             projects_in_args(&args, dir.path()).paths,
             [show.to_str().unwrap().to_owned()]
         );
     }
 
-    #[cfg(unix)]
+    // macOS (APFS) refuses a file name that is not UTF-8.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_path_that_is_not_utf8_is_named_as_unreadable() {
         use std::os::unix::ffi::OsStrExt;
