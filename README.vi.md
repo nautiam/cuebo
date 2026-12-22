@@ -14,7 +14,7 @@ English: [README.md](README.md).
 
 ## Tình trạng
 
-Còn sớm, chưa dùng cho show được. Bản phát hành mới nhất, 0.2.0, là bản pre-release trên trang
+Còn sớm, chưa dùng cho show được. Bản phát hành mới nhất, 0.3.0, là bản pre-release trên trang
 [Releases](https://github.com/nautiam/cuebo/releases); bản thử của `main` lấy từ CI.
 
 | Phần | Tình trạng |
@@ -53,7 +53,7 @@ Việc sắp làm nằm ở [lộ trình](docs/roadmap.md) (tiếng Anh).
 ### Tải và kiểm file
 
 Mở trang [Releases](https://github.com/nautiam/cuebo/releases), rồi ở bản phát hành mới
-nhất, tải file hợp với máy (`<version>` là số phiên bản, ví dụ `0.2.0`):
+nhất, tải file hợp với máy (`<version>` là số phiên bản, ví dụ `0.3.0`):
 
 | Dành cho | File |
 |---|---|
