@@ -2,7 +2,7 @@ import i18n from "i18next";
 import type { ProjectDocument } from "../backend/port";
 import { rateLabel } from "../timecode/labels";
 import { formatTimecode, timecodeFromFrameNumber } from "../timecode/timecode";
-import { cueRow, cuesByTrack } from "./exportRows";
+import { cueRow, cuesByTrack } from "./exportCues";
 
 const escapeHtml = (text: string) =>
   text
@@ -34,6 +34,7 @@ th, td { border-bottom: 0.5pt solid #000; padding: 3pt 4pt; text-align: left; ve
 th { font-size: 9pt; }
 .time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .note { white-space: pre-wrap; }
+.label, .note { overflow-wrap: anywhere; }
 .swatch { display: inline-block; width: 8pt; height: 8pt; margin-right: 4pt; border: 0.5pt solid #000; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 `;
 
@@ -57,7 +58,7 @@ export function cueSheetHtml(
       const swatch = HEX.test(color)
         ? `<span class="swatch" style="background:${color}"></span>`
         : "";
-      return `<tr><td class="time">${time}</td><td>${number}</td><td>${swatch}${typeName}</td><td>${label}</td><td>${fade}</td><td class="note">${note}</td></tr>`;
+      return `<tr><td class="time">${time}</td><td>${number}</td><td>${swatch}${typeName}</td><td class="label">${label}</td><td>${fade}</td><td class="note">${note}</td></tr>`;
     });
     const offset = formatTimecode(timecodeFromFrameNumber(track.offsetFrames, track.frameRate));
     return [

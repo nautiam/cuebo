@@ -66,6 +66,16 @@ test("print rules: A4 portrait, repeated header, rows kept whole, a page per tra
   expect(text).not.toMatch(/https?:|<link|<script/);
 });
 
+test("label and note cells wrap a long unbroken word instead of widening the page", () => {
+  const doc = build(["A"], (d) => [cueOf(d, "a", 1, 0, { label: "x", note: "y" })]);
+  const { text } = cueSheetHtml(doc, ids(doc), types(doc), "Show", at);
+  const rule = text.match(/([^}]*)\{[^}]*overflow-wrap: anywhere/)?.[1] ?? "";
+  expect(rule.split(",").map((selector) => selector.trim())).toEqual([".label", ".note"]);
+  const [row] = parse(text).querySelectorAll("tbody tr");
+  const classes = [...(row?.querySelectorAll("td") ?? [])].map((cell) => cell.className);
+  expect(classes).toEqual(["time", "", "", "label", "", "note"]);
+});
+
 test("rows follow time, then type order, and only chosen tracks and types are listed", () => {
   const doc = build(["A", "B"], (d) => [
     cueOf(d, "late", 90, 0, { label: "late" }, 0),

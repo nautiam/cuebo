@@ -657,6 +657,25 @@ test("the printable sheet goes to one HTML file through the save dialog, with it
   expect(notice()).toBe("Exported 4 cues to sheet.html.");
 });
 
+test("the printable sheet carries the time of the click, not of opening the dialog", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date(2026, 11, 22, 9, 0));
+    const backend = new MemoryBackend();
+    const app = await open(backend);
+    const dialog = await start(app);
+    await app.user.click(dialog.getByRole("radio", { name: "Printable sheet (HTML)" }));
+    vi.setSystemTime(new Date(2026, 11, 22, 9, 41));
+    backend.queuePick("/out/sheet.html");
+    await app.user.click(exportButton(dialog));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const text = backend.writtenText("/out/sheet.html") ?? "";
+    expect(text).toContain("Exported 2026-12-22 09:41");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("a type hidden on some tracks is ticked while a chosen track shows it", async () => {
   const base = project();
   const sound = base.cueTypes[1]?.id ?? "";

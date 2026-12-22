@@ -249,9 +249,11 @@ function ExportForm() {
     if (files.length === 0 || busy) return;
     setBusy(true);
     setError(null);
+    // Built again so a printable sheet carries the time of the click.
+    const now = exportFiles(doc, options, projectName);
     try {
-      if (perTrack) await toFolder(files);
-      else await toFile(files[0] as File);
+      if (perTrack) await toFolder(now);
+      else await toFile(now[0] as File);
     } finally {
       setBusy(false);
     }

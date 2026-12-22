@@ -3,7 +3,7 @@ import { type ClipCue, type CueClip, editableCueIds } from "../document/cues";
 import { MAX_FADE_SECONDS, parseCueNumber } from "../document/cueText";
 import { MAX_TRIGGER_DELAY_SECONDS } from "../document/followers";
 import { useDocument } from "../document/store";
-import { cueRow } from "../exchange/exportRows";
+import { cueRow } from "../exchange/exportCues";
 import { fitsCell } from "../osc/syntax";
 import { useSession } from "../project/session";
 import type { Services } from "../services";
