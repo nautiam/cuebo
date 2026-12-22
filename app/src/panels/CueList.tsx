@@ -524,7 +524,7 @@ const CueRow = memo(function CueRow(props: CueRowProps) {
             data-cell={column}
             tabIndex={stop === column ? 0 : -1}
             data-invalid={problem ? "true" : undefined}
-            title={editingCell === column ? undefined : problem || text || undefined}
+            title={problem ?? (editingCell === column ? undefined : text || undefined)}
             className={`cue-list-cell cue-list-${column}`}
             onDoubleClick={() => edit(column)}
             onFocus={() => props.onCellFocus(cue.id, column)}
