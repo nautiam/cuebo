@@ -655,6 +655,7 @@
       "hidden": "hidden type or outside solo: {{count}}",
       "duplicate": "same type and frame as another cue: {{count}}",
       "otherToken": "not a Goto or Go+: {{count}}",
+      "notGoto": "not a Goto: {{count}}",
       "noDestination": "no cue to go to: {{count}}"
     },
     "legacyEncoding": "This file is not UTF-8, so accented letters may be wrong. Save it as “CSV UTF-8” in your spreadsheet and import it again.",
@@ -675,6 +676,7 @@
       "byIndex_one": "{{count}} event names no cue number, so its place in the sequence is used as the number. Choose the sequence exported from the console to read the real numbers.",
       "byIndex_other": "{{count}} events name no cue number, so their place in the sequence is used as the number. Choose the sequence exported from the console to read the real numbers.",
       "pickSequence": "Choose Sequence File…",
+      "noMatch": "This sequence file has none of the cues these events go to.",
       "notSequence": "This file is not a grandMA2 sequence export."
     }
   },
@@ -714,6 +716,7 @@
     "failed": "Could not write {{name}}: {{reason}}",
     "writtenBefore_one": "{{count}} file was written before it.",
     "writtenBefore_other": "{{count}} files were written before it.",
+    "halfPair": "{{name}} was written without it: import neither until both are written.",
     "keepOne": "Keep it",
     "pickFailed": "The file dialog failed: {{reason}}",
     "reaper": {
@@ -726,7 +729,7 @@
     },
     "grandma2": {
       "format": "grandMA2 (timecode XML)",
-      "hint": "Two files per track: the sequence (Import it At Sequence n, into an empty sequence on executor 1.n), then the timecode (Import it At Timecode n). Events go to a cue by its place in the sequence, so the sequence must hold exactly these cue numbers."
+      "hint": "Two files per track. Import the sequence At Sequence n, into an empty sequence, then Assign Sequence n At Executor 1.n, then import the timecode At Timecode n. Events go to a cue by its place in the sequence, so the sequence must hold exactly these cue numbers."
     },
     "grandma3": {
       "format": "grandMA3 (timecode XML)",

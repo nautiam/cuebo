@@ -4,7 +4,7 @@ import { sampleProject } from "../test/app";
 import { cueOf } from "../test/cues";
 import { readFixture } from "../test/fixtures";
 import { grandma2Xml } from "./grandma2";
-import { readGrandma2, readGrandma2Sequence } from "./grandma2Import";
+import { type Ma2Sequences, readGrandma2, readGrandma2Sequence } from "./grandma2Import";
 import { ma3Rows } from "./grandma3Import";
 
 const HEAD =
@@ -23,8 +23,8 @@ const event = (time: string, command: string, cue: string | null, step = 1, sequ
     cue === null ? "" : `<Cue name="${cue}"><No>1</No><No>${sequence}</No><No>${step}</No></Cue>`
   }</Event>`;
 
-function read(text: string, sequences?: Parameters<typeof readGrandma2>[1]) {
-  const file = readGrandma2(text, sequences);
+function read(text: string, sequences?: Ma2Sequences) {
+  const file = readGrandma2(text, sequences && (() => sequences));
   if (!file) throw new Error("not read");
   return file;
 }
@@ -191,4 +191,44 @@ test("a sequence file with one sequence stands for whichever sequence the events
   if (!sequences) throw new Error("not read");
   const text = wrap(timecode("A", null, track("S 1.3", event("30", "Goto", "X", 2, 3))));
   expect(first(first(read(text, sequences).tracks).events)).toMatchObject({ number: "2.5" });
+});
+
+test("a label may end in digits: only the last number is the cue's", () => {
+  const file = read(wrap(timecode("A", null, track("S 1.1", event("30", "Goto", "Song 2 3")))));
+  expect(first(first(file.tracks).events)).toMatchObject({ number: "3", label: "Song 2" });
+});
+
+test("a number in the name is read as a number: 2.500 is cue 2.5", () => {
+  const file = read(wrap(timecode("A", null, track("S 1.1", event("30", "Goto", "X 2.500")))));
+  expect(first(first(file.tracks).events).number).toBe("2.5");
+});
+
+test("an event whose sequence cannot be read is unreadable, not sequence 1", () => {
+  const broken =
+    '<Event time="30" command="Goto" step="1"><Cue name="X"><No>1</No><No>?</No><No>1</No></Cue></Event>';
+  const file = read(wrap(timecode("A", null, track("S 1.1", broken, event("60", "Goto", "2")))));
+  expect(first(file.tracks).skipped.unreadable).toBe(1);
+});
+
+test("a sub_number with a leading zero is thousandths: 050 is 10.05", () => {
+  const text = `<?xml version="1.0"?><MA xmlns="http://schemas.malighting.de/grandma2/xml/MA"><Sequ index="0"><Cue index="1"><Number number="10" sub_number="050" /></Cue></Sequ></MA>`;
+  expect(readGrandma2Sequence(text)?.get(1)?.get(1)).toEqual({ number: "10.05", label: "" });
+});
+
+test("a sequence file counts the events it gave numbers to, and only for its own track", () => {
+  const sequences = readGrandma2Sequence(readFixture("grandma2/onpc-sequence.xml"));
+  if (!sequences) throw new Error("not read");
+  const text = wrap(
+    timecode(
+      "A",
+      null,
+      track("S 1.1", event("30", "Goto", "X", 2)),
+      track("S 1.2", event("30", "Goto", "Y", 1)),
+    ),
+  );
+  const file = readGrandma2(text, (position) => (position === 1 ? sequences : undefined));
+  expect(file?.tracks.map((t) => [t.fromSequence, t.byIndex, first(t.events).number])).toEqual([
+    [1, 0, "2.5"],
+    [0, 1, "1"],
+  ]);
 });

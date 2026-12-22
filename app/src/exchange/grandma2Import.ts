@@ -4,6 +4,8 @@ import type { Ma3Track } from "./grandma3Import";
 export interface Ma2Track extends Ma3Track {
   /** Events whose cue number was not known, so their place in the sequence stands for it. */
   byIndex: number;
+  /** Events whose cue number came from the sequence file. */
+  fromSequence: number;
 }
 
 export interface Ma2File {
@@ -66,6 +68,8 @@ function readTrack(
   offset: number | null,
   sequences: Ma2Sequences | undefined,
 ): Ma2Track {
+  // A file of one sequence was exported for this track, whatever number the sequence has now.
+  const only = sequences?.size === 1 ? [...sequences.values()][0] : undefined;
   const track: Ma2Track = {
     name,
     position,
@@ -73,6 +77,7 @@ function readTrack(
     events: [],
     goPlus: 0,
     byIndex: 0,
+    fromSequence: 0,
     skipped: { otherToken: 0, noDestination: 0, unreadable: 0 },
   };
   for (const sub of children(element, "SubTrack")) {
@@ -89,19 +94,18 @@ function readTrack(
       const time = whole(event.getAttribute("time"));
       const [, sequence, place] = children(cue, "No").map((no) => whole(no.textContent));
       const index = place ?? whole(event.getAttribute("step"));
-      if (offset === null || time === null || index === null || index === undefined) {
+      if (offset === null || time === null || !sequence || !index) {
         track.skipped.unreadable += 1;
         continue;
       }
       const cueName = cue.getAttribute("name") ?? "";
       const named = NAMED.exec(cueName);
-      // A file of one sequence was exported for this timecode, whatever number it has now.
-      const only = sequences?.size === 1 ? [...sequences.values()][0] : undefined;
-      const listed = (only ?? sequences?.get(sequence ?? 1))?.get(index);
-      if (!named && !listed) track.byIndex += 1;
+      const listed = named ? undefined : (only ?? sequences?.get(sequence))?.get(index);
+      if (listed) track.fromSequence += 1;
+      else if (!named) track.byIndex += 1;
       track.events.push({
         seconds: time / MA2_TICKS,
-        number: named?.[2] ?? listed?.number ?? String(index),
+        number: named ? String(Number(named[2])) : (listed?.number ?? String(index)),
         label: named ? ownLabel(named[1]) : (listed?.label ?? cueName),
       });
     }
@@ -109,8 +113,14 @@ function readTrack(
   return track;
 }
 
-/** The tracks with at least one cue to import; null when the text is not a grandMA2 timecode. */
-export function readGrandma2(text: string, sequences?: Ma2Sequences): Ma2File | null {
+/**
+ * The tracks with at least one cue to import; null when the text is not a grandMA2 timecode.
+ * `sequencesFor` gives the sequence file chosen for the track at a position, if any.
+ */
+export function readGrandma2(
+  text: string,
+  sequencesFor?: (position: number) => Ma2Sequences | undefined,
+): Ma2File | null {
   const element = root(text);
   const timecodes = element ? children(element, "Timecode") : [];
   if (timecodes.length === 0) return null;
@@ -123,7 +133,7 @@ export function readGrandma2(text: string, sequences?: Ma2Sequences): Ma2File | 
       position += 1;
       const object = children(element, "Object")[0]?.getAttribute("name") ?? "";
       const name = [show, object].filter((part) => part !== "").join(": ");
-      const track = readTrack(element, name, position, offset, sequences);
+      const track = readTrack(element, name, position, offset, sequencesFor?.(position));
       if (track.events.length > 0) tracks.push(track);
     }
   }

@@ -2137,12 +2137,14 @@ there is only the **Cue type when the file gives none** to choose.
 
 - Each `Goto` event becomes a cue. grandMA2 names the cue `<name> <number>`, or
   `Cue <number>` when it has no name, and Cuebo reads the number and the label from that.
-- Left out and counted: other events, such as `Go` or `Top` (*not a Goto or Go+*), and events
-  without a cue (*no cue to go to*).
+- Left out and counted: other events, such as `Go` or `Top` (*not a Goto*), and events without
+  a cue (*no cue to go to*). An event whose time, offset or sequence cannot be read counts as
+  *unreadable time*.
 - When a cue's number cannot be read from its name, the dialog says how many such events there
   are and takes the cue's place in the sequence as its number. **Choose Sequence File…** then
   reads a sequence that grandMA2 exported (`Export Sequence N "<file>"`) and takes the numbers
-  and names from it.
+  and names from it. The file belongs to the track it was chosen for. When it holds none of the
+  cues the events go to, the dialog says so.
 - With several tracks, in one timecode or more, choose one under **grandMA2 track**. Each is
   shown as *timecode name: track name*.
 - Times count in thirtieths of a second, whatever frame format the timecode shows, plus the

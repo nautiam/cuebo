@@ -251,10 +251,12 @@ function ImportActions({ count, onImport }: { count: number; onImport: () => voi
 function TimecodeForm<T extends Ma3Track>({
   tracks,
   trackLabel,
+  otherReason = "otherToken",
   notes,
 }: {
   tracks: readonly T[];
   trackLabel: string;
+  otherReason?: "otherToken" | "notGoto";
   notes: (track: T | undefined) => ReactNode;
 }) {
   const { t } = useTranslation();
@@ -280,7 +282,7 @@ function TimecodeForm<T extends Ma3Track>({
           {
             ...result.skipped,
             unreadable: result.skipped.unreadable + track.skipped.unreadable,
-            otherToken: track.skipped.otherToken,
+            [otherReason]: track.skipped.otherToken,
             noDestination: track.skipped.noDestination,
           },
           t,
@@ -340,35 +342,61 @@ function Ma3Form({ file }: { file: Ma3File }) {
 function Ma2Form({ text, file }: { text: string; file: Ma2File }) {
   const { t } = useTranslation();
   const { backend } = useServices();
-  const [sequences, setSequences] = useState<Ma2Sequences | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // By track position: a sequence file belongs to the track it was picked for.
+  const [picked, setPicked] = useState<ReadonlyMap<number, Ma2Sequences>>(new Map());
+  const [errors, setErrors] = useState<ReadonlyMap<number, string>>(new Map());
+  const [picking, setPicking] = useState(false);
   const tracks = useMemo(
-    () => (sequences ? (readGrandma2(text, sequences)?.tracks ?? file.tracks) : file.tracks),
-    [text, file, sequences],
+    () =>
+      picked.size === 0 ? file.tracks : (readGrandma2(text, (at) => picked.get(at))?.tracks ?? []),
+    [text, file, picked],
   );
-  const pickSequence = async () => {
+  const pickSequence = async (position: number) => {
+    const failed = (error: string | null) =>
+      setErrors((before) => {
+        const next = new Map(before);
+        if (error === null) next.delete(position);
+        else next.set(position, error);
+        return next;
+      });
+    setPicking(true);
     try {
       const path = await backend.pickTableToImport();
       if (path === null) return;
       const read = readGrandma2Sequence(await backend.readText(path));
-      setError(read ? null : t("import.ma2.notSequence"));
-      if (read) setSequences(read);
+      failed(read ? null : t("import.ma2.notSequence"));
+      if (read) setPicked((before) => new Map(before).set(position, read));
     } catch (reason) {
       const failure = toError(reason);
-      setError(errorText(failure, t(`errors.${failure.code}`)));
+      failed(errorText(failure, t(`errors.${failure.code}`)));
+    } finally {
+      setPicking(false);
     }
   };
   return (
     <TimecodeForm
       tracks={tracks}
       trackLabel={t("import.ma2.track")}
-      notes={(track) =>
-        track && (track.byIndex > 0 || sequences) ? (
+      otherReason="notGoto"
+      notes={(track) => {
+        if (!track) return null;
+        const chosen = picked.has(track.position);
+        const error = errors.get(track.position);
+        if (track.byIndex === 0 && !chosen) return null;
+        return (
           <>
             {track.byIndex > 0 ? (
               <p className="import-warning">{t("import.ma2.byIndex", { count: track.byIndex })}</p>
             ) : null}
-            <button type="button" className="button" onClick={() => void pickSequence()}>
+            {chosen && track.fromSequence === 0 ? (
+              <p className="import-warning">{t("import.ma2.noMatch")}</p>
+            ) : null}
+            <button
+              type="button"
+              className="button"
+              disabled={picking}
+              onClick={() => void pickSequence(track.position)}
+            >
               {t("import.ma2.pickSequence")}
             </button>
             {error ? (
@@ -377,8 +405,8 @@ function Ma2Form({ text, file }: { text: string; file: Ma2File }) {
               </p>
             ) : null}
           </>
-        ) : null
-      }
+        );
+      }}
     />
   );
 }

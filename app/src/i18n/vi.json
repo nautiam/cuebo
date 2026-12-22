@@ -655,6 +655,7 @@
       "hidden": "loại đang ẩn hoặc ngoài solo: {{count}}",
       "duplicate": "trùng loại và khung với cue khác: {{count}}",
       "otherToken": "không phải Goto hay Go+: {{count}}",
+      "notGoto": "không phải Goto: {{count}}",
       "noDestination": "không có cue đích: {{count}}"
     },
     "legacyEncoding": "File này không phải UTF-8 nên chữ có dấu có thể sai. Hãy lưu lại dạng “CSV UTF-8” trong bảng tính rồi nhập lại.",
@@ -675,6 +676,7 @@
       "byIndex_one": "{{count}} event không ghi số cue, nên vị trí của cue trong sequence được dùng làm số. Hãy chọn file sequence xuất từ bàn để đọc đúng số.",
       "byIndex_other": "{{count}} event không ghi số cue, nên vị trí của cue trong sequence được dùng làm số. Hãy chọn file sequence xuất từ bàn để đọc đúng số.",
       "pickSequence": "Chọn file sequence…",
+      "noMatch": "File sequence này không có cue nào mà các event trỏ tới.",
       "notSequence": "File này không phải sequence xuất từ grandMA2."
     }
   },
@@ -714,6 +716,7 @@
     "failed": "Không ghi được {{name}}: {{reason}}",
     "writtenBefore_one": "Đã ghi {{count}} file trước đó.",
     "writtenBefore_other": "Đã ghi {{count}} file trước đó.",
+    "halfPair": "{{name}} đã được ghi mà thiếu file này: đừng nhập file nào cho tới khi ghi được cả hai.",
     "keepOne": "Giữ nguyên",
     "pickFailed": "Hộp thoại chọn file lỗi: {{reason}}",
     "reaper": {
@@ -726,7 +729,7 @@
     },
     "grandma2": {
       "format": "grandMA2 (timecode XML)",
-      "hint": "Mỗi track hai file: sequence (Import At Sequence n, vào một sequence trống đặt ở executor 1.n), rồi timecode (Import At Timecode n). Event trỏ tới cue theo vị trí của cue trong sequence, nên sequence phải có đúng các số cue này."
+      "hint": "Mỗi track hai file. Import sequence At Sequence n, vào một sequence trống, rồi Assign Sequence n At Executor 1.n, rồi import timecode At Timecode n. Event trỏ tới cue theo vị trí của cue trong sequence, nên sequence phải có đúng các số cue này."
     },
     "grandma3": {
       "format": "grandMA3 (timecode XML)",

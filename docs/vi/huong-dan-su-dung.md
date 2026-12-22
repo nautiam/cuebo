@@ -2025,11 +2025,13 @@ File `.xml` do grandMA2 xuất bằng `Export Timecode N "<file>"` (nằm trong 
 
 - Mỗi event `Goto` thành một cue. grandMA2 đặt tên cue là `<tên> <số>`, hoặc `Cue <số>` khi cue
   không có tên, và Cuebo đọc số cue và nhãn từ đó.
-- Bị bỏ và có đếm: event loại khác, như `Go` hay `Top` (*không phải Goto hay Go+*), và event
-  không có cue (*không có cue đích*).
+- Bị bỏ và có đếm: event loại khác, như `Go` hay `Top` (*không phải Goto*), và event không có
+  cue (*không có cue đích*). Event có thời gian, offset hay sequence không đọc được thì tính là
+  *thời gian không đọc được*.
 - Khi không đọc được số cue từ tên, hộp thoại báo có bao nhiêu event như vậy và lấy vị trí của
   cue trong sequence làm số. Khi đó **Chọn file sequence…** đọc một sequence do grandMA2 xuất
-  (`Export Sequence N "<file>"`) và lấy số cùng tên cue từ đó.
+  (`Export Sequence N "<file>"`) và lấy số cùng tên cue từ đó. File đó chỉ dùng cho track đã
+  chọn nó. Khi file không có cue nào mà các event trỏ tới, hộp thoại báo điều đó.
 - Khi có nhiều track, trong một hay nhiều timecode, chọn một track ở **Track grandMA2**. Mỗi
   track hiện là *tên timecode: tên track*.
 - Thời gian tính bằng phần ba mươi giây, dù timecode hiển thị theo frame format nào, cộng

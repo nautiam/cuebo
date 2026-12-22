@@ -55,6 +55,17 @@ const ADDED = {
   html: ".html",
 } as const;
 
+/** `list` cut into what is written or kept together: one file, or a pair. */
+function units(list: readonly File[]): File[][] {
+  const cut: File[][] = [];
+  for (const file of list) {
+    const last = cut.at(-1)?.[0];
+    if (file.pair !== undefined && last?.pair === file.pair) cut.at(-1)?.push(file);
+    else cut.push([file]);
+  }
+  return cut;
+}
+
 function finishedFile(file: File, path: string) {
   close();
   useSession.setState({
@@ -215,20 +226,43 @@ function ExportForm() {
     written: File[],
   ): Promise<File[] | null> => {
     const clash: File[] = [];
-    for (const file of list) {
-      try {
-        await write(joinPath(folder, file.fileName), file, mode);
-        written.push(file);
-      } catch (reasonGiven) {
-        const failure = toError(reasonGiven);
-        if (mode === "create" && failure.code === "exists") clash.push(file);
-        else {
+    for (const unit of units(list)) {
+      if (mode === "create" && unit.length > 1 && (await anyThere(folder, unit))) {
+        clash.push(...unit);
+        continue;
+      }
+      const done: File[] = [];
+      for (const file of unit) {
+        try {
+          await write(joinPath(folder, file.fileName), file, mode);
+          written.push(file);
+          done.push(file);
+        } catch (reasonGiven) {
+          const failure = toError(reasonGiven);
+          if (mode === "create" && failure.code === "exists" && unit.length === 1) {
+            clash.push(file);
+            continue;
+          }
           fail(file.fileName, failure, written.length);
+          const [half] = done;
+          if (half)
+            setError((before) => `${before} ${t("export.halfPair", { name: half.fileName })}`);
           return null;
         }
       }
     }
     return clash;
+  };
+
+  // A file of a pair that cannot be read is taken as not there; "create" still guards it.
+  const anyThere = async (folder: string, unit: File[]) => {
+    for (const file of unit) {
+      try {
+        await backend.readText(joinPath(folder, file.fileName));
+        return true;
+      } catch {}
+    }
+    return false;
   };
 
   const toFolder = async (list: File[]) => {

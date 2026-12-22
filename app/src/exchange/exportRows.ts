@@ -64,8 +64,16 @@ export interface ExportOptions {
 
 /** A table, or text written as it is with the number of cues it holds. */
 export type ExportFile =
-  | { fileName: string; table: Table; text?: undefined; warnings?: undefined }
-  | { fileName: string; text: string; cues: number; warnings: string[]; table?: undefined };
+  | { fileName: string; table: Table; text?: undefined; warnings?: undefined; pair?: undefined }
+  | {
+      fileName: string;
+      text: string;
+      cues: number;
+      warnings: string[];
+      /** Files of one pair are written or kept together. */
+      pair?: number;
+      table?: undefined;
+    };
 
 /** The cues on the chosen tracks of the chosen types. */
 export function chosenCues(
@@ -125,8 +133,14 @@ export function exportFiles(
       const name = `${project} - ${safeFileName(track.name, "Track")} - grandMA2`;
       const { text, sequence, warnings } = grandma2Xml(doc, index, cues);
       return [
-        { fileName: `${name} TC${index + 1}.xml`, text, cues: cues.length, warnings },
-        { fileName: `${name} Seq${index + 1}.xml`, text: sequence, cues: 0, warnings: [] },
+        { fileName: `${name} TC${index + 1}.xml`, text, cues: cues.length, warnings, pair: index },
+        {
+          fileName: `${name} Seq${index + 1}.xml`,
+          text: sequence,
+          cues: 0,
+          warnings: [],
+          pair: index,
+        },
       ];
     });
   }

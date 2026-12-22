@@ -546,7 +546,7 @@ test("a grandMA2 timecode brings its Gotos in, numbered from the cue names", asy
   const dialog = await start(app, "keys", XML);
   expect(dialog.queryByRole("combobox", { name: "grandMA2 track" })).toBeNull();
   expect(dialog.queryByRole("button", { name: "Choose Sequence File…" })).toBeNull();
-  expect(status(dialog)).toBe("2 cues will be imported. Left out: not a Goto or Go+: 1.");
+  expect(status(dialog)).toBe("2 cues will be imported. Left out: not a Goto: 1.");
   await app.user.click(dialog.getByRole("button", { name: "Import" }));
   // Thirtieths: 70 is 2.33 s, frame 70 of the 30 fps sample track.
   expect(cues().map((cue) => [cue.frame, cue.number, cue.label])).toEqual([
@@ -582,9 +582,35 @@ test("without numbers in the names a grandMA2 sequence file gives them", async (
   await app.user.click(pick);
   await waitFor(() => expect(dialog.queryByText(/name no cue number/)).toBeNull());
   expect(dialog.queryByRole("alert")).toBeNull();
+  // The file was picked for S 1.2 and is not S 1.1's.
+  await app.user.selectOptions(choice, "Show: S 1.1");
+  expect(dialog.getByText(/1 event names no cue number/)).toBeTruthy();
+  expect(status(dialog)).toBe("1 cue will be imported.");
+  await app.user.selectOptions(choice, "Show: S 1.2");
   await app.user.click(dialog.getByRole("button", { name: "Import" }));
   expect(cues().map((cue) => [cue.frame, cue.number, cue.label])).toEqual([
     [30, "4", "Four"],
     [60, "7.5", ""],
   ]);
+});
+
+test("a grandMA2 sequence file that gives no number says so, and the button waits for its pick", async () => {
+  const app = await openXml(ma2(ma2Track("S 1.1", ma2Event(30, "Goto", "Intro", 3))));
+  await app.backend.writeText("/in/seq.xml", MA2_SEQUENCE, "replace");
+  const dialog = await start(app, "keys", XML);
+  const pick = dialog.getByRole("button", { name: "Choose Sequence File…" }) as HTMLButtonElement;
+  let answer: (path: string) => void = () => {};
+  vi.spyOn(app.backend, "pickTableToImport").mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = resolve;
+    }),
+  );
+  await app.user.click(pick);
+  expect(pick.disabled).toBe(true);
+  await act(async () => answer("/in/seq.xml"));
+  await waitFor(() => expect(pick.disabled).toBe(false));
+  expect(
+    dialog.getByText("This sequence file has none of the cues these events go to."),
+  ).toBeTruthy();
+  expect(dialog.getByText(/1 event names no cue number/)).toBeTruthy();
 });

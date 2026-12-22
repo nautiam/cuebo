@@ -642,6 +642,42 @@ test("grandMA2 writes a timecode and a sequence XML per track into a folder, wit
   expect(notice()).toBe("Exported 4 cues to 6 files in /out.");
 });
 
+test("a grandMA2 timecode and its sequence are kept or replaced together", async () => {
+  const backend = new MemoryBackend();
+  await backend.writeText("/out/a - T2 - grandMA2 TC2.xml", "old", "create");
+  const app = await open(backend);
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("radio", { name: "grandMA2 (timecode XML)" }));
+  backend.queuePick("/out");
+  await app.user.click(exportButton(dialog));
+  const ask = within(await screen.findByRole("dialog", { name: "Replace 2 files?" }));
+  await app.user.click(ask.getByRole("button", { name: "Keep them" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(backend.writtenText("/out/a - T2 - grandMA2 TC2.xml")).toBe("old");
+  expect(backend.writtenText("/out/a - T2 - grandMA2 Seq2.xml")).toBeUndefined();
+  expect(backend.writtenText("/out/a - T1 - grandMA2 Seq1.xml")).toContain("<Sequ");
+});
+
+test("a grandMA2 sequence that fails after its timecode was written says the pair is broken", async () => {
+  const backend = new MemoryBackend();
+  const write = backend.writeText.bind(backend);
+  vi.spyOn(backend, "writeText").mockImplementation((path, text, mode) =>
+    path.endsWith("Seq1.xml")
+      ? Promise.reject({ code: "io", message: "disk full" })
+      : write(path, text, mode),
+  );
+  const app = await open(backend);
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("radio", { name: "grandMA2 (timecode XML)" }));
+  backend.queuePick("/out");
+  await app.user.click(exportButton(dialog));
+  const alert = await dialog.findByRole("alert");
+  expect(alert.textContent).toContain("Could not write a - T1 - grandMA2 Seq1.xml");
+  expect(alert.textContent).toContain(
+    "a - T1 - grandMA2 TC1.xml was written without it: import neither until both are written.",
+  );
+});
+
 test("a grandMA3 file already in the folder is replaced only after a yes", async () => {
   const backend = new MemoryBackend();
   await backend.writeText("/out/a - T2 - grandMA3 TC2.xml", "old", "create");
