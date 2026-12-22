@@ -83,6 +83,9 @@ Cuebo mở ra màn hình khởi động với hai nút, một ô chọn và mộ
   vào một dự án để mở. Nếu file của nó không mở được nữa, thông báo về việc đó có nút
   **Bỏ khỏi danh sách**, nút này chỉ bỏ dự án khỏi danh sách, không xóa file.
 
+Khi đã cài Cuebo, bấm đúp vào một file `.cuebo` cũng mở nó trong Cuebo. Nếu Cuebo đang
+chạy, file mở trong cửa sổ đang mở, và Cuebo hỏi trước về thay đổi chưa lưu, như **Mở…**.
+
 ## Cửa sổ chính
 
 ```

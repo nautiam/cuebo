@@ -475,6 +475,25 @@ export class TauriBackend implements Backend {
     return () => void listening.then((unlisten) => unlisten());
   }
 
+  onProjectsToOpen(handler: (paths: string[]) => void): () => void {
+    let stopped = false;
+    const take = () => {
+      if (stopped) return;
+      call<string[]>("project_open_requested")
+        .then((paths) => {
+          if (!stopped && paths.length > 0) handler(paths);
+        })
+        .catch((reason) => console.error("project_open_requested", reason));
+    };
+    // Taken once listening, so that a path asked for in between is not missed.
+    const listening = listen("project://open-requested", take);
+    listening.then(take, (reason) => console.error("project://open-requested", reason));
+    return () => {
+      stopped = true;
+      void listening.then((unlisten) => unlisten()).catch(() => {});
+    };
+  }
+
   onMenuItem(handler: (id: string) => void): () => void {
     return subscribe<string>("menu://item", handler);
   }

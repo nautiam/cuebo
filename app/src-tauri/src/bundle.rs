@@ -117,6 +117,26 @@ fn the_linux_packages_need_alsa() {
 }
 
 #[test]
+fn the_linux_packages_teach_the_system_the_type_of_a_cuebo_file() {
+    // The deb and rpm write the type into the .desktop file only; the system learns which
+    // files have it from the shared MIME XML.
+    let conf = conf();
+    let association = &conf["bundle"]["fileAssociations"][0];
+    assert_eq!(association["ext"], serde_json::json!(["cuebo"]));
+    let mime = association["mimeType"].as_str().unwrap();
+    let xml = include_str!("../linux/cuebo.xml");
+    assert!(xml.contains(&format!("<mime-type type=\"{mime}\">")));
+    assert!(xml.contains("<glob pattern=\"*.cuebo\"/>"));
+    for format in ["deb", "rpm"] {
+        assert_eq!(
+            conf["bundle"]["linux"][format]["files"]["/usr/share/mime/packages/cuebo.xml"],
+            "linux/cuebo.xml",
+            "{format}"
+        );
+    }
+}
+
+#[test]
 fn the_packages_describe_cuebo_as_the_readme_does() {
     // Without one the deb says "(none)".
     let long = conf()["bundle"]["longDescription"]

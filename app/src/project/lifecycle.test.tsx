@@ -168,6 +168,30 @@ test("opening with unsaved changes asks first: Save, Don't Save, Cancel", async 
   expect(useDocument.getState().dirty).toBe(false);
 });
 
+test("a file the system asks to open opens as Open… does, asking first about unsaved changes", async () => {
+  const backend = await withRecents(["/shows/a.cuebo", "/shows/b.cuebo"]);
+  const { user } = await startApp(backend);
+  const pick = vi.spyOn(backend, "pickProjectToOpen");
+  act(() => backend.requestOpen(["/shows/a.cuebo"]));
+  await screen.findByTestId("track-panel");
+  expect(useSession.getState().path).toBe("/shows/a.cuebo");
+
+  edit();
+  act(() => backend.requestOpen(["/shows/b.cuebo"]));
+  await user.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(useSession.getState().path).toBe("/shows/a.cuebo");
+  expect(useDocument.getState().document.tracks).toHaveLength(1);
+
+  act(() => backend.requestOpen(["/shows/b.cuebo"]));
+  await user.click(await screen.findByRole("button", { name: "Don't Save" }));
+  await waitFor(() => expect(useSession.getState().path).toBe("/shows/b.cuebo"));
+
+  act(() => backend.requestOpen(["/shows/gone.cuebo"]));
+  expect((await screen.findByRole("alert")).textContent).toContain("gone.cuebo");
+  expect(useSession.getState().path).toBe("/shows/b.cuebo");
+  expect(pick).not.toHaveBeenCalled();
+});
+
 test("closing the window with unsaved changes is held until answered", async () => {
   const { user, backend } = await startApp();
   expect(await backend.requestClose()).toBe(true);

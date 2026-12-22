@@ -9,20 +9,23 @@ mod log;
 mod main_window;
 mod menu;
 mod meter;
+mod opened;
 mod osc_in;
 mod settings;
 mod video;
+
+use std::path::Path;
 
 use tauri::utils::config::Csp;
 use tauri::Manager;
 
 pub fn run() {
     log::on_panic();
-    // The first plugin, as its docs ask, so it runs before any other. The path a second
-    // start is given is not opened, since Cuebo reads no path from argv yet.
+    // The first plugin, as its docs ask, so it runs before any other.
     let mut builder =
-        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            main_window::bring_to_front(app)
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            main_window::bring_to_front(app);
+            opened::request(app, opened::projects_in_args(&argv, Path::new(&cwd)));
         }));
     // Windows and Linux keep their bare window: a menu there would add a menu bar.
     if cfg!(target_os = "macos") {
@@ -48,6 +51,7 @@ pub fn run() {
         .manage(videos)
         .manage(video::window::VideoFeedState::default())
         .manage(meter::MeterWatch::default())
+        .manage(opened::Requested::default())
         .on_window_event(|window, event| {
             video::window::on_window_event(window, event);
             meter::on_window_event(window, event);
@@ -66,10 +70,14 @@ pub fn run() {
             app.manage(commands::LtcScans::default());
             app.manage(commands::Analyses::default());
             app.manage(commands::MediaWindows::default());
+            let args: Vec<_> = std::env::args_os().collect();
+            let cwd = std::env::current_dir().unwrap_or_default();
+            opened::request(handle, opened::projects_in_args(&args, &cwd));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::project_open,
+            opened::project_open_requested,
             commands::project_save,
             commands::project_backup,
             commands::backup_folder,
@@ -129,6 +137,11 @@ pub fn run() {
         .build(context)
         .expect("Cuebo could not start");
     app.run(|app, event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = &event {
+            let paths = urls.iter().filter_map(|url| url.to_file_path().ok());
+            opened::request(app, opened::projects_in(paths));
+        }
         if let tauri::RunEvent::Exit = event {
             if let Some(host) = app.try_state::<audio::AudioHost>() {
                 host.shutdown();

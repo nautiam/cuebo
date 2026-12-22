@@ -128,13 +128,12 @@ below is done in the code; none of it has been tried on real hardware yet.
 
 Left for after 0.1.0:
 
-- **Opening a `.cuebo` file with a double click.** The installers would declare the file
-  type (on Linux with a MIME type of its own). Cuebo would then open the file it is given:
-  through the system's open event on macOS and from the command line on Windows and Linux,
-  asking first about unsaved changes, as **Open…** does. A second double click while Cuebo
-  runs should open the file in the window already open, not in a second Cuebo. A second
-  start already brings that window to the front through `tauri-plugin-single-instance`, and
-  gets the path in its arguments; only passing the path on is left.
+- **Opening a `.cuebo` file with a double click**: done in the code; not yet tried. The
+  installers declare the file type (on Linux with a MIME type of its own,
+  `application/x-cuebo-project`). Cuebo opens the file it is given, through the system's
+  open event on macOS and from the command line on Windows and Linux, asking first about
+  unsaved changes, as **Open…** does. A second double click while Cuebo runs opens the file
+  in the window already open, passed on by `tauri-plugin-single-instance`.
 - **AppImage or Flatpak for other Linux distributions**, with the source of the bundled LGPL
   libraries attached.
 - **Real-time priority for the timecode threads on macOS.** The threads that send MTC, OSC

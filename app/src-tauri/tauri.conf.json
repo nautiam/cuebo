@@ -29,6 +29,19 @@
     "active": true,
     "targets": ["deb", "rpm", "nsis", "msi", "app", "dmg"],
     "category": "Music",
+    "fileAssociations": [
+      {
+        "ext": ["cuebo"],
+        "name": "Cuebo project",
+        "description": "Cuebo project",
+        "mimeType": "application/x-cuebo-project",
+        "role": "Editor",
+        "exportedType": {
+          "identifier": "io.github.nautiam.cuebo.project",
+          "conformsTo": ["public.data"]
+        }
+      }
+    ],
     "publisher": "Hoang Anh Tuan",
     "copyright": "Copyright (C) 2026 Hoang Anh Tuan",
     "shortDescription": "Place cues on music and send timecode.",
@@ -51,8 +64,14 @@
       }
     },
     "linux": {
-      "deb": { "depends": ["libasound2"] },
-      "rpm": { "depends": ["alsa-lib"] }
+      "deb": {
+        "depends": ["libasound2"],
+        "files": { "/usr/share/mime/packages/cuebo.xml": "linux/cuebo.xml" }
+      },
+      "rpm": {
+        "depends": ["alsa-lib"],
+        "files": { "/usr/share/mime/packages/cuebo.xml": "linux/cuebo.xml" }
+      }
     },
     "icon": [
       "icons/32x32.png",

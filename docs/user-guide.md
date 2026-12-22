@@ -80,6 +80,10 @@ Cuebo opens on a start screen with two buttons, a choice and a list:
   Click one to open it. If its file cannot be opened any more, the message that says so
   has **Remove from list**, which takes it off the list; it does not delete the file.
 
+Double-clicking a `.cuebo` file also opens it in Cuebo, once Cuebo is installed. If Cuebo
+is already running, the file opens in the window already open, and Cuebo first asks about
+unsaved changes, as **Open…** does.
+
 ## The main window
 
 ```

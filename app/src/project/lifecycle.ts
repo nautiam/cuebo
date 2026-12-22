@@ -280,6 +280,10 @@ export function createLifecycle(backend: Backend) {
       backend.onFilesDropped((paths) => {
         if (useSession.getState().screen === "project" && !editsLocked()) addTracksFromFiles(paths);
       }),
+      backend.onProjectsToOpen((paths) => {
+        const path = paths.at(-1);
+        if (path !== undefined) void openProject(path);
+      }),
     ];
     updateTitle();
     return () => {
