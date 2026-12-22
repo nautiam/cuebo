@@ -146,6 +146,11 @@ export function CueList() {
       ...tail,
     ];
   }, [cells]);
+  // The box keeps a cue an edit has just taken out of the search.
+  const only = useMemo(() => {
+    const id = selectedIds.length === 1 ? selectedIds[0] : undefined;
+    return id === undefined ? undefined : doc.cues.find((cue) => cue.id === id);
+  }, [doc, selectedIds]);
   const current = useCurrentIndex(transport, cues, track);
   const currentId = cues[current]?.id ?? null;
   // The grid's one Tab stop: the cell last walked to, else TIME of the current cue.
@@ -154,7 +159,7 @@ export function CueList() {
   const stopId = kept?.cueId ?? currentId ?? cueIds[0] ?? null;
   const stopColumn: Column = kept?.column ?? "time";
   const focusStop = useRef(false);
-  const noteBox = useRef<HTMLTextAreaElement>(null);
+  const noteBox = useRef<HTMLTextAreaElement | null>(null);
 
   useLayoutEffect(() => {
     if (!list) {
@@ -287,6 +292,16 @@ export function CueList() {
       ?.focus();
   }, [kept]);
 
+  // The box takes room from the list: the row it is for stays in view.
+  const boxFor = only?.id ?? null;
+  const hadBox = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the box appearing scrolls
+  useLayoutEffect(() => {
+    const appeared = boxFor !== null && !hadBox.current;
+    hadBox.current = boxFor !== null;
+    if (appeared && list) showRow(list, latest.current.cueIds.indexOf(boxFor), rowHeight);
+  }, [boxFor]);
+
   // The browser clamps the position of a list that got shorter, not always with a scroll event.
   // biome-ignore lint/correctness/useExhaustiveDependencies: these are what change the clamp
   useLayoutEffect(() => {
@@ -366,7 +381,6 @@ export function CueList() {
   // The Tab stop's row stays drawn, or Tab would pass the grid by.
   const stopIndex = stopId ? cueIds.indexOf(stopId) : -1;
   const plan = renderPlan(range, cues.length, [editingIndex, stopIndex]);
-  const only = selectedIds.length === 1 ? cues.find((cue) => cue.id === selectedIds[0]) : undefined;
   return (
     <>
       {search !== null ? (
@@ -438,7 +452,7 @@ export function CueList() {
                   columns={columns}
                   current={cue.id === currentId}
                   selected={selectedSet.has(cue.id)}
-                  editingCell={editing?.cueId === cue.id ? editing.cell : null}
+                  editingCell={editing?.cueId === cue.id && !editing.box ? editing.cell : null}
                   stop={cue.id === stopId ? stopColumn : null}
                   register={register}
                   onCellKey={cellKey}
@@ -459,7 +473,16 @@ export function CueList() {
         ) : null}
       </div>
       {only ? (
-        <CueDetails cue={only} locked={types.get(only.typeId)?.locked ?? false} noteRef={noteBox} />
+        <CueDetails
+          cue={only}
+          locked={types.get(only.typeId)?.locked ?? false}
+          noteRef={noteBox}
+          onDone={(field) => {
+            const row = rows.current.get(only.id);
+            const at = row?.querySelector<HTMLElement>(`[data-cell="${field}"]`);
+            (at ?? row?.querySelector<HTMLElement>('[data-cell="time"]'))?.focus();
+          }}
+        />
       ) : null}
     </>
   );
@@ -662,7 +685,9 @@ function CellEditor({ cue, cell, label, opened: shown, onMove }: CellEditorProps
   const hint = cell === "osc" ? cellProblem(t, draft) : null;
   const save = () => {
     const text = input.current?.value ?? "";
-    return text === opened ? null : commitCell(cue.id, cell, text);
+    // The other selected cues may not have this type yet.
+    const several = cell === "type" && useDocument.getState().selectedCueIds.length >= 2;
+    return text === opened && !several ? null : commitCell(cue.id, cell, text);
   };
   const from = { cueId: cue.id, cell };
   // The first cue of its type has nothing to follow.

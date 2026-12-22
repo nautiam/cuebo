@@ -24,7 +24,8 @@ export type CueCell =
 interface CueSessionState {
   /** null when not in solo; an empty list is solo with nothing chosen. */
   solo: string[] | null;
-  editing: { cueId: string; cell: CueCell } | null;
+  /** `box` when the typing is in the details box under the list, not in a cell. */
+  editing: { cueId: string; cell: CueCell; box?: true } | null;
   /** The text the cue list is searched for; null when the search box is closed. */
   search: string | null;
   /** Counts the requests to put the keyboard in the search box. */
@@ -39,6 +40,11 @@ export const useCueSession = create<CueSessionState>(() => ({
   searchAsked: 0,
 }));
 
+const folded = (search: string | null) => foldText(search?.trim() ?? "");
+
+const holds = (cue: Cue, wanted: string) =>
+  [cue.label, cue.note, cue.number ?? ""].some((text) => foldText(text).includes(wanted));
+
 /** The cues the cue list shows: the track's listed cues holding the searched text. */
 export function tableCues(
   document: ProjectDocument,
@@ -47,11 +53,8 @@ export function tableCues(
   search: string | null,
 ): readonly Cue[] {
   const cues = trackCues(document, trackId, solo);
-  const wanted = foldText(search?.trim() ?? "");
-  if (wanted === "") return cues;
-  return cues.filter((cue) =>
-    [cue.label, cue.note, cue.number ?? ""].some((text) => foldText(text).includes(wanted)),
-  );
+  const wanted = folded(search);
+  return wanted === "" ? cues : cues.filter((cue) => holds(cue, wanted));
 }
 
 /** The cues the cue list shows now. */
@@ -89,12 +92,15 @@ export function exitSolo(): void {
   useCueSession.setState({ solo: null });
 }
 
-// The cell must be on screen: a listed cue of an unlocked type, in a shown column.
-function canEdit(cueId: string, cell: CueCell): boolean {
+// The cell must be on screen: a listed cue of an unlocked type, in a shown column. The details
+// box shows the label and note of a listed cue the search may hide.
+function canEdit(cueId: string, cell: CueCell, box = false, cues = shownCues()): boolean {
   if (editsLocked()) return false;
-  const { document } = useDocument.getState();
-  const cue = shownCues().find((candidate) => candidate.id === cueId);
+  const { document, selectedTrackId } = useDocument.getState();
+  const listed = box ? trackCues(document, selectedTrackId, useCueSession.getState().solo) : cues;
+  const cue = listed.find((candidate) => candidate.id === cueId);
   if (!cue || document.cueTypes.find((type) => type.id === cue.typeId)?.locked) return false;
+  if (box) return cell === "label" || cell === "note";
   // A TC cue has no delay to type; a follow-on cue's time comes from the cue it follows.
   if (cell === "trigDelay" && cue.trigger === null) return false;
   if (cell === "time") return cue.trigger === null;
@@ -115,20 +121,31 @@ function resume(): void {
   if (transport?.getState().status === "paused") transport.play();
 }
 
-/** Opens a cell for typing; pauses playback if the settings say so. False when it cannot open. */
+/**
+ * Opens a cell, or with `box` a field of the details box, for typing; pauses playback if the
+ * settings say so. A search that hides the cell's cue is cleared first. False when it cannot open.
+ */
 export function beginEdit(
   cueId: string,
   cell: CueCell,
   reach: Pick<Services, "transport">,
+  box = false,
 ): boolean {
-  if (!canEdit(cueId, cell)) return false;
+  if (!canEdit(cueId, cell, box)) {
+    const { document, selectedTrackId } = useDocument.getState();
+    const unsearched = trackCues(document, selectedTrackId, useCueSession.getState().solo);
+    if (useCueSession.getState().search === null || !canEdit(cueId, cell, box, unsearched)) {
+      return false;
+    }
+    useCueSession.setState({ search: null });
+  }
   const { transport } = reach;
   const pause = useSettings.getState().settings.cues.pauseWhileLabelling;
   if (pause && transport.getState().status === "playing") {
     transport.pause();
     pausedFor = transport;
   }
-  useCueSession.setState({ editing: { cueId, cell } });
+  useCueSession.setState({ editing: box ? { cueId, cell, box } : { cueId, cell } });
   return true;
 }
 
@@ -147,7 +164,9 @@ export function activeCue(cues: readonly Cue[], frame: number): Cue | undefined 
 
 function dropStaleEdit(): void {
   const { editing } = useCueSession.getState();
-  if (editing && !canEdit(editing.cueId, editing.cell)) useCueSession.setState({ editing: null });
+  if (editing && !canEdit(editing.cueId, editing.cell, editing.box)) {
+    useCueSession.setState({ editing: null });
+  }
 }
 
 // Cues of types out of solo are not shown, so they must not stay selected either.
@@ -157,6 +176,25 @@ function trimSelection(): void {
   const store = useDocument.getState();
   const typeOf = new Map(store.document.cues.map((cue) => [cue.id, cue.typeId]));
   const kept = store.selectedCueIds.filter((id) => solo.includes(typeOf.get(id) ?? ""));
+  if (kept.length !== store.selectedCueIds.length) store.selectCues(kept, store.cueAnchorId);
+}
+
+// A selected cue the search hides would still be deleted, cut or moved. One picked on the
+// waveform is left alone; `before` limits the drop to cues an edit just took out of the search.
+function trimToSearch(before?: ProjectDocument): void {
+  const wanted = folded(useCueSession.getState().search);
+  const store = useDocument.getState();
+  if (wanted === "" || store.selectedCueIds.length === 0) return;
+  // The details box keeps the one cue it shows.
+  if (before && store.selectedCueIds.length === 1) return;
+  const was = new Map(before?.cues.map((cue) => [cue.id, cue]));
+  const now = new Map(store.document.cues.map((cue) => [cue.id, cue]));
+  const kept = store.selectedCueIds.filter((id) => {
+    const cue = now.get(id);
+    if (!cue || holds(cue, wanted)) return true;
+    const old = was.get(id);
+    return before !== undefined && !(old && holds(old, wanted));
+  });
   if (kept.length !== store.selectedCueIds.length) store.selectCues(kept, store.cueAnchorId);
 }
 
@@ -173,13 +211,17 @@ useCueSession.subscribe((state, previous) => {
     trimSelection();
     dropStaleEdit();
   }
-  if (state.search !== previous.search) dropStaleEdit();
+  if (state.search !== previous.search) {
+    trimToSearch();
+    dropStaleEdit();
+  }
   if (previous.editing && !state.editing) resume();
 });
 useDocument.subscribe((state, previous) => {
   if (state.selectedTrackId !== previous.selectedTrackId) exitSolo();
   if (state.document.cueTypes !== previous.document.cueTypes) dropMissingTypes();
   if (state.selectedCueIds !== previous.selectedCueIds) trimSelection();
+  if (state.document !== previous.document) trimToSearch(previous.document);
   if (state.document !== previous.document || state.selectedTrackId !== previous.selectedTrackId) {
     dropStaleEdit();
   }

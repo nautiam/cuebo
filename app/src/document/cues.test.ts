@@ -14,6 +14,7 @@ import {
   setCueType,
   updateCue,
 } from "./cues";
+import { resolveFollowers } from "./followers";
 import type { Cue, CueType, FrameRate, ProjectDocument, Track } from "./model";
 
 function ids(prefix = "n") {
@@ -407,4 +408,34 @@ test("a follow-on cue keeps its time under its new type, or becomes a TC cue wit
     "sound",
   );
   expect(alone.cues.find((one) => one.id === "f")).toMatchObject({ frame: 60, trigger: null });
+});
+
+test("a follow-on cue whose delay cannot hold it under its new type becomes a TC cue in place", () => {
+  const before = doc([
+    cue("s1", 0, "sound", { fadeUp: 10 }),
+    cue("l1", 0, "light"),
+    cue("f", 60, "light", { trigger: { kind: "afterPrevious", delaySeconds: 2 } }),
+  ]);
+  const after = resolveFollowers(before, setCueType(before, ["f"], "sound"));
+  expect(after.cues.find((one) => one.id === "f")).toMatchObject({
+    typeId: "sound",
+    frame: 60,
+    trigger: null,
+  });
+});
+
+test("a follow-on cue of the new type follows the retyped cue; one left behind becomes TC", () => {
+  const before = doc([
+    cue("s1", 0, "sound"),
+    cue("sf", 90, "sound", { trigger: { kind: "withPrevious", delaySeconds: 3 } }),
+    cue("l1", 0, "light"),
+    cue("x", 30, "light"),
+    cue("lf", 60, "light", { trigger: { kind: "withPrevious", delaySeconds: 1 } }),
+  ]);
+  const after = resolveFollowers(before, setCueType(before, ["x"], "sound"));
+  const of = (id: string) => after.cues.find((one) => one.id === id);
+  expect(of("x")).toMatchObject({ typeId: "sound", frame: 30 });
+  // sf now follows x, 3 s after it.
+  expect(of("sf")).toMatchObject({ frame: 120, trigger: { kind: "withPrevious" } });
+  expect(of("lf")).toMatchObject({ frame: 60, trigger: null });
 });

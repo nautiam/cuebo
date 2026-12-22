@@ -1833,8 +1833,12 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
   loại mới, thành một bước undo. Loại đã khóa không có trong danh sách. Cue giữ thời điểm,
   số, nhãn, fade, ghi chú và lệnh OSC riêng; ô OSC để trống thì từ đó gửi lệnh của loại mới.
   Cue mà loại mới đã có một cue ở cùng thời điểm thì giữ nguyên. Cue nối tiếp vẫn ở chỗ cũ
-  và đi theo cue ngay trước nó trong loại mới, không có thì thành cue TC. Cue sang một loại
-  đang ẩn trên track này thì biến khỏi bảng.
+  và đi theo cue ngay trước nó trong loại mới; không có cue đó, hoặc không độ trễ nào từ 0
+  đến 3600 giây giữ được nó ở chỗ cũ (ví dụ cue trước có fade dài), thì nó thành cue TC. Các
+  cue nối tiếp khác theo luật thường, đi theo cue ngay trước nó cùng loại: cue từng đi theo
+  cue vừa đổi trong loại cũ thành cue TC tại chỗ, còn cue của loại mới nằm sau nó thì giờ
+  đi theo nó và dời theo độ trễ của mình. Cue sang một loại đang ẩn trên track này thì biến
+  khỏi bảng.
 - **FADE** nhận số giây: `2` là fade lên trong 2 giây, `1/2` là lên 1 giây và xuống 2 giây,
   `+` là fade tới cue kế cùng loại. Dấu phẩy thập phân cũng dùng được. Fade dài tối đa 3600
   giây; dài hơn thì bị từ chối với lời *Fade dài tối đa 3600 giây.*
@@ -1845,10 +1849,14 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
   tính là d: `dao cu` tìm ra *Đạo cụ*. Không còn cue nào khớp thì bảng báo vậy. Ô tìm còn
   hiện khi còn chữ; Esc xóa chữ, đóng ô và đưa bàn phím về bảng. Chỉ bảng bị lọc: dạng sóng,
   Timeline Breakdown và việc xuất cue vẫn có mọi cue. Khi đang tìm, Ctrl+A (Cmd+A) chỉ chọn
-  các cue đang hiện trong bảng, và `10+1` trong ô CUE chỉ đánh số các cue đó.
+  các cue đang hiện trong bảng, và `10+1` trong ô CUE chỉ đánh số các cue đó. Khi bắt đầu tìm,
+  các cue đang chọn mà bảng ẩn đi thì thôi được chọn. Thả cue, phím `L` hay `F`, hoặc bấm đúp
+  vào ghim, cho một cue đang bị ẩn vì tìm, sẽ xóa chữ tìm trước.
 - Khi đúng một cue được chọn, khung dưới bảng hiện **NHÃN** và trọn **GHI CHÚ** của nó. Ghi
   chú có thể nhiều dòng: Enter xuống dòng. Bấm ra ngoài ô, hoặc Ctrl+Enter (Cmd+Enter trên
   Mac), để áp dụng thành một bước undo; với nhãn thì Enter cũng áp dụng. Esc trả lại chữ cũ.
+  Esc, Enter và Ctrl+Enter đưa bàn phím về dòng của cue. Chọn cue khác thì chữ đã gõ vẫn được
+  giữ, và *Tạm dừng khi đặt nhãn* cũng dừng nhạc khi bạn gõ ở đây, như trong một ô.
   Cue của loại đã khóa thì hai ô chỉ đọc. Trong bảng, xuống dòng của ghi chú hiện thành dấu
   cách, và Enter, F2 hay bấm đúp vào ô GHI CHÚ đó sẽ mở ghi chú trong khung để giữ các dòng;
   Tab đi qua ô đó. Notes Overlay hiện ghi chú theo từng dòng và file CSV giữ các dòng; file

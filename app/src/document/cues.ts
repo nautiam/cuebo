@@ -282,7 +282,7 @@ export function setCueType(
     const of = followers.filter((cue) => cue.trigger?.kind === kind).map((cue) => cue.id);
     for (const [id, gap] of followerGaps(retyped, of, kind)) gaps.set(id, gap);
   }
-  return {
+  const anchored = {
     ...retyped,
     cues: retyped.cues.map((cue) => {
       if (!moving.has(cue.id) || !cue.trigger) return cue;
@@ -292,6 +292,16 @@ export function setCueType(
         trigger: delaySeconds === undefined ? null : { ...cue.trigger, delaySeconds },
       };
     }),
+  };
+  // A delay cut to fit (0 at least, 3600 at most) would move the cue: it stays put, as a TC cue.
+  const placed = new Map(resolveFollowers(doc, anchored).cues.map((cue) => [cue.id, cue.frame]));
+  const drifted = new Set(
+    followers.filter((cue) => placed.get(cue.id) !== cue.frame).map((cue) => cue.id),
+  );
+  if (drifted.size === 0) return anchored;
+  return {
+    ...anchored,
+    cues: anchored.cues.map((cue) => (drifted.has(cue.id) ? { ...cue, trigger: null } : cue)),
   };
 }
 

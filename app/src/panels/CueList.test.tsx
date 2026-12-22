@@ -858,3 +858,125 @@ test("while searching, numbering down the list numbers only the cues it shows", 
   expect(["a", "b", "c"].map((id) => cueOf(id)?.number)).toEqual(["10", null, "11"]);
   act(() => useCueSession.setState({ search: null }));
 });
+
+const boxField = (name: string) =>
+  within(details() as HTMLElement).getByRole<HTMLInputElement & HTMLTextAreaElement>("textbox", {
+    name,
+  });
+
+test("a search drops the cues it hides from the selection, so Delete takes only the one shown", async () => {
+  const { grid, user } = await showList([
+    ["a", 30, 0, { label: "Go" }],
+    ["b", 60, 0, { label: "Stop" }],
+    ["c", 90, 0, { label: "Hold" }],
+  ]);
+  cell(grid, "a", "label").focus();
+  await user.keyboard("{Control>}a{/Control}");
+  expect(selected()).toEqual(["a", "b", "c"]);
+  act(() => useCueSession.setState({ search: "stop" }));
+  expect(selected()).toEqual(["b"]);
+  cell(grid, "b", "label").focus();
+  await user.keyboard("{Delete}");
+  expect(useDocument.getState().document.cues.map((cue) => cue.id)).toEqual(["a", "c"]);
+  act(() => useCueSession.setState({ search: null }));
+});
+
+test("text typed in the box is kept when another cue gets selected without leaving the field", async () => {
+  const { user } = await showList([
+    ["a", 30],
+    ["b", 60],
+  ]);
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  await user.click(boxField("NOTE"));
+  await user.keyboard("kept");
+  act(() => useDocument.getState().selectCues(["b"], "b"));
+  expect(cueOf("a")?.note).toBe("kept");
+  expect(boxField("NOTE").value).toBe("");
+  act(() => useDocument.getState().undo());
+  expect(cueOf("a")?.note).toBe("");
+});
+
+test("focusing and leaving a note with CR LF line breaks changes nothing", async () => {
+  const { user } = await showList([["a", 30, 0, { note: "one\r\ntwo" }]]);
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  const before = useDocument.getState().history;
+  await user.click(boxField("NOTE"));
+  await user.click(boxField("LABEL"));
+  await user.click(document.body);
+  expect(useDocument.getState().history).toBe(before);
+  expect(cueOf("a")?.note).toBe("one\r\ntwo");
+});
+
+test("a drop while searching for something else clears the search and opens the label", async () => {
+  const { grid, user } = await showList([["a", 30, 0, { label: "Go" }]]);
+  await act(() => updateSection("cues", { labelOnCreate: true }));
+  act(() => useCueSession.setState({ search: "go" }));
+  (document.activeElement as HTMLElement | null)?.blur();
+  await user.keyboard("2");
+  expect(useCueSession.getState().search).toBeNull();
+  expect(within(grid).getByRole("textbox", { name: "LABEL" })).toBeTruthy();
+});
+
+test("renaming the found cue so it no longer matches keeps its box", async () => {
+  const { user } = await showList([
+    ["a", 30, 0, { label: "Go" }],
+    ["b", 60, 0, { label: "Stop" }],
+  ]);
+  act(() => useCueSession.setState({ search: "go" }));
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  await user.click(boxField("LABEL"));
+  await user.keyboard("{Control>}a{/Control}Wash{Enter}");
+  expect(cueOf("a")?.label).toBe("Wash");
+  expect(selected()).toEqual(["a"]);
+  expect(boxField("LABEL").value).toBe("Wash");
+  act(() => useCueSession.setState({ search: null }));
+});
+
+test("the box appearing scrolls the selected row into view", async () => {
+  viewport(300);
+  const { grid } = await showList(manyRows(5000));
+  act(() => useDocument.getState().selectCues(["c100"], "c100"));
+  expect(details()).not.toBeNull();
+  expect(listOf(grid).scrollTop).toBe(HEAD + 101 * ROW - 300);
+});
+
+test("with several cues selected, choosing the edited cue's own type still gives it to the others", async () => {
+  const { grid, user } = await showList([
+    ["a", 30, 1],
+    ["b", 60, 0],
+  ]);
+  const types = useDocument.getState().document.cueTypes;
+  act(() => useDocument.getState().selectCues(["a", "b"], "a"));
+  cell(grid, "a", "type").focus();
+  await user.keyboard("{Enter}{Enter}");
+  expect(cueOf("b")?.typeId).toBe(types[1]?.id);
+});
+
+test("Escape, Enter or Ctrl+Enter in the box puts the keyboard back on the row's cell", async () => {
+  const { grid, user } = await showList([["a", 30]]);
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  await user.click(boxField("NOTE"));
+  await user.keyboard("x{Escape}");
+  expect(document.activeElement).toBe(cell(grid, "a", "note"));
+  await user.click(boxField("NOTE"));
+  await user.keyboard("y{Control>}{Enter}{/Control}");
+  expect(cueOf("a")?.note).toBe("y");
+  expect(document.activeElement).toBe(cell(grid, "a", "note"));
+  await user.click(boxField("LABEL"));
+  await user.keyboard("Go{Enter}");
+  expect(cueOf("a")?.label).toBe("Go");
+  expect(document.activeElement).toBe(cell(grid, "a", "label"));
+});
+
+test("typing in the box pauses playback while labelling, and plays again after", async () => {
+  const { user, transport } = await showList([["a", 30]]);
+  await act(() => updateSection("cues", { pauseWhileLabelling: true }));
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  act(() => transport.play());
+  await user.click(boxField("NOTE"));
+  expect(transport.getState().status).toBe("paused");
+  await user.keyboard("cue");
+  await user.click(document.body);
+  expect(cueOf("a")?.note).toBe("cue");
+  expect(transport.getState().status).toBe("playing");
+});

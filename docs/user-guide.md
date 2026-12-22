@@ -1938,8 +1938,11 @@ plays the list scrolls to keep it in view.
   The cue keeps its time, number, label, fade, note and its own OSC message; an empty OSC
   cell now sends the message of the new type. A cue whose new type already has a cue at the
   same time stays as it was. A follow-on cue stays where it is and follows the cue before it
-  in its new type, or becomes a TC cue if there is none. A cue of a type hidden on this
-  track leaves the list.
+  in its new type; with none, or when no delay from 0 to 3600 seconds keeps it there (a
+  long fade before it, say), it becomes a TC cue. The other follow-on cues go by the usual
+  rule, the cue right before them of their type: one that followed the changed cue in its
+  old type becomes a TC cue where it is, and one of the new type that comes after it now
+  follows it and moves with its delay. A cue of a type hidden on this track leaves the list.
 - **FADE** takes seconds: `2` fades up in 2 seconds, `1/2` fades up in 1 and down in 2,
   and `+` fades to the next cue of the same type. A comma works as the decimal point. A
   fade lasts at most 3600 seconds; a longer one is refused with *A fade can last up to 3600
@@ -1952,12 +1955,16 @@ plays the list scrolls to keep it in view.
   matter, and đ counts as d: `dao cu` finds *Đạo cụ*. With no cue left the list says so.
   The box stays while it has text; Escape clears it, closes it and puts the keyboard back
   in the list. Only the list is searched: the waveform, Timeline Breakdown and exports keep
-  every cue. While searching, Ctrl+A (Cmd+A) selects only the cues the list shows, and
-  `10+1` in CUE numbers only those.
+  every cue. A search lets go of the selected cues it hides, and while searching, Ctrl+A
+  (Cmd+A) selects only the cues the list shows and `10+1` in CUE numbers only those.
+  Dropping a cue, `L` or `F`, or a double-click on a pin, for a cue the search hides, clears
+  the search first.
 - With one cue selected, a box under the list shows its **LABEL** and its whole **NOTE**. The
   note can take several lines: Enter starts a new one. Clicking outside a field, or Ctrl+Enter
   (Cmd+Enter on a Mac), applies it as one undo step; Enter applies the label too. Escape puts
-  the old text back. For a cue of a locked type both fields are read only. In the list a
+  the old text back. Escape, Enter and Ctrl+Enter put the keyboard back on the cue's row.
+  Selecting another cue keeps what was typed, and *Pause while labelling* pauses playback
+  while you type here, as in a cell. For a cue of a locked type both fields are read only. In the list a
   note's line breaks read as spaces, and Enter, F2 or a double-click on that NOTE cell opens
   the note in the box instead, so its lines are kept; Tab passes over that cell. The Notes
   Overlay shows the note on its lines and a CSV file keeps them; a TAB or MagicQ file writes
