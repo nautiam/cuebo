@@ -1705,11 +1705,10 @@ template…** và **Sửa mọi track…** bị tắt.
 
 Tắt Show Mode khi nhạc đang phát thì hỏi trước: *Tắt Show Mode khi đang phát?*,
 với **Tắt** và **Hủy**. Đóng cửa sổ hay thoát khi nhạc đang phát trong Show Mode thì
-hỏi *Thoát khi đang phát?*, trước câu hỏi về thay đổi chưa lưu nếu có. Bấm đúp một file
-`.cuebo` khi đang ở Show Mode, dù nhạc có phát hay không, thì hỏi *Mở dự án khác khi đang ở
-Show Mode?*, cũng trước câu hỏi về thay đổi chưa lưu; **Mở…** trong menu dự án không hỏi câu
-này. **Hủy** là nút đang
-giữ bàn phím, nên nhấn Enter là ở lại.
+hỏi *Thoát khi đang phát?*, trước câu hỏi về thay đổi chưa lưu nếu có. Bấm đúp một
+file `.cuebo` khi đang ở Show Mode, dù nhạc có phát hay không, thì hỏi *Mở dự án khác
+khi đang ở Show Mode?*, cũng trước câu hỏi về thay đổi chưa lưu; **Mở…** trong menu dự
+án không hỏi câu này. **Hủy** là nút đang giữ bàn phím, nên nhấn Enter là ở lại.
 
 Show Mode lúc đầu không có phím. Để gán, mở **Cài đặt > Phím tắt** và bấm vào
 *Bật hoặc tắt Show Mode* (xem [Đổi phím](#đổi-phím)).

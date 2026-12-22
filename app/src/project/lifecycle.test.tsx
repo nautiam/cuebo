@@ -220,20 +220,40 @@ test("a path that is not Unicode is named as not opened", async () => {
 });
 
 test("a file asked for while another open waits for an answer is not opened", async () => {
-  const backend = await withRecents(["/shows/a.cuebo", "/shows/b.cuebo"]);
+  const backend = await withRecents(["/shows/a.cuebo", "/shows/b.cuebo", "/shows/c.cuebo"]);
   const { user } = await startApp(backend);
   const pick = vi.spyOn(backend, "pickProjectToOpen");
   await user.click(screen.getByRole("button", { name: /a\.cuebo/ }));
   await screen.findByTestId("track-panel");
   edit();
+  backend.queuePick("/shows/c.cuebo");
   await chooseFromMenu(user, "Open…");
   await screen.findByRole("dialog");
   act(() => backend.requestOpen(["/shows/b.cuebo"]));
   expect((await screen.findByRole("status")).textContent).toContain("b.cuebo was not opened");
   await user.click(screen.getByRole("button", { name: "Don't Save" }));
-  await waitFor(() => expect(pick).toHaveBeenCalledTimes(1));
-  expect(useSession.getState().path).toBe("/shows/a.cuebo");
+  await waitFor(() => expect(useSession.getState().path).toBe("/shows/c.cuebo"));
+  expect(pick).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("dialog")).toBeNull();
+  // The open that went through does not wipe the notice of the one that did not.
+  expect((await screen.findByRole("status")).textContent).toContain("b.cuebo was not opened");
+});
+
+test("a file asked for while the changed-file question is open is not opened", async () => {
+  const backend = await withRecents(["/shows/a.cuebo"]);
+  backend.seedProject("/shows/b.cuebo", sampleProject(["/m/x.wav", "/m/y.wav", "/m/z.wav"]));
+  const { user } = await startApp(backend);
+  await user.click(screen.getByRole("button", { name: /a\.cuebo/ }));
+  await screen.findByTestId("track-panel");
+  backend.seedProject("/shows/a.cuebo", sampleProject(["/m/x.wav"]));
+  await chooseFromMenu(user, "Save");
+  const dialog = await screen.findByRole("dialog", { name: "a.cuebo was changed outside Cuebo" });
+  act(() => backend.requestOpen(["/shows/b.cuebo"]));
+  await user.click(within(dialog).getByRole("button", { name: "Overwrite" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(useSession.getState().path).toBe("/shows/a.cuebo");
+  expect(await tracksIn(backend, "/shows/a.cuebo")).toBe(0);
+  expect((await screen.findByRole("status")).textContent).toContain("b.cuebo was not opened");
 });
 
 test("opening closes the dialogs of the project before", async () => {

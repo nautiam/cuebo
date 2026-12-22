@@ -41,8 +41,11 @@ function sendsOscNotice(): Notice | null {
 
 export function createLifecycle(backend: Backend) {
   let pendingAnswer: Promise<boolean> | null = null;
-  // Opens, new projects, closes and quits under way: one answer must not release two of them.
+  // Opens, new projects, closes, quits and the changed-file question under way: one answer
+  // must not release two of them.
   let acting = 0;
+  // A file not opened while acting: the action that ends may clear the notice that says so.
+  let dropped: string | null = null;
   let writing = 0;
   // Raised as another document replaces this one: a save still running must not mark it saved.
   let generation = 0;
@@ -70,6 +73,10 @@ export function createLifecycle(backend: Backend) {
         return await run(...args);
       } finally {
         acting -= 1;
+        if (acting === 0 && dropped !== null) {
+          if (useSession.getState().notice === null) info("project.openBusy", { name: dropped });
+          dropped = null;
+        }
       }
     };
   }
@@ -126,7 +133,8 @@ export function createLifecycle(backend: Backend) {
     }
   }
 
-  async function askChanged(path: string): Promise<boolean> {
+  // Acting: a file opened while it is asked would be what Overwrite writes over this one.
+  const askChanged = acts(async (path: string): Promise<boolean> => {
     // One question at a time: a second would leave the first unanswered, and a quit waiting on it.
     if (useSession.getState().changed) return false;
     const answer = await new Promise<ChangedAnswer>((resolve) => {
@@ -135,7 +143,7 @@ export function createLifecycle(backend: Backend) {
     useSession.setState({ changed: null });
     if (answer === "overwrite") return write(path);
     return answer === "saveAs" ? saveAs() : false;
-  }
+  });
 
   async function save(): Promise<boolean> {
     const { path, stamp } = useSession.getState();
@@ -264,6 +272,7 @@ export function createLifecycle(backend: Backend) {
     const name = backend.fileName(first);
     if (acting > 0 || useShowMode.getState().asking) {
       info("project.openBusy", { name });
+      if (acting > 0) dropped = name;
       return;
     }
     const others = paths.length - 1 + unreadable.length;

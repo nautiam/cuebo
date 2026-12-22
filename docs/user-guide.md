@@ -1801,10 +1801,10 @@ Tracks…** are off in the project menu.
 Turning Show Mode off while the music plays asks first: *Turn off Show Mode while
 playing?*, with **Turn Off** and **Cancel**. Closing the window or quitting while the
 music plays in Show Mode asks *Quit while playing?*, before the question about unsaved
-changes if there is one. Double-clicking a `.cuebo` file in Show Mode, playing or not, asks
-*Open another project in Show Mode?*, also before the question about unsaved changes;
-**Open…** in the project menu does not ask it. **Cancel** is the button that has the keyboard, so Enter keeps
-you where you are.
+changes if there is one. Double-clicking a `.cuebo` file in Show Mode, playing or not,
+asks *Open another project in Show Mode?*, also before the question about unsaved
+changes; **Open…** in the project menu does not ask it. **Cancel** is the button that has
+the keyboard, so Enter keeps you where you are.
 
 Show Mode has no key at first. To give it one, open **Settings > Shortcuts** and click
 *Turn Show Mode on or off* (see [Changing keys](#changing-keys)).

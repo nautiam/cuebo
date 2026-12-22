@@ -60,7 +60,8 @@ export function editsLocked(): boolean {
 }
 
 function ask(kind: ShowQuestion): Promise<boolean> {
-  if (open) return open;
+  // Another question's answer must not release this one: Open must not also quit.
+  if (open) return useShowMode.getState().asking?.kind === kind ? open : Promise.resolve(false);
   const question = new Promise<boolean>((resolve) => {
     const answer = (ok: boolean) => {
       open = null;
