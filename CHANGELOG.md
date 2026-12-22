@@ -7,11 +7,24 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
+Still early and not yet ready for a show: read *Not yet tried* and *Known limits* in the
+notes of 0.1.0 before you rely on it.
+
 ### Added
 
 - **Save** no longer writes over a project file that another program or computer changed
   since Cuebo opened or last saved it. Cuebo asks first: **Overwrite**, **Save As…** or
   **Cancel**. A save over OSC writes nothing then and shows the message instead.
+- Export a timecode XML file for grandMA3, one per track. Record the cues on the desk
+  before you import it: an event whose cue is missing loses its link. Tried on grandMA3
+  onPC 2.5.1.1.
+- Send cues to ETC Eos from the Export dialog, over OSC on TCP 3037: enter the address and
+  port, then **Send**. The result and any errors show in the dialog. Not yet tried on a
+  real Eos or on Nomad.
+- Warnings, for Eos and grandMA3, when a track is 29.97 drop-frame and when two cues on a
+  track share a number.
 
 ## [0.2.0] - 2026-12-22
 
@@ -1302,6 +1315,7 @@ that were never released. It is kept for reference; a new user does not need it.
   address and whose URL holds the token made at that start, and only for the files the open
   project registered. A URL holds no file path.
 
-[Unreleased]: https://github.com/nautiam/cuebo/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/nautiam/cuebo/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/nautiam/cuebo/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/nautiam/cuebo/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/nautiam/cuebo/releases/tag/v0.1.0
