@@ -59,6 +59,7 @@ const CODES: readonly BackendErrorCode[] = [
   "notFound",
   "unreachable",
   "notLive",
+  "noReply",
 ];
 
 function toBackendError(reason: unknown): BackendError {

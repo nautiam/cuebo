@@ -68,6 +68,7 @@ const SHOWN_ERRORS = 5;
 function warningText(t: TFunction, warning: string) {
   const [kind, ...rest] = warning.split(":");
   if (kind === "drop-frame") return t("export.warnings.dropFrame", { track: rest.join(":") });
+  if (kind !== "duplicate-number") return warning;
   const number = rest.pop();
   return t("export.warnings.duplicate", { track: rest.join(":"), number });
 }
@@ -278,13 +279,15 @@ function ExportForm() {
       setError(parts.join(" "));
     } catch (reasonGiven) {
       const failure = toError(reasonGiven);
-      setError(
+      const sentence =
         failure.code === "unreachable"
           ? t("export.eos.unreachable", { host, port })
           : failure.code === "notLive"
             ? t("export.eos.notLive")
-            : failure.message,
-      );
+            : failure.code === "noReply"
+              ? t("export.eos.noReply", { host, port })
+              : t("export.eos.stopped", { host });
+      setError(errorText(failure, sentence));
     } finally {
       setBusy(false);
     }
@@ -366,7 +369,10 @@ function ExportForm() {
             type="button"
             className="button button-primary"
             disabled={
-              busy || (eos ? target.host.trim() === "" || toSend.length === 0 : files.length === 0)
+              busy ||
+              (eos
+                ? target.host.trim() === "" || (built?.messages.length ?? 0) === 0
+                : files.length === 0)
             }
             onClick={() => void (eos ? send() : run())}
           >
@@ -419,7 +425,11 @@ function ExportForm() {
                 type="radio"
                 name="export-format"
                 checked={format === choice}
-                onChange={() => setFormat(choice)}
+                disabled={busy}
+                onChange={() => {
+                  setFormat(choice);
+                  setError(null);
+                }}
               />
               {choice === "csv" || choice === "tab"
                 ? t(`export.formats.${choice}`)

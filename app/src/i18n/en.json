@@ -712,7 +712,9 @@
       "errorsMore": "The console answered: {{list}} and {{count}} more.",
       "incomplete": "Not every reply from the console was read.",
       "unreachable": "Could not reach {{host}}:{{port}}.",
-      "notLive": "The console did not switch to Live; close Blind and try again."
+      "notLive": "The console did not switch to Live; close Blind and try again.",
+      "noReply": "{{host}}:{{port}} accepted the connection but did not answer as an Eos console.",
+      "stopped": "Sending to {{host}} stopped; some commands may already be on the console."
     },
     "warnings": {
       "dropFrame": "Track {{track}} is 29.97 drop-frame; Eos event lists only run at 24, 25 or 30, so it is sent at 30.",

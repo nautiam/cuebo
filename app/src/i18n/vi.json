@@ -712,7 +712,9 @@
       "errorsMore": "Bàn báo lỗi: {{list}} và {{count}} lỗi khác.",
       "incomplete": "Chưa đọc hết các trả lời của bàn.",
       "unreachable": "Không kết nối được tới {{host}}:{{port}}.",
-      "notLive": "Bàn không chuyển sang Live; hãy tắt Blind rồi thử lại."
+      "notLive": "Bàn không chuyển sang Live; hãy tắt Blind rồi thử lại.",
+      "noReply": "{{host}}:{{port}} nhận kết nối nhưng không trả lời như một bàn Eos.",
+      "stopped": "Việc gửi tới {{host}} bị dừng giữa chừng; có thể một số lệnh đã tới bàn."
     },
     "warnings": {
       "dropFrame": "Track {{track}} chạy 29.97 drop-frame; event list của Eos chỉ chạy 24, 25 hoặc 30, nên track được gửi ở 30.",

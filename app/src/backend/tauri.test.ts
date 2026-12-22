@@ -882,7 +882,7 @@ test("an Eos send reports what came back, or why it could not reach a Live conso
     complete: true,
   });
   expect(invoke).toHaveBeenLastCalledWith("eos_send", { host: "10.0.0.5", port: 3037, messages });
-  for (const code of ["unreachable", "notLive", "invalid", "io"]) {
+  for (const code of ["unreachable", "notLive", "noReply", "invalid", "io"]) {
     vi.mocked(invoke).mockRejectedValueOnce({ code, message: "m" });
     await expect(backend.eosSend("10.0.0.5", 3037, messages)).rejects.toEqual({
       code,

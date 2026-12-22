@@ -557,7 +557,8 @@ export type BackendErrorCode =
   | "busy"
   | "notFound"
   | "unreachable"
-  | "notLive";
+  | "notLive"
+  | "noReply";
 
 export interface TableWriteOptions {
   /** A UTF-8 byte-order mark at the start. Not given: yes for commas (for spreadsheets), no for tabs. */
@@ -1073,6 +1074,7 @@ const CODES_WITH_DETAIL: readonly BackendErrorCode[] = [
   "invalid",
   "decode",
   "unsupportedMedia",
+  "unreachable",
 ];
 
 /** The backend's own message when it adds something to the translated sentence, else "". */
