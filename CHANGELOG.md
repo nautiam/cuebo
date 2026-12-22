@@ -9,6 +9,13 @@ builds of `main` come from CI.
 
 ### Added
 
+- **Export Cues** can write a timecode for grandMA2: for each track a sequence file and a
+  timecode file, imported with `Import … At Sequence` and `Import … At Timecode`. grandMA2
+  points an event at a cue by its place in the sequence, so the sequence file holds exactly the
+  exported cue numbers. Tried on grandMA2 onPC 3.9.63.11.
+- **Import Cues…** also reads a timecode that grandMA2 exported: each `Goto` becomes a cue,
+  with the cue number and name grandMA2 wrote. When the number is missing, a sequence that
+  grandMA2 exported can give it. Other events are counted and left out.
 - **Export Cues** can write a printable cue sheet (HTML): open it in a web browser, then
   print it or save it as PDF. Each track starts on a new page, with time, cue, type, label,
   fade and note.

@@ -1,0 +1,22 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml-stylesheet type="text/xsl" href="styles/sequ@html@default.xsl"?>
+<?xml-stylesheet type="text/xsl" href="styles/sequ@executorsheet.xsl" alternate="yes"?>
+<?xml-stylesheet type="text/xsl" href="styles/sequ@trackingsheet.xsl" alternate="yes"?>
+<MA xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://schemas.malighting.de/grandma2/xml/MA" xsi:schemaLocation="http://schemas.malighting.de/grandma2/xml/MA http://schemas.malighting.de/grandma2/xml/3.9.63/MA.xsd" major_vers="3" minor_vers="9" stream_vers="63">
+	<Info datetime="2026-12-22T23:16:20" showfile="cuebo_tc_sample" />
+	<Sequ index="0" name="Cuebo track 1" timecode_slot="255" forced_position_mode="0">
+		<Cue xsi:nil="true" />
+		<Cue index="1">
+			<Number number="1" sub_number="0" />
+			<CuePart index="0" name="Mo dau" />
+		</Cue>
+		<Cue index="2">
+			<Number number="2" sub_number="500" />
+			<CuePart index="0" name="Verse 2" />
+		</Cue>
+		<Cue index="3">
+			<Number number="3" sub_number="0" />
+			<CuePart index="0" name="Điệp khúc" />
+		</Cue>
+	</Sequ>
+</MA>

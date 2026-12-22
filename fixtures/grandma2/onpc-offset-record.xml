@@ -1,0 +1,24 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml-stylesheet type="text/xsl" href="styles/timecode@sheet.xsl"?>
+<MA xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://schemas.malighting.de/grandma2/xml/MA" xsi:schemaLocation="http://schemas.malighting.de/grandma2/xml/MA http://schemas.malighting.de/grandma2/xml/3.9.63/MA.xsd" major_vers="3" minor_vers="9" stream_vers="63">
+	<Info datetime="2026-12-23T04:53:07" showfile="cuebo_tc_sample" />
+	<Timecode index="30" name="Offset rec" lenght="3000" offset="54000" frame_format="30 FPS">
+		<Track index="0" active="true" expanded="true">
+			<Object name="Cuebo track 1 1.1">
+				<No>30</No>
+				<No>1</No>
+				<No>1</No>
+				<No>1</No>
+			</Object>
+			<SubTrack index="0">
+				<Event index="0" time="107" command="Goto" pressed="true" step="2">
+					<Cue name="Verse 2 2.5">
+						<No>1</No>
+						<No>1</No>
+						<No>2</No>
+					</Cue>
+				</Event>
+			</SubTrack>
+		</Track>
+	</Timecode>
+</MA>

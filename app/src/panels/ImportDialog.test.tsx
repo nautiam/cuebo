@@ -500,7 +500,7 @@ test.each([
   [
     "XML that is not a grandMA3 timecode",
     "<Project><Cue/></Project>",
-    "This file is not a grandMA3 timecode export.",
+    "This file is not a grandMA2 or grandMA3 timecode export.",
   ],
   [
     "a timecode with no event that goes to a cue",
@@ -516,7 +516,99 @@ test.each([
 test("a grandMA3 file that cannot be read shows the backend detail", async () => {
   const app = await open(null);
   const dialog = await start(app, "keys", XML);
-  expect((await dialog.findByRole("alert")).textContent).toBe(
-    `The file could not be read or written. No such file: ${XML}`,
+  expect((await dialog.findByRole("alert")).textContent).toBe("The file was not found.");
+});
+
+const ma2 = (...tracks: string[]) =>
+  `\uFEFF<?xml version="1.0" encoding="utf-8"?>\n<MA xmlns="http://schemas.malighting.de/grandma2/xml/MA" major_vers="3" minor_vers="9" stream_vers="63"><Timecode index="0" name="Show">${tracks.join("")}</Timecode></MA>`;
+
+const ma2Track = (object: string, ...events: string[]) =>
+  `<Track index="0"><Object name="${object}"><No>30</No><No>1</No><No>1</No><No>1</No></Object><SubTrack index="0">${events.join("")}</SubTrack></Track>`;
+
+const ma2Event = (time: number, command: string, cue: string, step: number) =>
+  `<Event time="${time}" command="${command}" step="${step}"><Cue name="${cue}"><No>1</No><No>1</No><No>${step}</No></Cue></Event>`;
+
+const MA2_SEQUENCE = `<?xml version="1.0" encoding="utf-8"?><MA xmlns="http://schemas.malighting.de/grandma2/xml/MA"><Sequ index="0" name="S"><Cue index="1"><Number number="4" sub_number="0" /><CuePart index="0" name="Four" /></Cue><Cue index="2"><Number number="7" sub_number="500" /><CuePart index="0" name="" /></Cue></Sequ></MA>`;
+
+test("a grandMA2 timecode brings its Gotos in, numbered from the cue names", async () => {
+  const app = await openXml(
+    ma2(
+      ma2Track(
+        "S 1.1",
+        ma2Event(30, "Goto", "Mở đầu 1", 1),
+        ma2Event(45, "Go", "Mở đầu 1", 1),
+        ma2Event(70, "Goto", "2.5", 2),
+      ),
+    ),
   );
+  const dialog = await start(app, "keys", XML);
+  expect(dialog.queryByRole("combobox", { name: "grandMA2 track" })).toBeNull();
+  expect(dialog.queryByRole("button", { name: "Choose Sequence File…" })).toBeNull();
+  expect(status(dialog)).toBe("2 cues will be imported. Left out: not a Goto: 1.");
+  await app.user.click(dialog.getByRole("button", { name: "Import" }));
+  // Thirtieths: 70 is 2.33 s, frame 70 of the 30 fps sample track.
+  expect(cues().map((cue) => [cue.frame, cue.number, cue.label])).toEqual([
+    [30, "1", "Mở đầu"],
+    [70, "2.5", ""],
+  ]);
+});
+
+test("without numbers in the names a grandMA2 sequence file gives them", async () => {
+  const app = await openXml(
+    ma2(
+      ma2Track("S 1.1", ma2Event(30, "Goto", "Intro", 1)),
+      ma2Track("S 1.2", ma2Event(30, "Goto", "A", 1), ma2Event(60, "Goto", "B", 2)),
+    ),
+  );
+  await app.backend.writeText("/in/seq.xml", MA2_SEQUENCE, "replace");
+  await app.backend.writeText("/in/not.xml", ma2(), "replace");
+  const dialog = await start(app, "keys", XML);
+  const choice = dialog.getByRole("combobox", { name: "grandMA2 track" }) as HTMLSelectElement;
+  expect(Array.from(choice.options).map((option) => option.textContent)).toEqual([
+    "Show: S 1.1",
+    "Show: S 1.2",
+  ]);
+  await app.user.selectOptions(choice, "Show: S 1.2");
+  expect(dialog.getByText(/2 events name no cue number/)).toBeTruthy();
+  const pick = dialog.getByRole("button", { name: "Choose Sequence File…" });
+  app.backend.queuePick("/in/not.xml");
+  await app.user.click(pick);
+  expect((await dialog.findByRole("alert")).textContent).toBe(
+    "This file is not a grandMA2 sequence export.",
+  );
+  app.backend.queuePick("/in/seq.xml");
+  await app.user.click(pick);
+  await waitFor(() => expect(dialog.queryByText(/name no cue number/)).toBeNull());
+  expect(dialog.queryByRole("alert")).toBeNull();
+  // The file was picked for S 1.2 and is not S 1.1's.
+  await app.user.selectOptions(choice, "Show: S 1.1");
+  expect(dialog.getByText(/1 event names no cue number/)).toBeTruthy();
+  expect(status(dialog)).toBe("1 cue will be imported.");
+  await app.user.selectOptions(choice, "Show: S 1.2");
+  await app.user.click(dialog.getByRole("button", { name: "Import" }));
+  expect(cues().map((cue) => [cue.frame, cue.number, cue.label])).toEqual([
+    [30, "4", "Four"],
+    [60, "7.5", ""],
+  ]);
+});
+
+test("a grandMA2 sequence file that gives no number says so, and the button waits for its pick", async () => {
+  const app = await openXml(ma2(ma2Track("S 1.1", ma2Event(30, "Goto", "Intro", 3))));
+  await app.backend.writeText("/in/seq.xml", MA2_SEQUENCE, "replace");
+  const dialog = await start(app, "keys", XML);
+  const pick = dialog.getByRole("button", { name: "Choose Sequence File…" }) as HTMLButtonElement;
+  let answer: (path: string) => void = () => {};
+  vi.spyOn(app.backend, "pickTableToImport").mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = resolve;
+    }),
+  );
+  await app.user.click(pick);
+  expect(pick.disabled).toBe(true);
+  await act(async () => answer("/in/seq.xml"));
+  await waitFor(() => expect(pick.disabled).toBe(false));
+  expect(
+    dialog.getByText("This sequence file has none of the cues these events go to."),
+  ).toBeTruthy();
+  expect(dialog.getByText(/1 event names no cue number/)).toBeTruthy();
 });

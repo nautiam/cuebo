@@ -391,7 +391,7 @@ test("table and folder pickers filter by file type", async () => {
   expect(open).toHaveBeenLastCalledWith({
     multiple: false,
     filters: [
-      { name: "Table or grandMA3 timecode", extensions: ["csv", "tsv", "tab", "txt", "xml"] },
+      { name: "Table or grandMA timecode", extensions: ["csv", "tsv", "tab", "txt", "xml"] },
     ],
   });
 

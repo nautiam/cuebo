@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   type Backend,
@@ -15,8 +15,15 @@ import { useCueSession } from "../cues/session";
 import { hiddenTypeIds, shownTypes } from "../document/cueQueries";
 import { useDocument } from "../document/store";
 import {
+  type Ma2File,
+  type Ma2Sequences,
+  readGrandma2,
+  readGrandma2Sequence,
+} from "../exchange/grandma2Import";
+import {
   MA3_MAPPING_COLUMNS,
   type Ma3File,
+  type Ma3Track,
   ma3Rows,
   readGrandma3,
 } from "../exchange/grandma3Import";
@@ -43,20 +50,28 @@ export function ImportDialog() {
   return open ? <ImportFlow /> : null;
 }
 
-type Failure = BackendError | "empty" | "notMa3" | "noMa3Events";
+type Failure = BackendError | "empty" | "notMa" | "noMaEvents";
 
 type Loaded =
   | { state: "reading" }
   | { state: "failed"; error: Failure }
   | { state: "ready"; table: Table }
-  | { state: "ma3"; file: Ma3File };
+  | { state: "ma3"; file: Ma3File }
+  | { state: "ma2"; text: string; file: Ma2File };
 
 async function load(backend: Backend, path: string): Promise<Loaded> {
   if (/\.xml$/i.test(path)) {
-    const file = readGrandma3(await backend.readText(path));
-    if (!file) return { state: "failed", error: "notMa3" };
-    if (file.tracks.length === 0) return { state: "failed", error: "noMa3Events" };
-    return { state: "ma3", file };
+    const text = await backend.readText(path);
+    const ma3 = readGrandma3(text);
+    const ma2 = ma3 ? null : readGrandma2(text);
+    const loaded: Loaded | null = ma3
+      ? { state: "ma3", file: ma3 }
+      : ma2
+        ? { state: "ma2", text, file: ma2 }
+        : null;
+    if (!loaded) return { state: "failed", error: "notMa" };
+    if (loaded.file.tracks.length === 0) return { state: "failed", error: "noMaEvents" };
+    return loaded;
   }
   const table = await backend.readTable(path);
   return table.rows.length === 0 ? { state: "failed", error: "empty" } : { state: "ready", table };
@@ -90,6 +105,7 @@ function ImportFlow() {
   if (loaded.state === "reading") return null;
   if (loaded.state === "failed") return <ImportFailed error={loaded.error} />;
   if (loaded.state === "ma3") return <Ma3Form file={loaded.file} />;
+  if (loaded.state === "ma2") return <Ma2Form text={loaded.text} file={loaded.file} />;
   return <ImportForm table={loaded.table} />;
 }
 
@@ -97,9 +113,13 @@ const close = () => useUi.setState({ importOpen: false });
 
 const FAILURE_KEYS = {
   empty: "import.empty",
-  notMa3: "import.ma3.notMa3",
-  noMa3Events: "import.ma3.noEvents",
+  notMa: "import.ma.notTimecode",
+  noMaEvents: "import.ma.noEvents",
 } as const;
+
+// The shared notFound sentence is about audio files.
+const readFailure = (error: BackendError, t: TFunction) =>
+  errorText(error, error.code === "notFound" ? t("import.notFound") : t(`errors.${error.code}`));
 
 function ImportFailed({ error }: { error: Failure }) {
   const { t } = useTranslation();
@@ -114,9 +134,7 @@ function ImportFailed({ error }: { error: Failure }) {
       }
     >
       <p className="field-error" role="alert">
-        {typeof error === "string"
-          ? t(FAILURE_KEYS[error])
-          : errorText(error, t(`errors.${error.code}`))}
+        {typeof error === "string" ? t(FAILURE_KEYS[error]) : readFailure(error, t)}
       </p>
     </Modal>
   );
@@ -232,12 +250,22 @@ function ImportActions({ count, onImport }: { count: number; onImport: () => voi
   );
 }
 
-function Ma3Form({ file }: { file: Ma3File }) {
+function TimecodeForm<T extends Ma3Track>({
+  tracks,
+  trackLabel,
+  otherReason = "otherToken",
+  notes,
+}: {
+  tracks: readonly T[];
+  trackLabel: string;
+  otherReason?: "otherToken" | "notGoto";
+  notes: (track: T | undefined) => ReactNode;
+}) {
   const { t } = useTranslation();
   const [{ target, types, usable }] = useState(importSnapshot);
   const [choice, setChoice] = useState(0);
   const [typeId, setTypeId] = useState(usable[0]?.id ?? "");
-  const track = file.tracks[choice] ?? file.tracks[0];
+  const track = tracks[choice] ?? tracks[0];
   const mapping: ImportMapping = useMemo(
     () => ({ header: false, columns: MA3_MAPPING_COLUMNS, timeFormat: "timecode", typeId }),
     [typeId],
@@ -256,7 +284,7 @@ function Ma3Form({ file }: { file: Ma3File }) {
           {
             ...result.skipped,
             unreadable: result.skipped.unreadable + track.skipped.unreadable,
-            otherToken: track.skipped.otherToken,
+            [otherReason]: track.skipped.otherToken,
             noDestination: track.skipped.noDestination,
           },
           t,
@@ -272,12 +300,11 @@ function Ma3Form({ file }: { file: Ma3File }) {
       onCancel={close}
       actions={<ImportActions count={count} onImport={run} />}
     >
-      {file.oldVersion ? <p className="import-warning">{t("import.ma3.oldVersion")}</p> : null}
-      {file.tracks.length > 1 ? (
+      {tracks.length > 1 ? (
         <label className="field">
-          {t("import.ma3.track")}
+          {trackLabel}
           <select value={choice} onChange={(event) => setChoice(Number(event.target.value))}>
-            {file.tracks.map((one, index) => (
+            {tracks.map((one, index) => (
               <option key={one.position} value={index}>
                 {one.name === "" ? t("import.ma3.trackN", { n: one.position }) : one.name}
               </option>
@@ -285,9 +312,7 @@ function Ma3Form({ file }: { file: Ma3File }) {
           </select>
         </label>
       ) : null}
-      {track && track.goPlus > 0 ? (
-        <p className="import-warning">{t("import.ma3.goPlus", { count: track.goPlus })}</p>
-      ) : null}
+      {notes(track)}
       {usable.length > 0 ? (
         <div className="import-options">
           <TypeChoice usable={usable} value={typeId} onChange={setTypeId} />
@@ -295,6 +320,96 @@ function Ma3Form({ file }: { file: Ma3File }) {
       ) : null}
       {usable.length === 0 ? <NoType /> : <ImportCount count={count} details={details} />}
     </Modal>
+  );
+}
+
+function Ma3Form({ file }: { file: Ma3File }) {
+  const { t } = useTranslation();
+  return (
+    <TimecodeForm
+      tracks={file.tracks}
+      trackLabel={t("import.ma3.track")}
+      notes={(track) => (
+        <>
+          {file.oldVersion ? <p className="import-warning">{t("import.ma3.oldVersion")}</p> : null}
+          {track && track.goPlus > 0 ? (
+            <p className="import-warning">{t("import.ma3.goPlus", { count: track.goPlus })}</p>
+          ) : null}
+        </>
+      )}
+    />
+  );
+}
+
+function Ma2Form({ text, file }: { text: string; file: Ma2File }) {
+  const { t } = useTranslation();
+  const { backend } = useServices();
+  // By track position: a sequence file belongs to the track it was picked for.
+  const [picked, setPicked] = useState<ReadonlyMap<number, Ma2Sequences>>(new Map());
+  const [errors, setErrors] = useState<ReadonlyMap<number, string>>(new Map());
+  const [picking, setPicking] = useState(false);
+  const tracks = useMemo(
+    () =>
+      picked.size === 0 ? file.tracks : (readGrandma2(text, (at) => picked.get(at))?.tracks ?? []),
+    [text, file, picked],
+  );
+  const pickSequence = async (position: number) => {
+    const failed = (error: string | null) =>
+      setErrors((before) => {
+        const next = new Map(before);
+        if (error === null) next.delete(position);
+        else next.set(position, error);
+        return next;
+      });
+    setPicking(true);
+    try {
+      const path = await backend.pickTableToImport();
+      if (path === null) return;
+      const read = readGrandma2Sequence(await backend.readText(path));
+      failed(read ? null : t("import.ma2.notSequence"));
+      if (read) setPicked((before) => new Map(before).set(position, read));
+    } catch (reason) {
+      const failure = toError(reason);
+      failed(readFailure(failure, t));
+    } finally {
+      setPicking(false);
+    }
+  };
+  return (
+    <TimecodeForm
+      tracks={tracks}
+      trackLabel={t("import.ma2.track")}
+      otherReason="notGoto"
+      notes={(track) => {
+        if (!track) return null;
+        const chosen = picked.has(track.position);
+        const error = errors.get(track.position);
+        if (track.byIndex === 0 && !chosen) return null;
+        return (
+          <>
+            {track.byIndex > 0 ? (
+              <p className="import-warning">{t("import.ma2.byIndex", { count: track.byIndex })}</p>
+            ) : null}
+            {chosen && track.fromSequence === 0 ? (
+              <p className="import-warning">{t("import.ma2.noMatch")}</p>
+            ) : null}
+            <button
+              type="button"
+              className="button"
+              disabled={picking}
+              onClick={() => void pickSequence(track.position)}
+            >
+              {t("import.ma2.pickSequence")}
+            </button>
+            {error ? (
+              <p className="field-error" role="alert">
+                {error}
+              </p>
+            ) : null}
+          </>
+        );
+      }}
+    />
   );
 }
 

@@ -156,7 +156,7 @@ test("MemoryBackend keeps written tables and can be seeded with one", async () =
   const table = { delimiter: "semicolon" as const, rows: [["a", "b"], ["1"]] };
   backend.seedTable("/in/cues.csv", table);
   expect(await backend.readTable("/in/cues.csv")).toEqual(table);
-  await expect(backend.readTable("/in/none.csv")).rejects.toMatchObject({ code: "io" });
+  await expect(backend.readTable("/in/none.csv")).rejects.toMatchObject({ code: "notFound" });
   backend.seedTable("/in/big.csv", { code: "tooLarge", message: "the table is too large" });
   await expect(backend.readTable("/in/big.csv")).rejects.toMatchObject({ code: "tooLarge" });
 

@@ -1951,7 +1951,7 @@ phát. Mỗi lần bật tắt, Cuebo báo trạng thái mới.
 ### Nhập cue
 
 **⋯ › Nhập cue…** trong menu dự án, hoặc Mod+Shift+I, đọc một file CSV hoặc TAB, hay một
-timecode grandMA3, vào track đang chọn. Trên macOS còn có **File › Import Cues…** ở thanh
+timecode grandMA2 hoặc grandMA3, vào track đang chọn. Trên macOS còn có **File › Import Cues…** ở thanh
 menu; mục đó lúc nào cũng bấm được, nhưng không làm gì trong Show Mode hay khi đang mở một
 hộp thoại. Cuebo tự nhận dấu
 phân cách (phẩy, chấm phẩy hay tab: dấu có mặt trên nhiều dòng đầu nhất, nên một dòng tiêu
@@ -2016,10 +2016,32 @@ một bảng.
 - File do grandMA3 trước bản 2.0 tạo ra vẫn được đọc, kèm lời nhắc kiểm lại các cue.
 - Đã thử với timecode do grandMA3 onPC 2.5.1.1 xuất ra.
 
+#### Timecode của grandMA2
+
+File `.xml` do grandMA2 xuất bằng `Export Timecode N "<file>"` (nằm trong thư mục
+`importexport`) cũng đọc được, và file do Cuebo ghi cũng vậy (xem
+[Xuất timecode cho grandMA2](#xuất-timecode-cho-grandma2)). Cũng như với grandMA3, chỉ có
+**Loại cue khi file không nêu loại** để chọn.
+
+- Mỗi event `Goto` thành một cue. grandMA2 đặt tên cue là `<tên> <số>`, hoặc `Cue <số>` khi cue
+  không có tên, và Cuebo đọc số cue và nhãn từ đó.
+- Bị bỏ và có đếm: event loại khác, như `Go` hay `Top` (*không phải Goto*), và event không có
+  cue (*không có cue đích*). Event có thời gian, offset hay sequence không đọc được thì tính là
+  *thời gian không đọc được*.
+- Khi không đọc được số cue từ tên, hộp thoại báo có bao nhiêu event như vậy và lấy vị trí của
+  cue trong sequence làm số. Khi đó **Chọn file sequence…** đọc một sequence do grandMA2 xuất
+  (`Export Sequence N "<file>"`) và lấy số cùng tên cue từ đó. File đó chỉ dùng cho track đã
+  chọn nó. Khi file không có cue nào mà các event trỏ tới, hộp thoại báo điều đó.
+- Khi có nhiều track, trong một hay nhiều timecode, chọn một track ở **Track grandMA2**. Mỗi
+  track hiện là *tên timecode: tên track*.
+- Thời gian tính bằng phần ba mươi giây, dù timecode hiển thị theo frame format nào, cộng
+  offset của timecode. Thời gian được làm tròn tới khung của track nhận cue.
+- Đã thử với timecode do grandMA2 onPC 3.9.63.11 xuất ra.
+
 ### Xuất cue
 
 **⋯ › Xuất cue…** trong menu dự án, hoặc Mod+Shift+E, ghi cue ra file CSV hoặc TAB, file
-cho REAPER, ChamSys MagicQ hoặc grandMA3, hay bảng cue để in, hoặc gửi sang ETC Eos (bên dưới). Trên macOS còn có **File › Export Cues…** ở thanh
+cho REAPER, ChamSys MagicQ, grandMA2 hoặc grandMA3, hay bảng cue để in, hoặc gửi sang ETC Eos (bên dưới). Trên macOS còn có **File › Export Cues…** ở thanh
 menu; mục đó lúc nào cũng bấm được, nhưng không làm gì khi đang mở một hộp thoại. Hộp thoại
 có ba phần: **loại cue** cần ghi, **track** (có **Chọn tất cả**) và **định dạng**. Lúc đầu
 mọi track đều được tích, và mọi loại hiện trên ít nhất một track trong số đó cũng vậy. Loại
@@ -2138,6 +2160,31 @@ sequence.
 - Frame rate hiện ra là của track; track 29.97 drop-frame hiện 30 fps, với giờ lấy theo nhãn
   timecode.
 - Cách ghi file đã được thử trên grandMA3 onPC 2.5.1.1. Giờ quá một tiếng chưa được thử.
+
+### Xuất timecode cho grandMA2
+
+Trong hộp thoại **Xuất cue**, định dạng **grandMA2 (timecode XML)** ghi hai file cho mỗi track
+có cue: một sequence và một timecode. Track L vào Sequence L ở executor 1.L, và vào Timecode L.
+grandMA2 trỏ event tới cue theo vị trí của cue trong sequence, không theo số cue. Vì vậy file
+sequence có đúng các số cue của lần xuất, theo thứ tự, lấy nhãn cue làm tên. Số cue tính như
+với grandMA3.
+
+1. Chép cả hai file vào thư mục `importexport`. Trên onPC, thư mục đó là
+   `C:\ProgramData\MA Lighting Technologies\grandma\gma2_V_<phiên bản>\importexport`.
+2. Chạy `Import "<file sequence>" At Sequence L /nc` vào một sequence trống, ghi tên file
+   nhưng bỏ `.xml`. Các cue tạo ra chưa có giá trị nào: hãy ghi vào chúng sau. Dùng sequence
+   của bạn cũng được, nếu nó có đúng các số cue này theo thứ tự này.
+3. Chạy `Assign Sequence L At Executor 1.L`.
+4. Chạy `Import "<file timecode>" At Timecode L /nc`.
+
+- Thời gian tính bằng phần ba mươi giây, từ **Offset** của track; offset đó thành offset của
+  timecode. Frame format hiện ra theo frame rate của track. Track 29.97 drop-frame hiện 30 FPS,
+  với giờ lấy theo nhãn timecode.
+- Tên file là `Show - Tên track - grandMA2 TC1.xml` và `Show - Tên track - grandMA2 Seq1.xml`.
+- Đã thử trên grandMA2 onPC 3.9.63.11. Cả hai file đều nhập được. Khi phát timecode bằng đồng
+  hồ của chính onPC, đúng cue chạy đúng giờ. Chưa thử với timecode từ nguồn ngoài, vì onPC
+  không nhận được nếu thiếu phần cứng MA. Cách offset được áp dụng là đọc từ cửa sổ timecode
+  của onPC.
 
 ### In bảng cue
 
@@ -2343,8 +2390,8 @@ Dvorak, Cmd+Option+L trên Mac là phím ở chỗ chữ L của bàn phím Mỹ
 | Ctrl+X / Ctrl+C / Ctrl+V | Cmd+X / Cmd+C / Cmd+V | Cắt / sao chép / dán cue |
 | Ctrl+G | Cmd+G | Tới cue |
 | Ctrl+F | Cmd+F | Tìm cue trong bảng cue |
-| Ctrl+Shift+I | Cmd+Shift+I | Nhập cue từ file CSV, TAB hoặc timecode grandMA3 |
-| Ctrl+Shift+E | Cmd+Shift+E | Xuất cue (CSV, TAB, Reaper, MagicQ, grandMA3, bảng in hoặc Eos) |
+| Ctrl+Shift+I | Cmd+Shift+I | Nhập cue từ file CSV, TAB hoặc timecode grandMA2, grandMA3 |
+| Ctrl+Shift+E | Cmd+Shift+E | Xuất cue (CSV, TAB, Reaper, MagicQ, grandMA2, grandMA3, bảng in hoặc Eos) |
 | Ctrl+T | Cmd+T | Bật hoặc tắt Timeline Breakdown |
 | | | Bật hoặc tắt Show Mode (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
 | | | Mở hoặc đóng cửa sổ video (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |

@@ -31,6 +31,8 @@ interface Clash {
   folder: string;
   written: File[];
   clash: File[];
+  /** Files of `clash` that are not there, only kept or replaced with their pair. */
+  partners: File[];
   /** Set when the one file of the export is what is already there. */
   single?: { path: string; file: File };
 }
@@ -41,6 +43,7 @@ const ENDINGS = {
   tab: [".tsv", ".tab", ".txt"],
   reaper: [".csv"],
   chamsys: [".csv"],
+  grandma2: [".xml"],
   grandma3: [".xml"],
   html: [".html", ".htm"],
 } as const;
@@ -49,9 +52,21 @@ const ADDED = {
   tab: ".tsv",
   reaper: ".csv",
   chamsys: ".csv",
+  grandma2: ".xml",
   grandma3: ".xml",
   html: ".html",
 } as const;
+
+/** `list` cut into what is written or kept together: one file, or a pair. */
+function units(list: readonly File[]): File[][] {
+  const cut: File[][] = [];
+  for (const file of list) {
+    const last = cut.at(-1)?.[0];
+    if (file.pair !== undefined && last?.pair === file.pair) cut.at(-1)?.push(file);
+    else cut.push([file]);
+  }
+  return cut;
+}
 
 function finishedFile(file: File, path: string) {
   close();
@@ -117,7 +132,7 @@ function ExportForm() {
   const [asking, setAsking] = useState<Clash | null>(null);
 
   const eos = format === "eos";
-  const perTrack = perTrackTicked || format === "grandma3";
+  const perTrack = perTrackTicked || format === "grandma2" || format === "grandma3";
   const projectName = path
     ? backend.fileName(path).replace(/\.cuebo$/i, "")
     : t("project.untitled");
@@ -196,7 +211,13 @@ function ExportForm() {
       const failure = toError(reasonGiven);
       if (!named && failure.code === "exists") {
         const there = { ...file, fileName: fileNameOf(path) };
-        setAsking({ folder: "", written: [], clash: [there], single: { path, file } });
+        setAsking({
+          folder: "",
+          written: [],
+          clash: [there],
+          partners: [],
+          single: { path, file },
+        });
         return;
       }
       fail(fileNameOf(path), failure, 0);
@@ -211,22 +232,51 @@ function ExportForm() {
     folder: string,
     mode: "create" | "replace",
     written: File[],
+    partners: File[],
   ): Promise<File[] | null> => {
     const clash: File[] = [];
-    for (const file of list) {
-      try {
-        await write(joinPath(folder, file.fileName), file, mode);
-        written.push(file);
-      } catch (reasonGiven) {
-        const failure = toError(reasonGiven);
-        if (mode === "create" && failure.code === "exists") clash.push(file);
-        else {
+    for (const unit of units(list)) {
+      const there = mode === "create" && unit.length > 1 ? await thereOf(folder, unit) : [];
+      if (there.length > 0) {
+        clash.push(...unit);
+        partners.push(...unit.filter((file) => !there.includes(file)));
+        continue;
+      }
+      const done: File[] = [];
+      for (const file of unit) {
+        try {
+          await write(joinPath(folder, file.fileName), file, mode);
+          written.push(file);
+          done.push(file);
+        } catch (reasonGiven) {
+          const failure = toError(reasonGiven);
+          if (mode === "create" && failure.code === "exists" && unit.length === 1) {
+            clash.push(file);
+            continue;
+          }
           fail(file.fileName, failure, written.length);
+          const [half] = done;
+          if (half)
+            setError((before) => `${before} ${t("export.halfPair", { name: half.fileName })}`);
           return null;
         }
       }
     }
     return clash;
+  };
+
+  // Only "notFound" says a file is not there: one that cannot be read may still be.
+  const thereOf = async (folder: string, unit: File[]) => {
+    const there: File[] = [];
+    for (const file of unit) {
+      try {
+        await backend.readText(joinPath(folder, file.fileName));
+        there.push(file);
+      } catch (reasonGiven) {
+        if (toError(reasonGiven).code !== "notFound") there.push(file);
+      }
+    }
+    return there;
   };
 
   const toFolder = async (list: File[]) => {
@@ -239,9 +289,10 @@ function ExportForm() {
     }
     if (folder === null) return;
     const written: File[] = [];
-    const clash = await writeAll(list, folder, "create", written);
+    const partners: File[] = [];
+    const clash = await writeAll(list, folder, "create", written, partners);
     if (clash === null) return;
-    if (clash.length > 0) setAsking({ folder, written, clash });
+    if (clash.length > 0) setAsking({ folder, written, clash, partners });
     else finish(written, folder, 0);
   };
 
@@ -313,7 +364,7 @@ function ExportForm() {
         return;
       }
       const written = [...answer.written];
-      const again = await writeAll(answer.clash, answer.folder, "replace", written);
+      const again = await writeAll(answer.clash, answer.folder, "replace", written, []);
       if (again !== null) finish(written, answer.folder, 0);
     } finally {
       setBusy(false);
@@ -323,14 +374,16 @@ function ExportForm() {
   // For one file, keeping it means back to the dialog; for a folder, the rest is already written.
   const keep = (answer: Clash) => {
     if (answer.single) setAsking(null);
-    else finish(answer.written, answer.folder, answer.clash.length);
+    else finish(answer.written, answer.folder, answer.clash.length - answer.partners.length);
   };
 
   if (asking) {
     return (
       <Modal
         key="replace"
-        title={t("export.replaceTitle", { count: asking.clash.length })}
+        title={t("export.replaceTitle", {
+          count: asking.clash.length - asking.partners.length,
+        })}
         onCancel={() => keep(asking)}
         actions={
           <>
@@ -350,10 +403,19 @@ function ExportForm() {
       >
         <p className="modal-body">{t("export.replaceBody")}</p>
         <ul className="export-names">
-          {asking.clash.map((file) => (
-            <li key={file.fileName}>{file.fileName}</li>
-          ))}
+          {asking.clash
+            .filter((file) => !asking.partners.includes(file))
+            .map((file) => (
+              <li key={file.fileName}>{file.fileName}</li>
+            ))}
         </ul>
+        {asking.partners.length > 0 ? (
+          <p className="modal-body">
+            {t("export.partners", {
+              names: asking.partners.map((file) => file.fileName).join(", "),
+            })}
+          </p>
+        ) : null}
       </Modal>
     );
   }
@@ -424,25 +486,25 @@ function ExportForm() {
         </fieldset>
         <fieldset className="settings-choices">
           <legend>{t("export.format")}</legend>
-          {(["csv", "tab", "reaper", "chamsys", "grandma3", "html", "eos"] as const).map(
-            (choice) => (
-              <label key={choice}>
-                <input
-                  type="radio"
-                  name="export-format"
-                  checked={format === choice}
-                  disabled={busy}
-                  onChange={() => {
-                    setFormat(choice);
-                    setError(null);
-                  }}
-                />
-                {choice === "csv" || choice === "tab"
-                  ? t(`export.formats.${choice}`)
-                  : t(`export.${choice}.format`)}
-              </label>
-            ),
-          )}
+          {(
+            ["csv", "tab", "reaper", "chamsys", "grandma2", "grandma3", "html", "eos"] as const
+          ).map((choice) => (
+            <label key={choice}>
+              <input
+                type="radio"
+                name="export-format"
+                checked={format === choice}
+                disabled={busy}
+                onChange={() => {
+                  setFormat(choice);
+                  setError(null);
+                }}
+              />
+              {choice === "csv" || choice === "tab"
+                ? t(`export.formats.${choice}`)
+                : t(`export.${choice}.format`)}
+            </label>
+          ))}
           {format !== "csv" && format !== "tab" && !eos ? (
             <p className="modal-body">{t(`export.${format}.hint`)}</p>
           ) : null}
@@ -474,7 +536,7 @@ function ExportForm() {
               <input
                 type="checkbox"
                 checked={perTrack}
-                disabled={format === "grandma3"}
+                disabled={format === "grandma2" || format === "grandma3"}
                 onChange={(event) => setPerTrack(event.target.checked)}
               />
               {t("export.perTrack")}

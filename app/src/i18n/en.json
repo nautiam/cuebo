@@ -457,7 +457,7 @@
   "dialogs": {
     "projectFilter": "Cuebo project",
     "audioFilter": "Audio",
-    "tableFilter": "Table or grandMA3 timecode",
+    "tableFilter": "Table or grandMA timecode",
     "csvFilter": "CSV",
     "tabFilter": "TAB",
     "htmlFilter": "HTML",
@@ -631,6 +631,7 @@
     "title": "Import Cues",
     "needTrack": "Select a track to import cues into.",
     "empty": "The file has no rows to import.",
+    "notFound": "The file was not found.",
     "header": "The first row is a header",
     "preview": "Preview of the first rows",
     "column": "Column {{n}}",
@@ -655,18 +656,29 @@
       "hidden": "hidden type or outside solo: {{count}}",
       "duplicate": "same type and frame as another cue: {{count}}",
       "otherToken": "not a Goto or Go+: {{count}}",
+      "notGoto": "not a Goto: {{count}}",
       "noDestination": "no cue to go to: {{count}}"
     },
     "legacyEncoding": "This file is not UTF-8, so accented letters may be wrong. Save it as “CSV UTF-8” in your spreadsheet and import it again.",
     "tooWide": "Only the first {{count}} columns are used.",
+    "ma": {
+      "notTimecode": "This file is not a grandMA2 or grandMA3 timecode export.",
+      "noEvents": "This timecode has no event that can be read as a cue of a sequence."
+    },
     "ma3": {
       "track": "grandMA3 track",
       "trackN": "Track {{n}}",
-      "notMa3": "This file is not a grandMA3 timecode export.",
-      "noEvents": "This timecode has no event that can be read as a cue of a sequence.",
       "oldVersion": "This file was made by grandMA3 before version 2.0. Check the imported cues.",
       "goPlus_one": "{{count}} Go+ event is imported as a cue. On the console a Go+ fires its cue without asserting it.",
       "goPlus_other": "{{count}} Go+ events are imported as cues. On the console a Go+ fires its cue without asserting it."
+    },
+    "ma2": {
+      "track": "grandMA2 track",
+      "byIndex_one": "{{count}} event names no cue number, so its place in the sequence is used as the number. Choose the sequence exported from the console to read the real numbers.",
+      "byIndex_other": "{{count}} events name no cue number, so their place in the sequence is used as the number. Choose the sequence exported from the console to read the real numbers.",
+      "pickSequence": "Choose Sequence File…",
+      "noMatch": "This sequence file has none of the cues these events go to.",
+      "notSequence": "This file is not a grandMA2 sequence export."
     }
   },
   "export": {
@@ -700,11 +712,13 @@
     "replaceTitle_one": "Replace {{count}} file?",
     "replaceTitle_other": "Replace {{count}} files?",
     "replaceBody": "These files are already in the folder:",
+    "partners": "Kept or replaced with them, as their pair: {{names}}",
     "keep": "Keep them",
     "replace": "Replace",
     "failed": "Could not write {{name}}: {{reason}}",
     "writtenBefore_one": "{{count}} file was written before it.",
     "writtenBefore_other": "{{count}} files were written before it.",
+    "halfPair": "{{name}} was written without it: import neither until both are written.",
     "keepOne": "Keep it",
     "pickFailed": "The file dialog failed: {{reason}}",
     "reaper": {
@@ -714,6 +728,10 @@
     "chamsys": {
       "format": "ChamSys MagicQ (CSV)",
       "hint": "In MagicQ: Cue Stack › View TC › Import TC Timings › Make Cues. Choose the Timecode Frame Type that matches the track's frame rate (see the user guide)."
+    },
+    "grandma2": {
+      "format": "grandMA2 (timecode XML)",
+      "hint": "Two files per track. Import the sequence At Sequence n, into an empty sequence, then Assign Sequence n At Executor 1.n, then import the timecode At Timecode n. Events go to a cue by its place in the sequence, so the sequence must hold exactly these cue numbers."
     },
     "grandma3": {
       "format": "grandMA3 (timecode XML)",

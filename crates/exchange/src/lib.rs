@@ -45,6 +45,7 @@ pub struct Table {
 #[derive(Debug, PartialEq, Eq)]
 pub enum ExchangeError {
     Io(String),
+    NotFound,
     TooLarge,
     NotText,
     Exists,
@@ -54,6 +55,7 @@ impl fmt::Display for ExchangeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ExchangeError::Io(reason) => f.write_str(reason),
+            ExchangeError::NotFound => f.write_str("the file is not there"),
             ExchangeError::TooLarge => f.write_str("the table is too large"),
             ExchangeError::NotText => f.write_str("the file is not text"),
             ExchangeError::Exists => f.write_str("a file with this name already exists"),
@@ -189,7 +191,10 @@ pub fn read_text(path: &Path) -> Result<String, ExchangeError> {
 
 fn read_limited(path: &Path) -> Result<Vec<u8>, ExchangeError> {
     // Looked at before opening: opening a pipe or a device could wait for ever.
-    let metadata = fs::metadata(path).map_err(io_error)?;
+    let metadata = fs::metadata(path).map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => ExchangeError::NotFound,
+        _ => io_error(error),
+    })?;
     if !metadata.is_file() {
         return Err(ExchangeError::Io(format!(
             "{} is not a regular file",

@@ -18,12 +18,12 @@ export function ma3Time(seconds: number, decimals = 3): string {
 }
 
 /** The label of `frame` in whole frames of the nominal rate: what the console counts in. */
-function labelFrames(frame: number, rate: FrameRate): number {
+export function labelFrames(frame: number, rate: FrameRate): number {
   const tc = timecodeFromFrameNumber(wrapFrame(frame, rate), rate);
   return ((tc.hours * 60 + tc.minutes) * 60 + tc.seconds) * nominalFps(rate) + tc.frames;
 }
 
-const attr = (text: string) =>
+export const attr = (text: string) =>
   text
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")

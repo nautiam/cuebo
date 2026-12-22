@@ -2,6 +2,7 @@ import type { Cue, ProjectDocument, Table } from "../backend/port";
 import { chamsysRows } from "./chamsys";
 import { cueSheetHtml } from "./cueSheet";
 import { cueRow, cuesByTrack } from "./exportCues";
+import { grandma2Xml } from "./grandma2";
 import { grandma3Xml } from "./grandma3";
 import { reaperRows } from "./reaper";
 
@@ -55,7 +56,7 @@ export function safeFileName(text: string, fallback: string, limit = NAME_LIMIT)
 }
 
 export interface ExportOptions {
-  format: "csv" | "tab" | "reaper" | "chamsys" | "grandma3" | "html";
+  format: "csv" | "tab" | "reaper" | "chamsys" | "grandma2" | "grandma3" | "html";
   trackIds: string[];
   typeIds: string[];
   perTrack: boolean;
@@ -63,8 +64,16 @@ export interface ExportOptions {
 
 /** A table, or text written as it is with the number of cues it holds. */
 export type ExportFile =
-  | { fileName: string; table: Table; text?: undefined; warnings?: undefined }
-  | { fileName: string; text: string; cues: number; warnings: string[]; table?: undefined };
+  | { fileName: string; table: Table; text?: undefined; warnings?: undefined; pair?: undefined }
+  | {
+      fileName: string;
+      text: string;
+      cues: number;
+      warnings: string[];
+      /** Files of one pair are written or kept together. */
+      pair?: number;
+      table?: undefined;
+    };
 
 /** The cues on the chosen tracks of the chosen types. */
 export function chosenCues(
@@ -77,7 +86,7 @@ export function chosenCues(
   return doc.cues.filter((cue) => tracks.has(cue.trackId) && types.has(cue.typeId));
 }
 
-/** The files to write; none when no cue is left to write. grandMA3 files are always per track. */
+/** The files to write; none when no cue is left to write. grandMA files are always per track. */
 export function exportFiles(
   doc: ProjectDocument,
   options: ExportOptions,
@@ -114,6 +123,25 @@ export function exportFiles(
       if (cues.length === 0) return [];
       const name = `${project} - ${safeFileName(track.name, "Track")} - grandMA3 TC${index + 1}.xml`;
       return [{ fileName: name, ...grandma3Xml(doc, index, cues), cues: cues.length }];
+    });
+  }
+
+  if (options.format === "grandma2") {
+    return doc.tracks.flatMap((track, index) => {
+      const cues = options.trackIds.includes(track.id) ? cuesOf([track.id]) : [];
+      if (cues.length === 0) return [];
+      const name = `${project} - ${safeFileName(track.name, "Track")} - grandMA2`;
+      const { text, sequence, warnings } = grandma2Xml(doc, index, cues);
+      return [
+        { fileName: `${name} TC${index + 1}.xml`, text, cues: cues.length, warnings, pair: index },
+        {
+          fileName: `${name} Seq${index + 1}.xml`,
+          text: sequence,
+          cues: 0,
+          warnings: [],
+          pair: index,
+        },
+      ];
     });
   }
 

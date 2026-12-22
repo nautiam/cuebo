@@ -457,7 +457,7 @@
   "dialogs": {
     "projectFilter": "Dự án Cuebo",
     "audioFilter": "File nhạc",
-    "tableFilter": "Bảng hoặc timecode grandMA3",
+    "tableFilter": "Bảng hoặc timecode grandMA",
     "csvFilter": "CSV",
     "tabFilter": "TAB",
     "htmlFilter": "HTML",
@@ -631,6 +631,7 @@
     "title": "Nhập cue",
     "needTrack": "Chọn một track để nhập cue vào.",
     "empty": "File không có dòng nào để nhập.",
+    "notFound": "Không tìm thấy file.",
     "header": "Dòng đầu là dòng tiêu đề",
     "preview": "Xem trước các dòng đầu",
     "column": "Cột {{n}}",
@@ -655,18 +656,29 @@
       "hidden": "loại đang ẩn hoặc ngoài solo: {{count}}",
       "duplicate": "trùng loại và khung với cue khác: {{count}}",
       "otherToken": "không phải Goto hay Go+: {{count}}",
+      "notGoto": "không phải Goto: {{count}}",
       "noDestination": "không có cue đích: {{count}}"
     },
     "legacyEncoding": "File này không phải UTF-8 nên chữ có dấu có thể sai. Hãy lưu lại dạng “CSV UTF-8” trong bảng tính rồi nhập lại.",
     "tooWide": "Chỉ {{count}} cột đầu được dùng.",
+    "ma": {
+      "notTimecode": "File này không phải timecode xuất từ grandMA2 hay grandMA3.",
+      "noEvents": "Timecode này không có event nào đọc được thành cue của sequence."
+    },
     "ma3": {
       "track": "Track grandMA3",
       "trackN": "Track {{n}}",
-      "notMa3": "File này không phải timecode xuất từ grandMA3.",
-      "noEvents": "Timecode này không có event nào đọc được thành cue của sequence.",
       "oldVersion": "File này do grandMA3 trước bản 2.0 tạo ra. Hãy kiểm lại các cue đã nhập.",
       "goPlus_one": "{{count}} event Go+ được nhập thành cue. Trên bàn, Go+ chạy cue của nó mà không assert cue đó.",
       "goPlus_other": "{{count}} event Go+ được nhập thành cue. Trên bàn, Go+ chạy cue của nó mà không assert cue đó."
+    },
+    "ma2": {
+      "track": "Track grandMA2",
+      "byIndex_one": "{{count}} event không ghi số cue, nên vị trí của cue trong sequence được dùng làm số. Hãy chọn file sequence xuất từ bàn để đọc đúng số.",
+      "byIndex_other": "{{count}} event không ghi số cue, nên vị trí của cue trong sequence được dùng làm số. Hãy chọn file sequence xuất từ bàn để đọc đúng số.",
+      "pickSequence": "Chọn file sequence…",
+      "noMatch": "File sequence này không có cue nào mà các event trỏ tới.",
+      "notSequence": "File này không phải sequence xuất từ grandMA2."
     }
   },
   "export": {
@@ -700,11 +712,13 @@
     "replaceTitle_one": "Thay {{count}} file?",
     "replaceTitle_other": "Thay {{count}} file?",
     "replaceBody": "Các file này đã có trong thư mục:",
+    "partners": "Được giữ hoặc thay cùng các file trên, vì là cặp của chúng: {{names}}",
     "keep": "Giữ nguyên",
     "replace": "Thay",
     "failed": "Không ghi được {{name}}: {{reason}}",
     "writtenBefore_one": "Đã ghi {{count}} file trước đó.",
     "writtenBefore_other": "Đã ghi {{count}} file trước đó.",
+    "halfPair": "{{name}} đã được ghi mà thiếu file này: đừng nhập file nào cho tới khi ghi được cả hai.",
     "keepOne": "Giữ nguyên",
     "pickFailed": "Hộp thoại chọn file lỗi: {{reason}}",
     "reaper": {
@@ -714,6 +728,10 @@
     "chamsys": {
       "format": "ChamSys MagicQ (CSV)",
       "hint": "Trong MagicQ: Cue Stack › View TC › Import TC Timings › Make Cues. Chọn Timecode Frame Type khớp frame rate của track (xem hướng dẫn sử dụng)."
+    },
+    "grandma2": {
+      "format": "grandMA2 (timecode XML)",
+      "hint": "Mỗi track hai file. Import sequence At Sequence n, vào một sequence trống, rồi Assign Sequence n At Executor 1.n, rồi import timecode At Timecode n. Event trỏ tới cue theo vị trí của cue trong sequence, nên sequence phải có đúng các số cue này."
     },
     "grandma3": {
       "format": "grandMA3 (timecode XML)",
