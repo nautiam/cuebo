@@ -439,3 +439,16 @@ test("a follow-on cue of the new type follows the retyped cue; one left behind b
   expect(of("sf")).toMatchObject({ frame: 120, trigger: { kind: "withPrevious" } });
   expect(of("lf")).toMatchObject({ frame: 60, trigger: null });
 });
+
+test("each retyped follow-on cue is judged alone: a later one that keeps its place stays a follower", () => {
+  const before = doc([
+    cue("s1", 0, "sound", { fadeUp: 10 }),
+    cue("l1", 0, "light"),
+    cue("f1", 60, "light", { trigger: { kind: "afterPrevious", delaySeconds: 2 } }),
+    cue("f2", 90, "light", { trigger: { kind: "withPrevious", delaySeconds: 1 } }),
+  ]);
+  const after = resolveFollowers(before, setCueType(before, ["f1", "f2"], "sound"));
+  const of = (id: string) => after.cues.find((one) => one.id === id);
+  expect(of("f1")).toMatchObject({ frame: 60, trigger: null });
+  expect(of("f2")).toMatchObject({ frame: 90, trigger: { kind: "withPrevious", delaySeconds: 1 } });
+});

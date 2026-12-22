@@ -1851,7 +1851,8 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
   Timeline Breakdown và việc xuất cue vẫn có mọi cue. Khi đang tìm, Ctrl+A (Cmd+A) chỉ chọn
   các cue đang hiện trong bảng, và `10+1` trong ô CUE chỉ đánh số các cue đó. Khi bắt đầu tìm,
   các cue đang chọn mà bảng ẩn đi thì thôi được chọn. Thả cue, phím `L` hay `F`, hoặc bấm đúp
-  vào ghim, cho một cue đang bị ẩn vì tìm, sẽ xóa chữ tìm trước.
+  vào ghim, cho một cue đang bị ẩn vì tìm, sẽ xóa chữ tìm trước; dán cue mà ô tìm sẽ ẩn đi
+  cũng vậy.
 - Khi đúng một cue được chọn, khung dưới bảng hiện **NHÃN** và trọn **GHI CHÚ** của nó. Ghi
   chú có thể nhiều dòng: Enter xuống dòng. Bấm ra ngoài ô, hoặc Ctrl+Enter (Cmd+Enter trên
   Mac), để áp dụng thành một bước undo; với nhãn thì Enter cũng áp dụng. Esc trả lại chữ cũ.

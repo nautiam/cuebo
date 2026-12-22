@@ -293,16 +293,19 @@ export function setCueType(
       };
     }),
   };
-  // A delay cut to fit (0 at least, 3600 at most) would move the cue: it stays put, as a TC cue.
-  const placed = new Map(resolveFollowers(doc, anchored).cues.map((cue) => [cue.id, cue.frame]));
-  const drifted = new Set(
-    followers.filter((cue) => placed.get(cue.id) !== cue.frame).map((cue) => cue.id),
-  );
-  if (drifted.size === 0) return anchored;
-  return {
-    ...anchored,
-    cues: anchored.cues.map((cue) => (drifted.has(cue.id) ? { ...cue, trigger: null } : cue)),
-  };
+  // A delay cut to fit (0 at least, 3600 at most) would move the cue: it stays put, as a TC
+  // cue. One at a time, earliest first: a follower of a moved one moves too, yet may fit alone.
+  const byFrame = [...followers].sort((a, b) => a.frame - b.frame);
+  let result = anchored;
+  for (;;) {
+    const placed = new Map(resolveFollowers(doc, result).cues.map((cue) => [cue.id, cue.frame]));
+    const drifted = byFrame.find((cue) => placed.get(cue.id) !== cue.frame);
+    if (!drifted) return result;
+    result = {
+      ...result,
+      cues: result.cues.map((cue) => (cue.id === drifted.id ? { ...cue, trigger: null } : cue)),
+    };
+  }
 }
 
 export function setCueTriggerDelay(

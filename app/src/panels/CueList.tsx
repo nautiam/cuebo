@@ -182,7 +182,12 @@ export function CueList() {
     else rows.current.delete(cueId);
   }, []);
 
+  // The first click of a double-click picks the cue: the box it shows can scroll the list
+  // before the second click, which may then land on another row.
+  const firstClick = useRef<string | null>(null);
   const select = useCallback((event: MouseEvent, cue: Cue) => {
+    if (event.detail > 1) return;
+    firstClick.current = cue.id;
     const store = useDocument.getState();
     if (event.shiftKey) {
       const anchor = store.cueAnchorId ?? cue.id;
@@ -234,6 +239,11 @@ export function CueList() {
     }
     noteBox.current?.focus();
   }, []);
+
+  const openClicked = useCallback(
+    (cueId: string, cell: CueCell) => open(firstClick.current ?? cueId, cell),
+    [open],
+  );
 
   const reached = useCallback((cueId: string, column: Column) => {
     setAt((was) => (was?.cueId === cueId && was.column === column ? was : { cueId, column }));
@@ -459,7 +469,7 @@ export function CueList() {
                   onCellFocus={reached}
                   onSelect={select}
                   onSeek={seekTo}
-                  onOpen={open}
+                  onDoubleClick={openClicked}
                   onMove={move}
                 />
               );
@@ -532,7 +542,7 @@ interface CueRowProps {
   onCellFocus(cueId: string, column: Column): void;
   onSelect(event: MouseEvent, cue: Cue): void;
   onSeek(cue: Cue): void;
-  onOpen(cueId: string, cell: CueCell): void;
+  onDoubleClick(cueId: string, cell: CueCell): void;
   onMove(from: { cueId: string; cell: CueCell }, direction: CellMove): void;
 }
 
@@ -540,7 +550,7 @@ const CueRow = memo(function CueRow(props: CueRowProps) {
   const { cue, type, track, columns, current, selected, editingCell, stop, register } = props;
   const { t } = useTranslation();
   const locked = type?.locked ?? false;
-  const edit = (cell: CueCell) => props.onOpen(cue.id, cell);
+  const edit = (cell: CueCell) => props.onDoubleClick(cue.id, cell);
   const ref = useCallback(
     (element: HTMLElement | null) => register(cue.id, element),
     [register, cue.id],
@@ -683,10 +693,12 @@ function CellEditor({ cue, cell, label, opened: shown, onMove }: CellEditorProps
   // What is wrong with the message so far, said while it is typed.
   const [draft, setDraft] = useState(opened);
   const hint = cell === "osc" ? cellProblem(t, draft) : null;
-  const save = () => {
+  // `confirmed` is Enter: with several cues selected it gives them this type even unchanged,
+  // since they may not have it yet. Tab and leaving the cell save only a change.
+  const save = (confirmed = false) => {
     const text = input.current?.value ?? "";
-    // The other selected cues may not have this type yet.
-    const several = cell === "type" && useDocument.getState().selectedCueIds.length >= 2;
+    const several =
+      confirmed && cell === "type" && useDocument.getState().selectedCueIds.length >= 2;
     return text === opened && !several ? null : commitCell(cue.id, cell, text);
   };
   const from = { cueId: cue.id, cell };
@@ -705,8 +717,8 @@ function CellEditor({ cue, cell, label, opened: shown, onMove }: CellEditorProps
     endEdit({ transport });
     owner?.focus();
   };
-  const apply = (): boolean => {
-    const found = save();
+  const apply = (confirmed = false): boolean => {
+    const found = save(confirmed);
     setProblem(found);
     return found === null;
   };
@@ -729,7 +741,7 @@ function CellEditor({ cue, cell, label, opened: shown, onMove }: CellEditorProps
             : null;
     if (event.key === "Enter") {
       event.preventDefault();
-      if (apply()) close();
+      if (apply(true)) close();
     } else if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();

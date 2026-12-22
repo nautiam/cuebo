@@ -279,3 +279,25 @@ test("paste skips cues for hidden types and types left out of solo", async () =>
   expect(cues().map((cue) => cue.frame)).toEqual([30, 40, 200]);
   expect(useSession.getState().notice).toMatchObject({ values: { count: 1 } });
 });
+
+test("a paste whose cues the search hides clears the search, so they are seen as selected", async () => {
+  await open((doc) => [cueOf(doc, "a", 30, 0, { label: "Go" }), cueOf(doc, "b", 40, 1)]);
+  act(() => store().selectCues(["a", "b"]));
+  const { data } = fire("copy");
+  act(() => useCueSession.setState({ search: "go" }));
+  transport.seek(100 * SAMPLES_PER_FRAME);
+  fire("paste", data);
+  expect(useCueSession.getState().search).toBeNull();
+  expect(store().selectedCueIds).toHaveLength(2);
+});
+
+test("a paste whose cues all match keeps the search", async () => {
+  await open((doc) => [cueOf(doc, "a", 30, 0, { label: "Go" })]);
+  act(() => store().selectCues(["a"]));
+  const { data } = fire("copy");
+  act(() => useCueSession.setState({ search: "go" }));
+  transport.seek(100 * SAMPLES_PER_FRAME);
+  fire("paste", data);
+  expect(useCueSession.getState().search).toBe("go");
+  act(() => useCueSession.setState({ search: null }));
+});

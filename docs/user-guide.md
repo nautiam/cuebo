@@ -1958,7 +1958,7 @@ plays the list scrolls to keep it in view.
   every cue. A search lets go of the selected cues it hides, and while searching, Ctrl+A
   (Cmd+A) selects only the cues the list shows and `10+1` in CUE numbers only those.
   Dropping a cue, `L` or `F`, or a double-click on a pin, for a cue the search hides, clears
-  the search first.
+  the search first, and so does pasting cues it would hide.
 - With one cue selected, a box under the list shows its **LABEL** and its whole **NOTE**. The
   note can take several lines: Enter starts a new one. Clicking outside a field, or Ctrl+Enter
   (Cmd+Enter on a Mac), applies it as one undo step; Enter applies the label too. Escape puts

@@ -2,7 +2,6 @@ import {
   type FocusEvent,
   type KeyboardEvent,
   type Ref,
-  useEffect,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
@@ -37,7 +36,7 @@ export function CueDetails({
   return (
     <fieldset className="cue-details" aria-label={t("cueList.details")}>
       <DetailField
-        key={`${cue.id}:${cue.label}`}
+        key={`label:${cue.id}:${cue.label}`}
         cue={cue}
         field="label"
         name={t("cueList.columns.label")}
@@ -45,7 +44,7 @@ export function CueDetails({
         onDone={onDone}
       />
       <DetailField
-        key={`${cue.id}:${cue.note}`}
+        key={`note:${cue.id}:${cue.note}`}
         cue={cue}
         field="note"
         name={t("cueList.columns.note")}
@@ -85,9 +84,11 @@ function DetailField(props: {
 
   useLayoutEffect(() => {
     shown.current = element.current?.value ?? "";
+    // Another cue selected, or the box gone, without a blur first: what was typed is kept.
+    // Still in the page here, so a field that has already handed the keyboard on (Tab to the
+    // other field redraws this one in between) does not end the typing and restart playback.
+    return () => latest.current(element.current === document.activeElement);
   }, []);
-  // Another cue selected, or the box gone, without a blur first: what was typed is kept.
-  useEffect(() => () => latest.current(), []);
 
   const onKeyDown = (event: KeyboardEvent<TextField>) => {
     if (event.nativeEvent.isComposing) return;

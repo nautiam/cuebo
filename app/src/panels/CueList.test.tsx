@@ -980,3 +980,56 @@ test("typing in the box pauses playback while labelling, and plays again after",
   expect(cueOf("a")?.note).toBe("cue");
   expect(transport.getState().status).toBe("playing");
 });
+
+test("Tab or a click away from an untouched CUE TYPE list changes no cue, even with several selected", async () => {
+  const { grid, user } = await showList([
+    ["a", 30, 1],
+    ["b", 60, 0],
+  ]);
+  const types = useDocument.getState().document.cueTypes;
+  act(() => useDocument.getState().selectCues(["a", "b"], "a"));
+  cell(grid, "a", "type").focus();
+  await user.keyboard("{Enter}{Tab}");
+  expect(cueOf("b")?.typeId).toBe(types[0]?.id);
+  cell(grid, "a", "type").focus();
+  await user.keyboard("{Enter}");
+  expect(within(grid).getByRole("combobox", { name: "CUE TYPE" })).toBeTruthy();
+  await user.click(document.body);
+  expect(cueOf("b")?.typeId).toBe(types[0]?.id);
+});
+
+test("Tab from LABEL to NOTE in the box keeps playback paused", async () => {
+  const { user, transport } = await showList([["a", 30]]);
+  await act(() => updateSection("cues", { pauseWhileLabelling: true }));
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  act(() => transport.play());
+  await user.click(boxField("LABEL"));
+  await user.keyboard("Go");
+  const play = vi.spyOn(transport, "play");
+  const label = boxField("LABEL");
+  const note = boxField("NOTE");
+  // The browser blurs, React draws the new label, then the note takes focus.
+  const active = vi.spyOn(document, "activeElement", "get").mockReturnValue(document.body);
+  await act(async () => {
+    fireEvent.blur(label, { relatedTarget: note });
+  });
+  active.mockRestore();
+  act(() => note.focus());
+  expect(cueOf("a")?.label).toBe("Go");
+  expect(play).not.toHaveBeenCalled();
+  expect(transport.getState().status).toBe("paused");
+});
+
+test("a double-click whose second click lands on another row, after the list moved, opens the first", async () => {
+  const { grid } = await showList([
+    ["a", 30],
+    ["b", 60],
+  ]);
+  fireEvent.click(cell(grid, "a", "label"), { detail: 1 });
+  fireEvent.click(cell(grid, "b", "label"), { detail: 2 });
+  fireEvent.dblClick(cell(grid, "b", "label"), { detail: 2 });
+  expect(selected()).toEqual(["a"]);
+  expect(rowOf(grid, "a").contains(within(grid).getByRole("textbox", { name: "LABEL" }))).toBe(
+    true,
+  );
+});
