@@ -1,5 +1,4 @@
 import type { Settings, Track, TriggerKind } from "../backend/port";
-import { trackCues } from "../document/cueQueries";
 import { editableCueIds, moveCues } from "../document/cues";
 import {
   hasLineBreak,
@@ -13,7 +12,7 @@ import { useDocument } from "../document/store";
 import { fitsCell } from "../osc/syntax";
 import { frameNumberFromTimecode, framesPerDay, parseTimecode } from "../timecode/timecode";
 import { selectedTrackBounds } from "./bounds";
-import { type CueCell, useCueSession } from "./session";
+import { type CueCell, shownCues } from "./session";
 
 export type CellProblem =
   | "number"
@@ -91,20 +90,19 @@ function pushesFollowerPastEnd(cueId: string, delta: number, maxFrame: number): 
 
 const DELAY = /^\d+(?:[.,]\d+)?$/;
 
-// The selected cues in list order when `cueId` is one of several, else null.
+// The selected cues the list shows, in its order, when `cueId` is one of several, else null.
 function selectionWith(cueId: string): string[] | null {
-  const { document, selectedTrackId, selectedCueIds } = useDocument.getState();
-  const chosen = new Set(selectedCueIds);
+  const chosen = new Set(useDocument.getState().selectedCueIds);
   if (chosen.size < 2 || !chosen.has(cueId)) return null;
-  const rows = trackCues(document, selectedTrackId, useCueSession.getState().solo);
-  return rows.filter((cue) => chosen.has(cue.id)).map((cue) => cue.id);
+  return shownCues()
+    .filter((cue) => chosen.has(cue.id))
+    .map((cue) => cue.id);
 }
 
 function renumberTargets(cueId: string): string[] {
   const chosen = selectionWith(cueId);
   if (chosen) return chosen;
-  const { document, selectedTrackId } = useDocument.getState();
-  const rows = trackCues(document, selectedTrackId, useCueSession.getState().solo);
+  const rows = shownCues();
   const from = rows.findIndex((cue) => cue.id === cueId);
   const typeId = rows[from]?.typeId;
   return rows

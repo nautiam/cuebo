@@ -1,7 +1,7 @@
 import { create } from "zustand";
-import type { Cue } from "../backend/port";
+import type { Cue, ProjectDocument } from "../backend/port";
 import { currentCueIndex, trackCues } from "../document/cueQueries";
-import { hasLineBreak } from "../document/cueText";
+import { foldText, hasLineBreak } from "../document/cueText";
 import { useDocument } from "../document/store";
 import { useUi } from "../panels/ui";
 import type { Services } from "../services";
@@ -25,10 +25,49 @@ interface CueSessionState {
   /** null when not in solo; an empty list is solo with nothing chosen. */
   solo: string[] | null;
   editing: { cueId: string; cell: CueCell } | null;
+  /** The text the cue list is searched for; null when the search box is closed. */
+  search: string | null;
+  /** Counts the requests to put the keyboard in the search box. */
+  searchAsked: number;
 }
 
 /** What a person is doing with cues right now; never saved and outside undo. */
-export const useCueSession = create<CueSessionState>(() => ({ solo: null, editing: null }));
+export const useCueSession = create<CueSessionState>(() => ({
+  solo: null,
+  editing: null,
+  search: null,
+  searchAsked: 0,
+}));
+
+/** The cues the cue list shows: the track's listed cues holding the searched text. */
+export function tableCues(
+  document: ProjectDocument,
+  trackId: string | null,
+  solo: string[] | null,
+  search: string | null,
+): readonly Cue[] {
+  const cues = trackCues(document, trackId, solo);
+  const wanted = foldText(search?.trim() ?? "");
+  if (wanted === "") return cues;
+  return cues.filter((cue) =>
+    [cue.label, cue.note, cue.number ?? ""].some((text) => foldText(text).includes(wanted)),
+  );
+}
+
+/** The cues the cue list shows now. */
+export function shownCues(): readonly Cue[] {
+  const { document, selectedTrackId } = useDocument.getState();
+  const { solo, search } = useCueSession.getState();
+  return tableCues(document, selectedTrackId, solo, search);
+}
+
+/** Opens the search box of the cue list, or goes back to it, keeping its text. */
+export function findCue(): void {
+  useCueSession.setState((state) => ({
+    search: state.search ?? "",
+    searchAsked: state.searchAsked + 1,
+  }));
+}
 
 export function toggleSolo(typeId: string): void {
   const { solo } = useCueSession.getState();
@@ -53,10 +92,8 @@ export function exitSolo(): void {
 // The cell must be on screen: a listed cue of an unlocked type, in a shown column.
 function canEdit(cueId: string, cell: CueCell): boolean {
   if (editsLocked()) return false;
-  const { document, selectedTrackId } = useDocument.getState();
-  const cue = trackCues(document, selectedTrackId, useCueSession.getState().solo).find(
-    (candidate) => candidate.id === cueId,
-  );
+  const { document } = useDocument.getState();
+  const cue = shownCues().find((candidate) => candidate.id === cueId);
   if (!cue || document.cueTypes.find((type) => type.id === cue.typeId)?.locked) return false;
   // A TC cue has no delay to type; a follow-on cue's time comes from the cue it follows.
   if (cell === "trigDelay" && cue.trigger === null) return false;
@@ -136,6 +173,7 @@ useCueSession.subscribe((state, previous) => {
     trimSelection();
     dropStaleEdit();
   }
+  if (state.search !== previous.search) dropStaleEdit();
   if (previous.editing && !state.editing) resume();
 });
 useDocument.subscribe((state, previous) => {

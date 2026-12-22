@@ -13,6 +13,8 @@ builds of `main` come from CI.
   the note can take several lines. In the list a note's line breaks read as spaces.
 - The CUE TYPE cell of the cue list can be edited: pick another type for the cue, or for
   all the selected cues at once.
+- Ctrl+F (Cmd+F on a Mac) searches the cue list: it keeps the cues whose label, note or cue
+  number holds the text, whatever the case or the Vietnamese accents.
 - Drag the edge between the waveform and the cue list to make the cue list wider or
   narrower, from 300 to 720 px; Cuebo remembers the width. In a narrow window the cue list
   stays narrower, because the waveform keeps at least 400 px.

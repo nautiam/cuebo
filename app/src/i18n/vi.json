@@ -497,7 +497,9 @@
     },
     "fromType": "Từ loại cue của nó",
     "timeFollows": "Giờ của cue nối tiếp lấy theo cue nó đi sau.",
-    "details": "Chi tiết cue"
+    "details": "Chi tiết cue",
+    "search": "Tìm cue",
+    "noMatch": "Không có cue nào chứa “{{text}}”."
   },
   "goToCue": {
     "title": "Tới cue",
@@ -538,7 +540,8 @@
       "setLoopEnd": "Đặt cuối vòng lặp (B)",
       "toggleLoop": "Bật hoặc tắt vòng lặp A–B",
       "toggleVideoWindow": "Mở hoặc đóng cửa sổ video",
-      "toggleLineUp": "Bật hoặc tắt Media Line-Up"
+      "toggleLineUp": "Bật hoặc tắt Media Line-Up",
+      "findCue": "Tìm cue"
     },
     "fixed": {
       "undo": "Undo",

@@ -366,3 +366,17 @@ test("openLogFolder asks the shell for the folder, and says why when it cannot",
     values: { why: "xdg-open: not found" },
   });
 });
+
+test("Find cues opens the search; Select all then takes only the cues it shows", async () => {
+  await open((doc) => [
+    cueOf(doc, "a", 10, 0, { label: "Đạo cụ" }),
+    cueOf(doc, "b", 20, 0, { label: "Pyro" }),
+    cueOf(doc, "c", 30, 0, { note: "dao CU vào" }),
+  ]);
+  run("findCue");
+  expect(useCueSession.getState().search).toBe("");
+  act(() => useCueSession.setState({ search: "dao cu" }));
+  run("selectAllCues");
+  expect(store().selectedCueIds).toEqual(["a", "c"]);
+  act(() => useCueSession.setState({ search: null }));
+});

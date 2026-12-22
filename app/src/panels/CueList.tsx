@@ -24,8 +24,15 @@ import {
   nextCell,
   shownCells,
 } from "../cues/cells";
-import { beginEdit, type CueCell, endEdit, useCueSession } from "../cues/session";
-import { currentCueIndex, trackCues } from "../document/cueQueries";
+import {
+  beginEdit,
+  type CueCell,
+  endEdit,
+  shownCues,
+  tableCues,
+  useCueSession,
+} from "../cues/session";
+import { currentCueIndex } from "../document/cueQueries";
 import { formatFade, hasLineBreak, oneLine } from "../document/cueText";
 import { anchorsOf } from "../document/followers";
 import { useDocument } from "../document/store";
@@ -112,6 +119,8 @@ export function CueList() {
   const trackId = useDocument((state) => state.selectedTrackId);
   const selectedIds = useDocument((state) => state.selectedCueIds);
   const solo = useCueSession((state) => state.solo);
+  const search = useCueSession((state) => state.search);
+  const searchAsked = useCueSession((state) => state.searchAsked);
   const editing = useCueSession((state) => state.editing);
   const settings = useSettings((state) => state.settings.cues);
   const [resizing, setResizing] = useState<{ column: SizedColumn; width: number } | null>(null);
@@ -123,7 +132,7 @@ export function CueList() {
   const rowHeight = ROW_HEIGHTS[settings.rowHeight];
 
   const track = doc.tracks.find((candidate) => candidate.id === trackId);
-  const cues = useMemo(() => trackCues(doc, trackId, solo), [doc, trackId, solo]);
+  const cues = useMemo(() => tableCues(doc, trackId, solo, search), [doc, trackId, solo, search]);
   const cueIds = useMemo(() => cues.map((cue) => cue.id), [cues]);
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const cells = useMemo(() => shownCells(settings.columns), [settings.columns]);
@@ -195,8 +204,7 @@ export function CueList() {
   const move = useCallback((from: { cueId: string; cell: CueCell }, direction: CellMove) => {
     const { cells: typed, transport: audio } = latest.current;
     // The order after the change just applied, which the last render has not seen yet.
-    const { document: doc, selectedTrackId } = useDocument.getState();
-    const ids = trackCues(doc, selectedTrackId, useCueSession.getState().solo).map((cue) => cue.id);
+    const ids = shownCues().map((cue) => cue.id);
     // TIME is left out of Tab's round so the other cells keep theirs; from it, Tab goes on to
     // the row's first cell, and Up and Down stay in TIME.
     const shown: readonly CueCell[] = from.cell === "time" ? ["time", ...typed] : typed;
@@ -361,6 +369,13 @@ export function CueList() {
   const only = selectedIds.length === 1 ? cues.find((cue) => cue.id === selectedIds[0]) : undefined;
   return (
     <>
+      {search !== null ? (
+        <CueSearch
+          text={search}
+          asked={searchAsked}
+          onDone={() => list?.querySelector<HTMLElement>('[role="grid"] [tabindex="0"]')?.focus()}
+        />
+      ) : null}
       <div className="cue-list" ref={setList} onScroll={onScroll}>
         <table
           className="cue-list-table"
@@ -437,12 +452,44 @@ export function CueList() {
             })}
           </tbody>
         </table>
-        {cues.length === 0 ? <p className="hint">{t("cueList.empty")}</p> : null}
+        {cues.length === 0 ? (
+          <p className="hint">
+            {search?.trim() ? t("cueList.noMatch", { text: search.trim() }) : t("cueList.empty")}
+          </p>
+        ) : null}
       </div>
       {only ? (
         <CueDetails cue={only} locked={types.get(only.typeId)?.locked ?? false} noteRef={noteBox} />
       ) : null}
     </>
+  );
+}
+
+function CueSearch({ text, asked, onDone }: { text: string; asked: number; onDone(): void }) {
+  const { t } = useTranslation();
+  const input = useRef<HTMLInputElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each Find asks for the keyboard again
+  useEffect(() => input.current?.focus(), [asked]);
+  return (
+    <input
+      ref={input}
+      type="search"
+      className="cue-search"
+      aria-label={t("cueList.search")}
+      value={text}
+      onChange={(event) => useCueSession.setState({ search: event.target.value })}
+      onBlur={() => {
+        if (useCueSession.getState().search?.trim() === "")
+          useCueSession.setState({ search: null });
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        useCueSession.setState({ search: null });
+        onDone();
+      }}
+    />
   );
 }
 

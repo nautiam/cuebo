@@ -62,7 +62,7 @@ export async function boot(
     unsaved: null,
   });
   closeDialogs();
-  useCueSession.setState({ solo: null, editing: null });
+  useCueSession.setState({ solo: null, editing: null, search: null });
   resetLiveVolume();
   const lifecycle = createLifecycle(backend);
   const backups = createBackups(backend);

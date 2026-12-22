@@ -203,3 +203,14 @@ textarea.cue-details-input {
 .cue-details-input:focus-visible {
   border-color: var(--accent);
 }
+
+.cue-search {
+  margin: var(--space-1);
+  padding: 2px 4px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-input);
+  background: var(--sunken);
+  color: var(--text);
+  font-size: var(--text-sm);
+  user-select: text;
+}

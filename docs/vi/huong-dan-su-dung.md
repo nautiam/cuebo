@@ -1840,6 +1840,12 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
   giây; dài hơn thì bị từ chối với lời *Fade dài tối đa 3600 giây.*
 - Kéo mép tiêu đề cột để đổi độ rộng. Cuebo nhớ độ rộng cho mọi track và mọi dự án.
 - Trỏ chuột vào một ô để xem trọn chữ khi ô quá hẹp.
+- Ctrl+F (Cmd+F trên Mac) mở ô tìm phía trên bảng. Khi bạn gõ, bảng chỉ còn các cue có chữ
+  đó trong NHÃN, GHI CHÚ hoặc CUE. Không phân biệt hoa thường hay dấu tiếng Việt, và đ được
+  tính là d: `dao cu` tìm ra *Đạo cụ*. Không còn cue nào khớp thì bảng báo vậy. Ô tìm còn
+  hiện khi còn chữ; Esc xóa chữ, đóng ô và đưa bàn phím về bảng. Chỉ bảng bị lọc: dạng sóng,
+  Timeline Breakdown và việc xuất cue vẫn có mọi cue. Khi đang tìm, Ctrl+A (Cmd+A) chỉ chọn
+  các cue đang hiện trong bảng, và `10+1` trong ô CUE chỉ đánh số các cue đó.
 - Khi đúng một cue được chọn, khung dưới bảng hiện **NHÃN** và trọn **GHI CHÚ** của nó. Ghi
   chú có thể nhiều dòng: Enter xuống dòng. Bấm ra ngoài ô, hoặc Ctrl+Enter (Cmd+Enter trên
   Mac), để áp dụng thành một bước undo; với nhãn thì Enter cũng áp dụng. Esc trả lại chữ cũ.
@@ -2270,12 +2276,13 @@ Dvorak, Cmd+Option+L trên Mac là phím ở chỗ chữ L của bàn phím Mỹ
 | `S` | `S` | Đưa các cue đang chọn về kim phát, giữ nguyên khoảng cách |
 | `L` / `F` | `L` / `F` | Gõ nhãn / fade của cue đang chọn, hoặc của cue tại kim phát |
 | Delete hoặc Backspace | Delete hoặc Backspace | Xóa các cue đang chọn |
-| Ctrl+A | Cmd+A | Chọn mọi cue trong bảng |
+| Ctrl+A | Cmd+A | Chọn mọi cue trong bảng (khi đang tìm: các cue đang hiện) |
 | Alt+← / Alt+→ | Option+← / Option+→ | Dời các cue đang chọn cùng kim phát một khung |
 | Alt+Shift+← / Alt+Shift+→ | Option+Shift+← / Option+Shift+→ | Dời các cue đang chọn cùng kim phát mười khung |
 | Ctrl+Shift+← / Ctrl+Shift+→ | Cmd+Option+← / Cmd+Option+→ | Dời các cue đang chọn cùng kim phát năm giây |
 | Ctrl+X / Ctrl+C / Ctrl+V | Cmd+X / Cmd+C / Cmd+V | Cắt / sao chép / dán cue |
 | Ctrl+G | Cmd+G | Tới cue |
+| Ctrl+F | Cmd+F | Tìm cue trong bảng cue |
 | Ctrl+Shift+I | Cmd+Shift+I | Nhập cue từ file CSV hoặc TAB |
 | Ctrl+Shift+E | Cmd+Shift+E | Xuất cue (CSV, TAB, Reaper, MagicQ, grandMA3 hoặc Eos) |
 | Ctrl+T | Cmd+T | Bật hoặc tắt Timeline Breakdown |
@@ -2323,9 +2330,9 @@ không đổi gì.
 - **Đổi được gì:** Phát / Tạm dừng, hai phím di chuyển, cue trước và cue kế, về đầu, về cuối,
   A, B và bật tắt của vòng lặp, track trước và track sau, quay về điểm bắt đầu khi dừng, bật
   hoặc tắt Show Mode và mở hoặc đóng cửa sổ video (cả hai lúc đầu chưa có phím), bật hoặc tắt
-  Media Line-Up, đưa cue về kim phát, nhãn, fade, và mười
-  phím thả cue của mười loại đầu. Mỗi ô nhận một phím, kèm Shift cũng được, nhưng không nhận
-  tổ hợp với Ctrl, Cmd hay Alt. Riêng Media Line-Up thì ngược lại: nó nhận Ctrl (Cmd trên Mac)
+  Media Line-Up, tìm cue, đưa cue về kim phát, nhãn, fade, và mười phím thả cue của mười
+  loại đầu. Mỗi ô nhận một phím, kèm Shift cũng được, nhưng không nhận tổ hợp với Ctrl, Cmd
+  hay Alt. Riêng Media Line-Up và tìm cue thì ngược lại: mỗi ô nhận Ctrl (Cmd trên Mac)
   kèm một chữ cái, và chỉ nhận như vậy, trừ Q, H, M và W, là các phím macOS dùng để thoát,
   ẩn, thu nhỏ và đóng cửa sổ, và trừ chữ đã thuộc một phím tắt cố định: N, O, S, Z, A, G, T,
   E, C, X, V và Y (Y vì Ctrl+Y là redo trên Windows và Linux; trên Mac Y cũng bị từ chối).

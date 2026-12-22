@@ -1,7 +1,14 @@
 import type { BackendError, FrameRate } from "../backend/port";
 import { selectedTrackBounds } from "../cues/bounds";
 import { dropCue } from "../cues/drop";
-import { activeCue, beginEdit, type CueCell, useCueSession } from "../cues/session";
+import {
+  activeCue,
+  beginEdit,
+  type CueCell,
+  findCue,
+  shownCues,
+  useCueSession,
+} from "../cues/session";
 import { dropSlots, nextCueIndex, trackCues } from "../document/cueQueries";
 import { editableCueIds, moveDelta } from "../document/cues";
 import { useDocument } from "../document/store";
@@ -287,12 +294,16 @@ export function runAction(action: Action, reach: Reach): void {
       document.removeCues(document.selectedCueIds);
       break;
     case "selectAllCues": {
-      const ids = listed().map((cue) => cue.id);
+      // What the cue list shows, so a search narrows it.
+      const ids = shownCues().map((cue) => cue.id);
       document.selectCues(ids, ids[0] ?? null);
       break;
     }
     case "goToCue":
       useUi.setState({ goToCueOpen: true });
+      break;
+    case "findCue":
+      findCue();
       break;
     case "toggleBreakdown": {
       const { breakdown } = useSettings.getState().settings.layout;

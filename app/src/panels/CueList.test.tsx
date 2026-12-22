@@ -806,3 +806,55 @@ test("a locked cue's type does not open", async () => {
   await user.dblClick(cell(grid, "a", "type"));
   expect(within(grid).queryByRole("combobox")).toBeNull();
 });
+
+const searchBox = () => screen.queryByRole("searchbox", { name: "Find cues" });
+
+test("Ctrl+F opens a search above the list; it keeps the cues with the text, Escape clears it", async () => {
+  const { grid, user } = await showList([
+    ["a", 30, 0, { label: "Đạo cụ" }],
+    ["b", 60, 0, { note: "khói DAO CU" }],
+    ["c", 90, 0, { number: "12", label: "Pyro" }],
+  ]);
+  expect(searchBox()).toBeNull();
+  cell(grid, "a", "label").focus();
+  await user.keyboard("{Control>}f{/Control}");
+  const box = searchBox() as HTMLInputElement;
+  expect(document.activeElement).toBe(box);
+  await user.keyboard("dao cu");
+  expect(rowsOf(grid).map((row) => row.dataset.cueId)).toEqual(["a", "b"]);
+  // Plain keys type in the box instead of dropping cues.
+  expect(useDocument.getState().document.cues).toHaveLength(3);
+  await user.clear(box);
+  await user.keyboard("12");
+  expect(rowsOf(grid).map((row) => row.dataset.cueId)).toEqual(["c"]);
+  await user.keyboard("{Escape}");
+  expect(searchBox()).toBeNull();
+  expect(rowsOf(grid)).toHaveLength(3);
+  expect(grid.contains(document.activeElement)).toBe(true);
+});
+
+test("a search with no match says so; an empty one closes when left", async () => {
+  const { grid, user } = await showList([["a", 30, 0, { label: "Go" }]]);
+  await user.keyboard("{Control>}f{/Control}");
+  await user.keyboard("haze");
+  expect(rowsOf(grid)).toHaveLength(0);
+  expect(screen.getByText("No cue contains “haze”.")).toBeTruthy();
+  await user.click(document.body);
+  expect(searchBox()).not.toBeNull();
+  await user.clear(searchBox() as HTMLElement);
+  await user.click(document.body);
+  expect(searchBox()).toBeNull();
+});
+
+test("while searching, numbering down the list numbers only the cues it shows", async () => {
+  const { grid, user } = await showList([
+    ["a", 30, 0, { label: "Go" }],
+    ["b", 60, 0, { label: "Stop" }],
+    ["c", 90, 0, { label: "Go again" }],
+  ]);
+  act(() => useCueSession.setState({ search: "go" }));
+  await user.dblClick(cell(grid, "a", "number"));
+  await user.keyboard("10+1{Enter}");
+  expect(["a", "b", "c"].map((id) => cueOf(id)?.number)).toEqual(["10", null, "11"]);
+  act(() => useCueSession.setState({ search: null }));
+});

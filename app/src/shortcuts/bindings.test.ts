@@ -118,7 +118,7 @@ test.each([
 
 test("with no bindings the keymap is the default one", () => {
   expect(effectiveKeymap({})).toEqual(DEFAULT_KEYMAP);
-  expect(SLOTS).toHaveLength(29);
+  expect(SLOTS).toHaveLength(30);
   expect(DEFAULT_SLOT_KEYS.dropCue10).toBe("0");
   expect(DEFAULT_SLOT_KEYS.skipBack).toBe("ArrowLeft");
 });
@@ -455,4 +455,11 @@ test("a key pressed on a non-Latin layout is kept as the Latin letter where it s
   expect(captureKey(keydown("a", { code: "KeyQ" }))).toBe("A");
   expect(captureKey(keydown("б", { code: "Comma" }))).toBe(",");
   expect(captureKey(keydown("Б", { code: "Comma", shift: true }))).toBe("<");
+});
+
+test("Find cues takes Ctrl or Cmd with a letter, Mod+F at first", () => {
+  expect(DEFAULT_SLOT_KEYS.findCue).toBe("Mod+F");
+  expect(press(effectiveKeymap({}), "f", { ctrl: true })).toBe("findCue");
+  expect(effectiveKeymap(assignKey({}, "findCue", "Mod+K")).findCue).toEqual(["Mod+K"]);
+  expect(checkAssign({}, "findCue", "K")).toEqual({ ok: false, reason: "invalid" });
 });

@@ -1947,6 +1947,13 @@ plays the list scrolls to keep it in view.
 - Drag the edge of a column heading to make it wider or narrower. Cuebo remembers the
   width for every track and project.
 - Point at a cell to read all of its text when the cell is too narrow.
+- Ctrl+F (Cmd+F on a Mac) opens a search box above the list. As you type, the list keeps
+  only the cues whose LABEL, NOTE or CUE holds the text. Case and Vietnamese accents do not
+  matter, and đ counts as d: `dao cu` finds *Đạo cụ*. With no cue left the list says so.
+  The box stays while it has text; Escape clears it, closes it and puts the keyboard back
+  in the list. Only the list is searched: the waveform, Timeline Breakdown and exports keep
+  every cue. While searching, Ctrl+A (Cmd+A) selects only the cues the list shows, and
+  `10+1` in CUE numbers only those.
 - With one cue selected, a box under the list shows its **LABEL** and its whole **NOTE**. The
   note can take several lines: Enter starts a new one. Clicking outside a field, or Ctrl+Enter
   (Cmd+Enter on a Mac), applies it as one undo step; Enter applies the label too. Escape puts
@@ -2406,12 +2413,13 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | `S` | `S` | Bring the selected cues to the playhead, keeping their spacing |
 | `L` / `F` | `L` / `F` | Type the label / fade of the selected cue, or of the cue at the playhead |
 | Delete or Backspace | Delete or Backspace | Delete the selected cues |
-| Ctrl+A | Cmd+A | Select every cue in the list |
+| Ctrl+A | Cmd+A | Select every cue in the list (while searching, the cues it shows) |
 | Alt+← / Alt+→ | Option+← / Option+→ | Move the selected cues and the playhead together one frame |
 | Alt+Shift+← / Alt+Shift+→ | Option+Shift+← / Option+Shift+→ | Move the selected cues and the playhead together ten frames |
 | Ctrl+Shift+← / Ctrl+Shift+→ | Cmd+Option+← / Cmd+Option+→ | Move the selected cues and the playhead together five seconds |
 | Ctrl+X / Ctrl+C / Ctrl+V | Cmd+X / Cmd+C / Cmd+V | Cut / copy / paste cues |
 | Ctrl+G | Cmd+G | Go to Cue |
+| Ctrl+F | Cmd+F | Find cues in the cue list |
 | Ctrl+Shift+I | Cmd+Shift+I | Import cues from a CSV or TAB file |
 | Ctrl+Shift+E | Cmd+Shift+E | Export cues (CSV, TAB, Reaper, MagicQ, grandMA3 or Eos) |
 | Ctrl+T | Cmd+T | Timeline Breakdown, on or off |
@@ -2460,9 +2468,10 @@ elsewhere, stops waiting and changes nothing.
 - **What can be changed:** Play / Pause, the two move keys, previous and next cue, go to
   start, go to end, the loop's A, B and on or off, previous and next track, return to start
   on stop, bring the cues to the playhead, label, fade, Show Mode on or off and the video
-  window open or close (neither has a key at first), Media Line-Up on or off, and the ten
-  keys that drop a cue of the first ten types. A slot takes one key, with Shift if you like,
-  but not Ctrl, Cmd or Alt combinations. Media Line-Up is the one exception: it takes Ctrl
+  window open or close (neither has a key at first), Media Line-Up on or off, find cues, and
+  the ten keys that drop a cue of the first ten types. A slot takes one key, with Shift if you
+  like, but not Ctrl, Cmd or Alt combinations. Media Line-Up and find cues are the
+  exceptions: each takes Ctrl
   (Cmd on a Mac) with a letter, and nothing else, except Q, H, M and W, which macOS uses to
   quit, hide, minimize and close the window, and a letter a fixed shortcut already has: N,
   O, S, Z, A, G, T, E, C, X, V and Y (Y because Ctrl+Y is redo on Windows and Linux; it is
