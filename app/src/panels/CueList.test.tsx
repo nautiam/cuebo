@@ -650,3 +650,432 @@ test("from a cell, Space still plays and a number key still drops a cue", async 
   await user.keyboard("2");
   expect(useDocument.getState().document.cues.length).toBe(before + 1);
 });
+
+const details = () => screen.queryByRole("group", { name: "Cue details" });
+
+test("one selected cue shows its label and note below the list; none or several show nothing", async () => {
+  await showList([
+    ["a", 30, 0, { label: "Intro", note: "line 1\nline 2" }],
+    ["b", 60],
+  ]);
+  expect(details()).toBeNull();
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  const box = details() as HTMLElement;
+  expect(within(box).getByRole<HTMLInputElement>("textbox", { name: "LABEL" }).value).toBe("Intro");
+  const note = within(box).getByRole<HTMLTextAreaElement>("textbox", { name: "NOTE" });
+  expect(note.tagName).toBe("TEXTAREA");
+  expect(note.value).toBe("line 1\nline 2");
+  act(() => useDocument.getState().selectCues(["a", "b"], "a"));
+  expect(details()).toBeNull();
+});
+
+test("the note box keeps line breaks; leaving it applies one undo step, Escape restores", async () => {
+  const { user } = await showList([["a", 30, 0, { label: "Old" }]]);
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  const note = within(details() as HTMLElement).getByRole("textbox", { name: "NOTE" });
+  await user.click(note);
+  await user.keyboard("first{Enter}second");
+  expect(cueOf("a")?.note).toBe("");
+  await user.keyboard("{Control>}{Enter}{/Control}");
+  expect(cueOf("a")?.note).toBe("first\nsecond");
+  act(() => useDocument.getState().undo());
+  expect(cueOf("a")?.note).toBe("");
+
+  const label = within(details() as HTMLElement).getByRole("textbox", { name: "LABEL" });
+  await user.click(label);
+  await user.keyboard("{Control>}a{/Control}Temp{Escape}");
+  expect(cueOf("a")?.label).toBe("Old");
+  expect(
+    (within(details() as HTMLElement).getByRole("textbox", { name: "LABEL" }) as HTMLInputElement)
+      .value,
+  ).toBe("Old");
+  await user.click(within(details() as HTMLElement).getByRole("textbox", { name: "LABEL" }));
+  await user.keyboard("{Control>}a{/Control}New");
+  await user.click(document.body);
+  expect(cueOf("a")?.label).toBe("New");
+});
+
+test("typing in the box does not play or drop cues", async () => {
+  const { user, transport } = await showList([["a", 30]]);
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  await user.click(within(details() as HTMLElement).getByRole("textbox", { name: "NOTE" }));
+  const before = useDocument.getState().document.cues.length;
+  await user.keyboard(" 2");
+  expect(transport.getState().status).not.toBe("playing");
+  expect(useDocument.getState().document.cues.length).toBe(before);
+});
+
+test("a locked cue's box is read only", async () => {
+  await showList([["a", 30]]);
+  act(() => {
+    const store = useDocument.getState();
+    store.setCueTypeLocked(store.document.cueTypes[0]?.id ?? "", true);
+    store.selectCues(["a"], "a");
+  });
+  const box = details() as HTMLElement;
+  expect(within(box).getByRole<HTMLInputElement>("textbox", { name: "LABEL" }).readOnly).toBe(true);
+  expect(within(box).getByRole<HTMLTextAreaElement>("textbox", { name: "NOTE" }).readOnly).toBe(
+    true,
+  );
+});
+
+test("a note with line breaks reads on one line in the table and opens in the box", async () => {
+  const { grid, user } = await showList([
+    ["a", 30, 0, { note: "one\ntwo" }],
+    ["b", 60],
+  ]);
+  expect(cell(grid, "a", "note").textContent).toBe("one two");
+  expect(cell(grid, "a", "note").title).toBe("one\ntwo");
+  cell(grid, "a", "note").focus();
+  await user.keyboard("{Enter}");
+  expect(within(grid).queryByRole("textbox")).toBeNull();
+  expect(selected()).toEqual(["a"]);
+  expect(document.activeElement).toBe(
+    within(details() as HTMLElement).getByRole("textbox", { name: "NOTE" }),
+  );
+  await user.keyboard("{Escape}");
+  await user.dblClick(cell(grid, "a", "note"));
+  expect(within(grid).queryByRole("textbox")).toBeNull();
+  expect(document.activeElement?.tagName).toBe("TEXTAREA");
+  // Walking the cells passes it by rather than flattening it.
+  await user.dblClick(cell(grid, "b", "note"));
+  await user.keyboard("{ArrowUp}");
+  expect(cueOf("a")?.note).toBe("one\ntwo");
+});
+
+test("Enter on CUE TYPE lists the unlocked types; Enter applies, Escape keeps the old one", async () => {
+  const { grid, user } = await showList([["a", 30, 0, { label: "Go", osc: "" }]]);
+  const types = useDocument.getState().document.cueTypes;
+  act(() => useDocument.getState().setCueTypeLocked(types[2]?.id ?? "", true));
+  cell(grid, "a", "type").focus();
+  await user.keyboard("{Enter}");
+  const list = within(grid).getByRole<HTMLSelectElement>("combobox", { name: "CUE TYPE" });
+  expect(document.activeElement).toBe(list);
+  const names = [...list.options].map((option) => option.textContent);
+  expect(names).toEqual(types.filter((_, i) => i !== 2).map((type) => type.name));
+  expect(list.value).toBe(types[0]?.id);
+  await user.selectOptions(list, types[1]?.id ?? "");
+  await user.keyboard("{Escape}");
+  expect(cueOf("a")?.typeId).toBe(types[0]?.id);
+  expect(document.activeElement).toBe(cell(grid, "a", "type"));
+
+  await user.dblClick(cell(grid, "a", "type"));
+  await user.selectOptions(
+    within(grid).getByRole("combobox", { name: "CUE TYPE" }),
+    types[3]?.id ?? "",
+  );
+  await user.keyboard("{Enter}");
+  expect(cueOf("a")).toMatchObject({ typeId: types[3]?.id, label: "Go", frame: 30 });
+  expect(cell(grid, "a", "type").textContent).toBe(types[3]?.name);
+});
+
+test("a new type for one of several selected cues goes to all of them, as one undo step", async () => {
+  const { grid, user } = await showList([
+    ["a", 30],
+    ["b", 60],
+    ["c", 90],
+  ]);
+  const types = useDocument.getState().document.cueTypes;
+  act(() => useDocument.getState().selectCues(["a", "c"], "a"));
+  cell(grid, "c", "type").focus();
+  await user.keyboard("{F2}");
+  await user.selectOptions(
+    within(grid).getByRole("combobox", { name: "CUE TYPE" }),
+    types[1]?.id ?? "",
+  );
+  await user.keyboard("{Enter}");
+  expect(["a", "b", "c"].map((id) => cueOf(id)?.typeId)).toEqual([
+    types[1]?.id,
+    types[0]?.id,
+    types[1]?.id,
+  ]);
+  act(() => useDocument.getState().undo());
+  expect(["a", "b", "c"].map((id) => cueOf(id)?.typeId)).toEqual([
+    types[0]?.id,
+    types[0]?.id,
+    types[0]?.id,
+  ]);
+});
+
+test("a locked cue's type does not open", async () => {
+  const { grid, user } = await showList([["a", 30]]);
+  act(() => {
+    const store = useDocument.getState();
+    store.setCueTypeLocked(store.document.cueTypes[0]?.id ?? "", true);
+  });
+  await user.dblClick(cell(grid, "a", "type"));
+  expect(within(grid).queryByRole("combobox")).toBeNull();
+});
+
+const searchBox = () => screen.queryByRole("searchbox", { name: "Find cues" });
+
+test("Ctrl+F opens a search above the list; it keeps the cues with the text, Escape clears it", async () => {
+  const { grid, user } = await showList([
+    ["a", 30, 0, { label: "Đạo cụ" }],
+    ["b", 60, 0, { note: "khói DAO CU" }],
+    ["c", 90, 0, { number: "12", label: "Pyro" }],
+  ]);
+  expect(searchBox()).toBeNull();
+  cell(grid, "a", "label").focus();
+  await user.keyboard("{Control>}f{/Control}");
+  const box = searchBox() as HTMLInputElement;
+  expect(document.activeElement).toBe(box);
+  await user.keyboard("dao cu");
+  expect(rowsOf(grid).map((row) => row.dataset.cueId)).toEqual(["a", "b"]);
+  // Plain keys type in the box instead of dropping cues.
+  expect(useDocument.getState().document.cues).toHaveLength(3);
+  await user.clear(box);
+  await user.keyboard("12");
+  expect(rowsOf(grid).map((row) => row.dataset.cueId)).toEqual(["c"]);
+  await user.keyboard("{Escape}");
+  expect(searchBox()).toBeNull();
+  expect(rowsOf(grid)).toHaveLength(3);
+  expect(grid.contains(document.activeElement)).toBe(true);
+});
+
+test("a search with no match says so; an empty one closes when left", async () => {
+  const { grid, user } = await showList([["a", 30, 0, { label: "Go" }]]);
+  await user.keyboard("{Control>}f{/Control}");
+  await user.keyboard("haze");
+  expect(rowsOf(grid)).toHaveLength(0);
+  expect(screen.getByText("No cue contains “haze”.")).toBeTruthy();
+  await user.click(document.body);
+  expect(searchBox()).not.toBeNull();
+  await user.clear(searchBox() as HTMLElement);
+  await user.click(document.body);
+  expect(searchBox()).toBeNull();
+});
+
+test("while searching, numbering down the list numbers only the cues it shows", async () => {
+  const { grid, user } = await showList([
+    ["a", 30, 0, { label: "Go" }],
+    ["b", 60, 0, { label: "Stop" }],
+    ["c", 90, 0, { label: "Go again" }],
+  ]);
+  act(() => useCueSession.setState({ search: "go" }));
+  await user.dblClick(cell(grid, "a", "number"));
+  await user.keyboard("10+1{Enter}");
+  expect(["a", "b", "c"].map((id) => cueOf(id)?.number)).toEqual(["10", null, "11"]);
+  act(() => useCueSession.setState({ search: null }));
+});
+
+const boxField = (name: string) =>
+  within(details() as HTMLElement).getByRole<HTMLInputElement & HTMLTextAreaElement>("textbox", {
+    name,
+  });
+
+test("a search drops the cues it hides from the selection, so Delete takes only the one shown", async () => {
+  const { grid, user } = await showList([
+    ["a", 30, 0, { label: "Go" }],
+    ["b", 60, 0, { label: "Stop" }],
+    ["c", 90, 0, { label: "Hold" }],
+  ]);
+  cell(grid, "a", "label").focus();
+  await user.keyboard("{Control>}a{/Control}");
+  expect(selected()).toEqual(["a", "b", "c"]);
+  act(() => useCueSession.setState({ search: "stop" }));
+  expect(selected()).toEqual(["b"]);
+  cell(grid, "b", "label").focus();
+  await user.keyboard("{Delete}");
+  expect(useDocument.getState().document.cues.map((cue) => cue.id)).toEqual(["a", "c"]);
+  act(() => useCueSession.setState({ search: null }));
+});
+
+test("text typed in the box is kept when another cue gets selected without leaving the field", async () => {
+  const { user } = await showList([
+    ["a", 30],
+    ["b", 60],
+  ]);
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  await user.click(boxField("NOTE"));
+  await user.keyboard("kept");
+  act(() => useDocument.getState().selectCues(["b"], "b"));
+  expect(cueOf("a")?.note).toBe("kept");
+  expect(boxField("NOTE").value).toBe("");
+  act(() => useDocument.getState().undo());
+  expect(cueOf("a")?.note).toBe("");
+});
+
+test("focusing and leaving a note with CR LF line breaks changes nothing", async () => {
+  const { user } = await showList([["a", 30, 0, { note: "one\r\ntwo" }]]);
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  const before = useDocument.getState().history;
+  await user.click(boxField("NOTE"));
+  await user.click(boxField("LABEL"));
+  await user.click(document.body);
+  expect(useDocument.getState().history).toBe(before);
+  expect(cueOf("a")?.note).toBe("one\r\ntwo");
+});
+
+test("a drop while searching for something else clears the search and opens the label", async () => {
+  const { grid, user } = await showList([["a", 30, 0, { label: "Go" }]]);
+  await act(() => updateSection("cues", { labelOnCreate: true }));
+  act(() => useCueSession.setState({ search: "go" }));
+  (document.activeElement as HTMLElement | null)?.blur();
+  await user.keyboard("2");
+  expect(useCueSession.getState().search).toBeNull();
+  expect(within(grid).getByRole("textbox", { name: "LABEL" })).toBeTruthy();
+});
+
+test("renaming the found cue so it no longer matches keeps its box", async () => {
+  const { user } = await showList([
+    ["a", 30, 0, { label: "Go" }],
+    ["b", 60, 0, { label: "Stop" }],
+  ]);
+  act(() => useCueSession.setState({ search: "go" }));
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  await user.click(boxField("LABEL"));
+  await user.keyboard("{Control>}a{/Control}Wash{Enter}");
+  expect(cueOf("a")?.label).toBe("Wash");
+  expect(selected()).toEqual(["a"]);
+  expect(boxField("LABEL").value).toBe("Wash");
+  act(() => useCueSession.setState({ search: null }));
+});
+
+test("the box appearing scrolls the selected row into view", async () => {
+  viewport(300);
+  const { grid } = await showList(manyRows(5000));
+  act(() => useDocument.getState().selectCues(["c100"], "c100"));
+  expect(details()).not.toBeNull();
+  expect(listOf(grid).scrollTop).toBe(HEAD + 101 * ROW - 300);
+});
+
+test("with several cues selected, choosing the edited cue's own type still gives it to the others", async () => {
+  const { grid, user } = await showList([
+    ["a", 30, 1],
+    ["b", 60, 0],
+  ]);
+  const types = useDocument.getState().document.cueTypes;
+  act(() => useDocument.getState().selectCues(["a", "b"], "a"));
+  cell(grid, "a", "type").focus();
+  await user.keyboard("{Enter}{Enter}");
+  expect(cueOf("b")?.typeId).toBe(types[1]?.id);
+});
+
+test("Escape, Enter or Ctrl+Enter in the box puts the keyboard back on the row's cell", async () => {
+  const { grid, user } = await showList([["a", 30]]);
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  await user.click(boxField("NOTE"));
+  await user.keyboard("x{Escape}");
+  expect(document.activeElement).toBe(cell(grid, "a", "note"));
+  await user.click(boxField("NOTE"));
+  await user.keyboard("y{Control>}{Enter}{/Control}");
+  expect(cueOf("a")?.note).toBe("y");
+  expect(document.activeElement).toBe(cell(grid, "a", "note"));
+  await user.click(boxField("LABEL"));
+  await user.keyboard("Go{Enter}");
+  expect(cueOf("a")?.label).toBe("Go");
+  expect(document.activeElement).toBe(cell(grid, "a", "label"));
+});
+
+test("typing in the box pauses playback while labelling, and plays again after", async () => {
+  const { user, transport } = await showList([["a", 30]]);
+  await act(() => updateSection("cues", { pauseWhileLabelling: true }));
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  act(() => transport.play());
+  await user.click(boxField("NOTE"));
+  expect(transport.getState().status).toBe("paused");
+  await user.keyboard("cue");
+  await user.click(document.body);
+  expect(cueOf("a")?.note).toBe("cue");
+  expect(transport.getState().status).toBe("playing");
+});
+
+test("Tab or a click away from an untouched CUE TYPE list changes no cue, even with several selected", async () => {
+  const { grid, user } = await showList([
+    ["a", 30, 1],
+    ["b", 60, 0],
+  ]);
+  const types = useDocument.getState().document.cueTypes;
+  act(() => useDocument.getState().selectCues(["a", "b"], "a"));
+  cell(grid, "a", "type").focus();
+  await user.keyboard("{Enter}{Tab}");
+  expect(cueOf("b")?.typeId).toBe(types[0]?.id);
+  cell(grid, "a", "type").focus();
+  await user.keyboard("{Enter}");
+  expect(within(grid).getByRole("combobox", { name: "CUE TYPE" })).toBeTruthy();
+  await user.click(document.body);
+  expect(cueOf("b")?.typeId).toBe(types[0]?.id);
+});
+
+test("Tab from LABEL to NOTE in the box keeps playback paused", async () => {
+  const { user, transport } = await showList([["a", 30]]);
+  await act(() => updateSection("cues", { pauseWhileLabelling: true }));
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  act(() => transport.play());
+  await user.click(boxField("LABEL"));
+  await user.keyboard("Go");
+  const play = vi.spyOn(transport, "play");
+  const label = boxField("LABEL");
+  const note = boxField("NOTE");
+  // The browser blurs, React draws the new label, then the note takes focus.
+  const active = vi.spyOn(document, "activeElement", "get").mockReturnValue(document.body);
+  await act(async () => {
+    fireEvent.blur(label, { relatedTarget: note });
+  });
+  active.mockRestore();
+  act(() => note.focus());
+  expect(cueOf("a")?.label).toBe("Go");
+  expect(play).not.toHaveBeenCalled();
+  expect(transport.getState().status).toBe("paused");
+});
+
+test("a double-click whose second click lands on another row, after the list moved, opens the first", async () => {
+  const { grid } = await showList([
+    ["a", 30],
+    ["b", 60],
+  ]);
+  fireEvent.click(cell(grid, "a", "label"), { detail: 1 });
+  fireEvent.click(cell(grid, "b", "label"), { detail: 2 });
+  fireEvent.dblClick(cell(grid, "b", "label"), { detail: 2 });
+  expect(selected()).toEqual(["a"]);
+  expect(rowOf(grid, "a").contains(within(grid).getByRole("textbox", { name: "LABEL" }))).toBe(
+    true,
+  );
+});
+
+test("a double-click whose second click lands on the box it just opened opens the first row's cell", async () => {
+  const { grid } = await showList([
+    ["a", 30],
+    ["b", 60],
+  ]);
+  fireEvent.click(cell(grid, "a", "fade"), { detail: 1 });
+  expect(details()).not.toBeNull();
+  const note = boxField("NOTE");
+  expect(fireEvent.mouseDown(note, { detail: 2 })).toBe(false);
+  expect(fireEvent.click(note, { detail: 2 })).toBe(false);
+  fireEvent.dblClick(note, { detail: 2 });
+  const input = within(grid).getByRole("textbox", { name: "FADE" });
+  expect(rowOf(grid, "a").contains(input)).toBe(true);
+  expect(document.activeElement).toBe(input);
+  // With the box already there, a double-click in it is its own.
+  fireEvent.keyDown(input, { key: "Escape" });
+  fireEvent.click(cell(grid, "a", "label"), { detail: 1 });
+  expect(fireEvent.mouseDown(boxField("NOTE"), { detail: 2 })).toBe(true);
+});
+
+test("a quick second Ctrl-click on the same row still turns it off", async () => {
+  const { grid } = await showList([
+    ["a", 30],
+    ["b", 60],
+  ]);
+  act(() => useDocument.getState().selectCues(["b"], "b"));
+  fireEvent.click(cell(grid, "a", "label"), { ctrlKey: true, detail: 1 });
+  expect(selected()).toEqual(["b", "a"]);
+  fireEvent.click(cell(grid, "a", "label"), { ctrlKey: true, detail: 2 });
+  expect(selected()).toEqual(["b"]);
+});
+
+test("a double-click that began off the rows does not open an earlier clicked row", async () => {
+  const { grid } = await showList([
+    ["a", 30],
+    ["b", 60],
+  ]);
+  fireEvent.click(cell(grid, "a", "label"), { detail: 1 });
+  fireEvent.click(within(grid).getAllByRole("columnheader")[0] as HTMLElement, { detail: 1 });
+  fireEvent.click(cell(grid, "b", "label"), { detail: 2 });
+  fireEvent.dblClick(cell(grid, "b", "label"), { detail: 2 });
+  expect(rowOf(grid, "b").contains(within(grid).getByRole("textbox", { name: "LABEL" }))).toBe(
+    true,
+  );
+});

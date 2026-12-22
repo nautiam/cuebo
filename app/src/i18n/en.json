@@ -497,7 +497,10 @@
       "afterPrevious": "F/O After"
     },
     "fromType": "From its cue type",
-    "timeFollows": "A follow-on cue's time comes from the cue it follows."
+    "timeFollows": "A follow-on cue's time comes from the cue it follows.",
+    "details": "Cue details",
+    "search": "Find cues",
+    "noMatch": "No cue contains “{{text}}”."
   },
   "goToCue": {
     "title": "Go to Cue",
@@ -538,7 +541,8 @@
       "setLoopEnd": "Set the loop end (B)",
       "toggleLoop": "Turn the A–B loop on or off",
       "toggleVideoWindow": "Open or close the video window",
-      "toggleLineUp": "Media Line-Up"
+      "toggleLineUp": "Media Line-Up",
+      "findCue": "Find cues"
     },
     "fixed": {
       "undo": "Undo",

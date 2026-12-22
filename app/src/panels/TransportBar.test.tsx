@@ -177,7 +177,7 @@ async function labelWhilePlaying(playFirst: boolean) {
 
 test("clicking Play while labelling has paused the music leaves it playing", async () => {
   const { user, transport } = await labelWhilePlaying(true);
-  const field = screen.getByRole("textbox");
+  const field = within(screen.getByRole("grid")).getByRole("textbox");
   expect(document.activeElement).toBe(field);
   // A real click: pointerdown on the button, the cell's blur, then the click.
   await user.click(bar().getByRole("button", { name: "Play" }));

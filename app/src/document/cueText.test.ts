@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   type Fade,
+  foldText,
   formatFade,
   formatSeconds,
   NO_FADE,
@@ -100,4 +101,9 @@ test("seconds are written without padding", () => {
   expect(formatSeconds(1.5)).toBe("1.5");
   expect(formatSeconds(0.25)).toBe("0.25");
   expect(formatSeconds(0.1 + 0.2)).toBe("0.3");
+});
+
+test("search text is folded: no case, no accents, đ as d", () => {
+  expect(foldText("Đạo CỤ")).toBe("dao cu");
+  expect(foldText("\u0110ÈN đỏ")).toBe("den do");
 });

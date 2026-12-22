@@ -11,8 +11,10 @@ import {
   pasteClip,
   removeCues,
   renumberCues,
+  setCueType,
   updateCue,
 } from "./cues";
+import { resolveFollowers } from "./followers";
 import type { Cue, CueType, FrameRate, ProjectDocument, Track } from "./model";
 
 function ids(prefix = "n") {
@@ -346,4 +348,107 @@ test("a group of two hundred thousand cues has its ends found without spreading 
   expect(groupDelta(cues, -500, null)).toBe(-100);
   expect(groupDelta(cues, 500, 5200)).toBe(101);
   expect(groupDelta(cues, 50, null)).toBe(50);
+});
+
+test("a new type keeps the cue's time, number, label, fade, note and messages", () => {
+  const before = doc([
+    cue("a", 30, "light", {
+      number: "4",
+      label: "Go",
+      fadeUp: 2,
+      note: "n",
+      osc: "/x",
+      command: "c",
+    }),
+    cue("b", 60, "light"),
+  ]);
+  const after = setCueType(before, ["a"], "sound");
+  expect(after.cues[0]).toEqual({ ...before.cues[0], typeId: "sound" });
+  expect(after.cues[1]).toBe(before.cues[1]);
+});
+
+test("a locked cue, a locked type, an unknown type or the same type changes nothing", () => {
+  const before = doc([cue("a", 30, "light"), cue("p", 60, "locked")]);
+  expect(setCueType(before, ["p"], "sound")).toBe(before);
+  expect(setCueType(before, ["a"], "locked")).toBe(before);
+  expect(setCueType(before, ["a"], "gone")).toBe(before);
+  expect(setCueType(before, ["a"], "light")).toBe(before);
+});
+
+test("a cue is not moved onto a frame where its new type already has a cue", () => {
+  const before = doc([
+    cue("a", 30, "light"),
+    cue("s", 30, "sound"),
+    cue("b", 60, "light"),
+    cue("c", 60, "light", { trackId: "t2" }),
+  ]);
+  const after = setCueType(before, ["a", "b", "c"], "sound");
+  expect(after.cues.map((one) => one.typeId)).toEqual(["light", "sound", "sound", "sound"]);
+});
+
+test("a follow-on cue keeps its time under its new type, or becomes a TC cue with nothing to follow", () => {
+  const before = doc([
+    cue("l1", 0, "light"),
+    cue("f", 60, "light", { trigger: { kind: "withPrevious", delaySeconds: 2 } }),
+    cue("s1", 30, "sound"),
+    cue("g", 90, "light", { trigger: { kind: "withPrevious", delaySeconds: 3 } }),
+  ]);
+  const after = setCueType(before, ["f"], "sound");
+  expect(after.cues.find((one) => one.id === "f")).toMatchObject({
+    typeId: "sound",
+    frame: 60,
+    trigger: { kind: "withPrevious", delaySeconds: 1 },
+  });
+  const alone = setCueType(
+    doc([
+      cue("l1", 0),
+      cue("f", 60, "light", { trigger: { kind: "withPrevious", delaySeconds: 2 } }),
+    ]),
+    ["f"],
+    "sound",
+  );
+  expect(alone.cues.find((one) => one.id === "f")).toMatchObject({ frame: 60, trigger: null });
+});
+
+test("a follow-on cue whose delay cannot hold it under its new type becomes a TC cue in place", () => {
+  const before = doc([
+    cue("s1", 0, "sound", { fadeUp: 10 }),
+    cue("l1", 0, "light"),
+    cue("f", 60, "light", { trigger: { kind: "afterPrevious", delaySeconds: 2 } }),
+  ]);
+  const after = resolveFollowers(before, setCueType(before, ["f"], "sound"));
+  expect(after.cues.find((one) => one.id === "f")).toMatchObject({
+    typeId: "sound",
+    frame: 60,
+    trigger: null,
+  });
+});
+
+test("a follow-on cue of the new type follows the retyped cue; one left behind becomes TC", () => {
+  const before = doc([
+    cue("s1", 0, "sound"),
+    cue("sf", 90, "sound", { trigger: { kind: "withPrevious", delaySeconds: 3 } }),
+    cue("l1", 0, "light"),
+    cue("x", 30, "light"),
+    cue("lf", 60, "light", { trigger: { kind: "withPrevious", delaySeconds: 1 } }),
+  ]);
+  const after = resolveFollowers(before, setCueType(before, ["x"], "sound"));
+  const of = (id: string) => after.cues.find((one) => one.id === id);
+  expect(of("x")).toMatchObject({ typeId: "sound", frame: 30 });
+  // sf now follows x, 3 s after it.
+  expect(of("sf")).toMatchObject({ frame: 120, trigger: { kind: "withPrevious" } });
+  expect(of("lf")).toMatchObject({ frame: 60, trigger: null });
+});
+
+test("each retyped follow-on cue is judged alone: a later one that keeps its place stays a follower", () => {
+  const before = doc([
+    cue("s1", 0, "sound", { fadeUp: 10 }),
+    cue("l1", 0, "light"),
+    cue("f1", 60, "light", { trigger: { kind: "afterPrevious", delaySeconds: 2 } }),
+    cue("f2", 90, "light", { trigger: { kind: "withPrevious", delaySeconds: 1 } }),
+  ]);
+  const after = resolveFollowers(before, setCueType(before, ["f1", "f2"], "sound"));
+  const of = (id: string) => after.cues.find((one) => one.id === id);
+  expect(of("f1")).toMatchObject({ frame: 60, trigger: null });
+  expect(of("f2")).toMatchObject({ frame: 90, trigger: { kind: "withPrevious", delaySeconds: 1 } });
 });

@@ -10,7 +10,7 @@ import type { Services } from "../services";
 import { takesText } from "../shortcuts/keymap";
 import { FRAME_RATES } from "../timecode/timecode";
 import { playheadFrame, selectedTrackBounds } from "./bounds";
-import { useCueSession } from "./session";
+import { shownCues, useCueSession } from "./session";
 
 export const CUE_MIME = "application/x-cuebo-cues+json";
 
@@ -138,6 +138,9 @@ function paste(event: ClipboardEvent, reach: Pick<Services, "transport">): void 
   const { solo } = useCueSession.getState();
   const { ids, skipped } = store.pasteClip(clip, bounds.track.id, at, bounds.maxFrame, solo);
   if (ids.length > 0) useDocument.getState().selectCues(ids, ids[0] ?? null);
+  // Pasted cues the search hides would sit selected out of sight: the list shows all again.
+  const shown = new Set(shownCues().map((cue) => cue.id));
+  if (ids.some((id) => !shown.has(id))) useCueSession.setState({ search: null });
   if (skipped > 0) {
     useSession.setState({
       notice: { kind: "info", key: "cues.pasteSkipped", values: { count: skipped } },

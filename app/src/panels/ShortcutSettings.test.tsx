@@ -48,7 +48,7 @@ test("the Shortcuts section lists every slot with its key", async () => {
   for (const [name, key] of expected) {
     expect(slotButton(dialog, `${name}: ${key}`)).toBeTruthy();
   }
-  expect(dialog.getAllByRole("listitem")).toHaveLength(29);
+  expect(dialog.getAllByRole("listitem")).toHaveLength(30);
 });
 
 test("Media Line-Up shows Ctrl+L and takes another key pressed with Ctrl", async () => {
@@ -298,7 +298,7 @@ test("a binding the settings file made up does not break the section", async () 
   const { dialog } = await open(messy);
   expect(slotButton(dialog, "Label the cue: L")).toBeTruthy();
   expect(slotButton(dialog, "Set the fade of the cue: F")).toBeTruthy();
-  expect(dialog.getAllByRole("listitem")).toHaveLength(29);
+  expect(dialog.getAllByRole("listitem")).toHaveLength(30);
 });
 
 test("a rebound key shows on the slot when the file gave it", async () => {

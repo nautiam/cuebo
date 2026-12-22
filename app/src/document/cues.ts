@@ -250,6 +250,64 @@ export function setCueTrigger(
   return { ...doc, cues: doc.cues.map((cue) => changed.get(cue.id) ?? cue) };
 }
 
+/**
+ * Gives the cues type `typeId`; locked cues, a locked type and a frame where that type already
+ * has a cue are left alone. A follow-on cue keeps its time, following the cue before it in its
+ * new type, or becomes a TC cue when there is none.
+ */
+export function setCueType(
+  doc: ProjectDocument,
+  ids: readonly string[],
+  typeId: string,
+): ProjectDocument {
+  if (!doc.cueTypes.some((type) => type.id === typeId && !type.locked)) return doc;
+  const wanted = new Set(editableCueIds(doc, ids));
+  const slot = (cue: Cue) => `${cue.trackId}@${cue.frame}`;
+  const taken = new Set(doc.cues.filter((cue) => cue.typeId === typeId).map(slot));
+  const moving = new Set<string>();
+  for (const cue of doc.cues) {
+    if (!wanted.has(cue.id) || cue.typeId === typeId || taken.has(slot(cue))) continue;
+    taken.add(slot(cue));
+    moving.add(cue.id);
+  }
+  if (moving.size === 0) return doc;
+  const retyped = {
+    ...doc,
+    cues: doc.cues.map((cue) => (moving.has(cue.id) ? { ...cue, typeId } : cue)),
+  };
+  const followers = retyped.cues.filter((cue) => moving.has(cue.id) && cue.trigger !== null);
+  if (followers.length === 0) return retyped;
+  const gaps = new Map<string, number>();
+  for (const kind of ["withPrevious", "afterPrevious"] as const) {
+    const of = followers.filter((cue) => cue.trigger?.kind === kind).map((cue) => cue.id);
+    for (const [id, gap] of followerGaps(retyped, of, kind)) gaps.set(id, gap);
+  }
+  const anchored = {
+    ...retyped,
+    cues: retyped.cues.map((cue) => {
+      if (!moving.has(cue.id) || !cue.trigger) return cue;
+      const delaySeconds = gaps.get(cue.id);
+      return {
+        ...cue,
+        trigger: delaySeconds === undefined ? null : { ...cue.trigger, delaySeconds },
+      };
+    }),
+  };
+  // A delay cut to fit (0 at least, 3600 at most) would move the cue: it stays put, as a TC
+  // cue. One at a time, earliest first: a follower of a moved one moves too, yet may fit alone.
+  const byFrame = [...followers].sort((a, b) => a.frame - b.frame);
+  let result = anchored;
+  for (;;) {
+    const placed = new Map(resolveFollowers(doc, result).cues.map((cue) => [cue.id, cue.frame]));
+    const drifted = byFrame.find((cue) => placed.get(cue.id) !== cue.frame);
+    if (!drifted) return result;
+    result = {
+      ...result,
+      cues: result.cues.map((cue) => (cue.id === drifted.id ? { ...cue, trigger: null } : cue)),
+    };
+  }
+}
+
 export function setCueTriggerDelay(
   doc: ProjectDocument,
   ids: readonly string[],

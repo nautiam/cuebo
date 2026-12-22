@@ -30,6 +30,7 @@ export type Slot =
   | "toggleShowMode"
   | "toggleVideoWindow"
   | "toggleLineUp"
+  | "findCue"
   | "snapCuesToPlayhead"
   | "labelCue"
   | "fadeCue"
@@ -53,6 +54,7 @@ export const SLOTS: readonly Slot[] = [
   "toggleShowMode",
   "toggleVideoWindow",
   "toggleLineUp",
+  "findCue",
   "snapCuesToPlayhead",
   "labelCue",
   "fadeCue",
@@ -86,6 +88,7 @@ export const DEFAULT_SLOT_KEYS: Record<Slot, string | null> = {
   toggleShowMode: null,
   toggleVideoWindow: null,
   toggleLineUp: "Mod+L",
+  findCue: "Mod+F",
   snapCuesToPlayhead: "S",
   labelCue: "L",
   fadeCue: "F",
@@ -128,7 +131,7 @@ const SKIP_PREFIXES = ["", "Shift+", "Mod+", "Alt+", "Alt+Shift+", modPlus(isMac
 const isSkip = (slot: Slot): slot is SkipSlot => slot === "skipBack" || slot === "skipForward";
 
 // The slots whose key is Ctrl or Cmd with a letter, as CuePoints has Cmd+L for Media Line-Up.
-const MOD_SLOTS: ReadonlySet<Slot> = new Set<Slot>(["toggleLineUp"]);
+const MOD_SLOTS: ReadonlySet<Slot> = new Set<Slot>(["toggleLineUp", "findCue"]);
 const MOD_LETTER = /^(?:Mod|Ctrl)\+([A-Za-z])$/;
 // The macOS system menu takes these with Cmd (quit, hide, minimize, close) before the page.
 const SYSTEM_LETTERS: ReadonlySet<string> = new Set(["Q", "H", "M", "W"]);

@@ -1814,7 +1814,7 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
   trị cũ. Tab và Shift+Tab áp dụng rồi sang ô kế hoặc ô trước; mũi tên lên xuống áp dụng
   rồi sang cùng ô ở dòng trên hoặc dưới. Nếu Cuebo không dùng được điều bạn gõ, ô vẫn mở
   và báo lý do. Bấm ra ngoài ô thì giá trị dùng được được giữ, giá trị không dùng được bị
-  bỏ. Ô LOẠI CUE không sửa ở đây. Cue của loại đã khóa không sửa được.
+  bỏ. Cue của loại đã khóa không sửa được.
 - **TIME** nhận timecode như bảng đang hiện, đã cộng offset của track: `HH:MM:SS:FF`, dùng
   `;` trước số khung cũng được. Cuebo trừ offset, dời cue tới đó như khi kéo ghim, sắp lại
   bảng và giữ cue đang chọn; mỗi lần là một bước undo. Giờ trước đầu track, sau cuối track,
@@ -1828,11 +1828,40 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
   loại phía dưới là 11, 12…; khi đang chọn nhiều dòng thì các cue đang chọn được đánh số,
   theo thứ tự thời gian. Số sau `+` là bước: `10+5` cho 10, 15, 20, còn `10+0.5` cho 10,
   10.5, 11. Bước 0 bị từ chối.
+- **LOẠI CUE** mở danh sách các loại cue của dự án: chọn bằng mũi tên hay bằng chuột, rồi
+  Enter áp dụng, Esc giữ loại cũ. Khi đang chọn nhiều dòng thì mọi cue đang chọn đổi sang
+  loại mới, thành một bước undo. Loại đã khóa không có trong danh sách. Cue giữ thời điểm,
+  số, nhãn, fade, ghi chú và lệnh OSC riêng; ô OSC để trống thì từ đó gửi lệnh của loại mới.
+  Cue mà loại mới đã có một cue ở cùng thời điểm thì giữ nguyên. Cue nối tiếp vẫn ở chỗ cũ
+  và đi theo cue ngay trước nó trong loại mới; không có cue đó, hoặc không độ trễ nào từ 0
+  đến 3600 giây giữ được nó ở chỗ cũ (ví dụ cue trước có fade dài), thì nó thành cue TC. Các
+  cue nối tiếp khác theo luật thường, đi theo cue ngay trước nó cùng loại: cue từng đi theo
+  cue vừa đổi trong loại cũ thành cue TC tại chỗ, còn cue của loại mới nằm sau nó thì giờ
+  đi theo nó và dời theo độ trễ của mình. Cue sang một loại đang ẩn trên track này thì biến
+  khỏi bảng.
 - **FADE** nhận số giây: `2` là fade lên trong 2 giây, `1/2` là lên 1 giây và xuống 2 giây,
   `+` là fade tới cue kế cùng loại. Dấu phẩy thập phân cũng dùng được. Fade dài tối đa 3600
   giây; dài hơn thì bị từ chối với lời *Fade dài tối đa 3600 giây.*
 - Kéo mép tiêu đề cột để đổi độ rộng. Cuebo nhớ độ rộng cho mọi track và mọi dự án.
 - Trỏ chuột vào một ô để xem trọn chữ khi ô quá hẹp.
+- Ctrl+F (Cmd+F trên Mac) mở ô tìm phía trên bảng. Khi bạn gõ, bảng chỉ còn các cue có chữ
+  đó trong NHÃN, GHI CHÚ hoặc CUE. Không phân biệt hoa thường hay dấu tiếng Việt, và đ được
+  tính là d: `dao cu` tìm ra *Đạo cụ*. Không còn cue nào khớp thì bảng báo vậy. Ô tìm còn
+  hiện khi còn chữ; Esc xóa chữ, đóng ô và đưa bàn phím về bảng. Chỉ bảng bị lọc: dạng sóng,
+  Timeline Breakdown và việc xuất cue vẫn có mọi cue. Khi đang tìm, Ctrl+A (Cmd+A) chỉ chọn
+  các cue đang hiện trong bảng, và `10+1` trong ô CUE chỉ đánh số các cue đó. Khi bắt đầu tìm,
+  các cue đang chọn mà bảng ẩn đi thì thôi được chọn. Thả cue, phím `L` hay `F`, hoặc bấm đúp
+  vào ghim, cho một cue đang bị ẩn vì tìm, sẽ xóa chữ tìm trước; dán cue mà ô tìm sẽ ẩn đi
+  cũng vậy.
+- Khi đúng một cue được chọn, khung dưới bảng hiện **NHÃN** và trọn **GHI CHÚ** của nó. Ghi
+  chú có thể nhiều dòng: Enter xuống dòng. Bấm ra ngoài ô, hoặc Ctrl+Enter (Cmd+Enter trên
+  Mac), để áp dụng thành một bước undo; với nhãn thì Enter cũng áp dụng. Esc trả lại chữ cũ.
+  Esc, Enter và Ctrl+Enter đưa bàn phím về dòng của cue. Chọn cue khác thì chữ đã gõ vẫn được
+  giữ, và *Tạm dừng khi đặt nhãn* cũng dừng nhạc khi bạn gõ ở đây, như trong một ô.
+  Cue của loại đã khóa thì hai ô chỉ đọc. Trong bảng, xuống dòng của ghi chú hiện thành dấu
+  cách, và Enter, F2 hay bấm đúp vào ô GHI CHÚ đó sẽ mở ghi chú trong khung để giữ các dòng;
+  Tab đi qua ô đó. Notes Overlay hiện ghi chú theo từng dòng và file CSV giữ các dòng; file
+  TAB hay MagicQ ghi chúng thành dấu cách.
 
 **Dùng bảng cue bằng bàn phím.** Với Tab, cả bảng là một điểm dừng: Tab tới một ô, là ô bạn
 đứng lần trước, không thì ô TIME của cue hiện tại. Từ đó:
@@ -1842,7 +1871,7 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
 | ← / → | Ô bên trái hoặc bên phải |
 | ↑ / ↓ | Cùng ô ở dòng trên hoặc dòng dưới; cue đó được chọn |
 | Home / End | Ô đầu hoặc ô cuối của dòng |
-| Enter hoặc F2 | Sửa ô (trừ LOẠI CUE); Esc trả lại giá trị cũ và về lại ô |
+| Enter hoặc F2 | Sửa ô; Esc trả lại giá trị cũ và về lại ô |
 
 Trong bảng, ↑ và ↓ chỉ chọn cue: không dời kim phát, ← và → cũng không dời kim. Có Shift, Alt
 hay Mod thì mũi tên làm như ở chỗ khác (dời kim phát hay dời cue), và Space với các phím số
@@ -2272,12 +2301,13 @@ Dvorak, Cmd+Option+L trên Mac là phím ở chỗ chữ L của bàn phím Mỹ
 | `S` | `S` | Đưa các cue đang chọn về kim phát, giữ nguyên khoảng cách |
 | `L` / `F` | `L` / `F` | Gõ nhãn / fade của cue đang chọn, hoặc của cue tại kim phát |
 | Delete hoặc Backspace | Delete hoặc Backspace | Xóa các cue đang chọn |
-| Ctrl+A | Cmd+A | Chọn mọi cue trong bảng |
+| Ctrl+A | Cmd+A | Chọn mọi cue trong bảng (khi đang tìm: các cue đang hiện) |
 | Alt+← / Alt+→ | Option+← / Option+→ | Dời các cue đang chọn cùng kim phát một khung |
 | Alt+Shift+← / Alt+Shift+→ | Option+Shift+← / Option+Shift+→ | Dời các cue đang chọn cùng kim phát mười khung |
 | Ctrl+Shift+← / Ctrl+Shift+→ | Cmd+Option+← / Cmd+Option+→ | Dời các cue đang chọn cùng kim phát năm giây |
 | Ctrl+X / Ctrl+C / Ctrl+V | Cmd+X / Cmd+C / Cmd+V | Cắt / sao chép / dán cue |
 | Ctrl+G | Cmd+G | Tới cue |
+| Ctrl+F | Cmd+F | Tìm cue trong bảng cue |
 | Ctrl+Shift+I | Cmd+Shift+I | Nhập cue từ file CSV hoặc TAB |
 | Ctrl+Shift+E | Cmd+Shift+E | Xuất cue (CSV, TAB, Reaper, MagicQ, grandMA3, bảng in hoặc Eos) |
 | Ctrl+T | Cmd+T | Bật hoặc tắt Timeline Breakdown |
@@ -2325,9 +2355,9 @@ không đổi gì.
 - **Đổi được gì:** Phát / Tạm dừng, hai phím di chuyển, cue trước và cue kế, về đầu, về cuối,
   A, B và bật tắt của vòng lặp, track trước và track sau, quay về điểm bắt đầu khi dừng, bật
   hoặc tắt Show Mode và mở hoặc đóng cửa sổ video (cả hai lúc đầu chưa có phím), bật hoặc tắt
-  Media Line-Up, đưa cue về kim phát, nhãn, fade, và mười
-  phím thả cue của mười loại đầu. Mỗi ô nhận một phím, kèm Shift cũng được, nhưng không nhận
-  tổ hợp với Ctrl, Cmd hay Alt. Riêng Media Line-Up thì ngược lại: nó nhận Ctrl (Cmd trên Mac)
+  Media Line-Up, tìm cue, đưa cue về kim phát, nhãn, fade, và mười phím thả cue của mười
+  loại đầu. Mỗi ô nhận một phím, kèm Shift cũng được, nhưng không nhận tổ hợp với Ctrl, Cmd
+  hay Alt. Riêng Media Line-Up và tìm cue thì ngược lại: mỗi ô nhận Ctrl (Cmd trên Mac)
   kèm một chữ cái, và chỉ nhận như vậy, trừ Q, H, M và W, là các phím macOS dùng để thoát,
   ẩn, thu nhỏ và đóng cửa sổ, và trừ chữ đã thuộc một phím tắt cố định: N, O, S, Z, A, G, T,
   E, C, X, V và Y (Y vì Ctrl+Y là redo trên Windows và Linux; trên Mac Y cũng bị từ chối).

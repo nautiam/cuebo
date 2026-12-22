@@ -1,13 +1,18 @@
 import type { Settings, Track, TriggerKind } from "../backend/port";
-import { trackCues } from "../document/cueQueries";
 import { editableCueIds, moveCues } from "../document/cues";
-import { numberSeries, parseCueNumber, parseFade, parseRenumber } from "../document/cueText";
+import {
+  hasLineBreak,
+  numberSeries,
+  parseCueNumber,
+  parseFade,
+  parseRenumber,
+} from "../document/cueText";
 import { MAX_TRIGGER_DELAY_SECONDS, resolveFollowers } from "../document/followers";
 import { useDocument } from "../document/store";
 import { fitsCell } from "../osc/syntax";
 import { frameNumberFromTimecode, framesPerDay, parseTimecode } from "../timecode/timecode";
 import { selectedTrackBounds } from "./bounds";
-import { type CueCell, useCueSession } from "./session";
+import { type CueCell, shownCues } from "./session";
 
 export type CellProblem =
   | "number"
@@ -63,9 +68,11 @@ export function nextCell(
 
 /** A cell with nothing in it to type: Tab goes past it. */
 export function isSkipped(cueId: string, cell: CueCell): boolean {
-  if (cell !== "trigDelay" && cell !== "time") return false;
+  if (cell !== "trigDelay" && cell !== "time" && cell !== "note") return false;
   const cue = useDocument.getState().document.cues.find((one) => one.id === cueId);
   if (!cue) return false;
+  // A note on several lines is edited in the details box.
+  if (cell === "note") return hasLineBreak(cue.note);
   // A TC cue has no delay to type; a follow-on cue's time cannot be typed.
   return cell === "trigDelay" ? cue.trigger === null : cue.trigger !== null;
 }
@@ -83,13 +90,19 @@ function pushesFollowerPastEnd(cueId: string, delta: number, maxFrame: number): 
 
 const DELAY = /^\d+(?:[.,]\d+)?$/;
 
+// The selected cues the list shows, in its order, when `cueId` is one of several, else null.
+function selectionWith(cueId: string): string[] | null {
+  const chosen = new Set(useDocument.getState().selectedCueIds);
+  if (chosen.size < 2 || !chosen.has(cueId)) return null;
+  return shownCues()
+    .filter((cue) => chosen.has(cue.id))
+    .map((cue) => cue.id);
+}
+
 function renumberTargets(cueId: string): string[] {
-  const { document, selectedTrackId, selectedCueIds } = useDocument.getState();
-  const rows = trackCues(document, selectedTrackId, useCueSession.getState().solo);
-  const chosen = new Set(selectedCueIds);
-  if (chosen.size >= 2 && chosen.has(cueId)) {
-    return rows.filter((cue) => chosen.has(cue.id)).map((cue) => cue.id);
-  }
+  const chosen = selectionWith(cueId);
+  if (chosen) return chosen;
+  const rows = shownCues();
   const from = rows.findIndex((cue) => cue.id === cueId);
   const typeId = rows[from]?.typeId;
   return rows
@@ -171,6 +184,9 @@ export function commitCell(cueId: string, cell: CueCell, text: string): CellProb
       store.updateCue(cueId, fade.value);
       return null;
     }
+    case "type":
+      store.setCueType(selectionWith(cueId) ?? [cueId], text);
+      return null;
     case "trigger": {
       store.setCueTrigger([cueId], text === "tc" ? null : (text as TriggerKind));
       return null;

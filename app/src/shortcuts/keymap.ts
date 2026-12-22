@@ -47,6 +47,7 @@ export type Action =
   | "deleteCues"
   | "selectAllCues"
   | "goToCue"
+  | "findCue"
   | "toggleBreakdown"
   | "toggleLabelOnCreate"
   | "togglePauseWhileLabelling"
@@ -138,6 +139,7 @@ export function defaultKeymap(mac: boolean): Record<Action, string[]> {
     deleteCues: ["Delete", "Backspace"],
     selectAllCues: ["Mod+A"],
     goToCue: ["Mod+G"],
+    findCue: ["Mod+F"],
     toggleBreakdown: ["Mod+T"],
     toggleLabelOnCreate: [`${plus}L`],
     togglePauseWhileLabelling: [`${plus}P`],

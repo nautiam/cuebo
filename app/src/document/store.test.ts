@@ -230,6 +230,10 @@ test("refuses every edit while show mode is on", async () => {
     updateCue: () => useDocument.getState().updateCue(c1, { label: "changed" }),
     renumberCues: () => useDocument.getState().renumberCues([c1, c2], "1", "1"),
     setCueTrigger: () => useDocument.getState().setCueTrigger([c2], "afterPrevious"),
+    setCueType: () =>
+      useDocument
+        .getState()
+        .setCueType([c1], useDocument.getState().document.cueTypes[1]?.id ?? ""),
     setCueTriggerDelay: () => useDocument.getState().setCueTriggerDelay([c2], 2),
     setCueOsc: () => useDocument.getState().setCueOsc(c1, "/go 1"),
     setCueCommand: () => useDocument.getState().setCueCommand(c1, "go 5"),

@@ -1916,8 +1916,8 @@ plays the list scrolls to keep it in view.
   puts the old value back. Tab and Shift+Tab apply and move to the next or previous cell;
   the up and down arrows apply and move to the same cell one row up or down. If Cuebo
   cannot use what you typed, the cell stays open and says why. Clicking outside the cell
-  keeps a value Cuebo can use and drops one it cannot. CUE TYPE is not edited here. Cues of
-  a locked type cannot be edited.
+  keeps a value Cuebo can use and drops one it cannot. Cues of a locked type cannot be
+  edited.
 - **TIME** takes a timecode as the list shows it, with the track's offset: `HH:MM:SS:FF`, and
   `;` before the frames works too. Cuebo takes the offset off, moves the cue there as dragging
   its pin would, orders the list again and keeps the cue selected; this is one undo step. A
@@ -1932,6 +1932,17 @@ plays the list scrolls to keep it in view.
   the cues of the same type below it 11, 12, and so on; with several rows selected, the
   selected cues are numbered instead, in time order. The number after `+` is the step:
   `10+5` gives 10, 15, 20, and `10+0.5` gives 10, 10.5, 11. A step of 0 is refused.
+- **CUE TYPE** opens a list of the project's cue types: pick one with the arrows or the
+  mouse, then Enter applies it and Escape keeps the old one. With several rows selected, the
+  selected cues all take the new type, as one undo step. A locked type is not in the list.
+  The cue keeps its time, number, label, fade, note and its own OSC message; an empty OSC
+  cell now sends the message of the new type. A cue whose new type already has a cue at the
+  same time stays as it was. A follow-on cue stays where it is and follows the cue before it
+  in its new type; with none, or when no delay from 0 to 3600 seconds keeps it there (a
+  long fade before it, say), it becomes a TC cue. The other follow-on cues go by the usual
+  rule, the cue right before them of their type: one that followed the changed cue in its
+  old type becomes a TC cue where it is, and one of the new type that comes after it now
+  follows it and moves with its delay. A cue of a type hidden on this track leaves the list.
 - **FADE** takes seconds: `2` fades up in 2 seconds, `1/2` fades up in 1 and down in 2,
   and `+` fades to the next cue of the same type. A comma works as the decimal point. A
   fade lasts at most 3600 seconds; a longer one is refused with *A fade can last up to 3600
@@ -1939,6 +1950,25 @@ plays the list scrolls to keep it in view.
 - Drag the edge of a column heading to make it wider or narrower. Cuebo remembers the
   width for every track and project.
 - Point at a cell to read all of its text when the cell is too narrow.
+- Ctrl+F (Cmd+F on a Mac) opens a search box above the list. As you type, the list keeps
+  only the cues whose LABEL, NOTE or CUE holds the text. Case and Vietnamese accents do not
+  matter, and đ counts as d: `dao cu` finds *Đạo cụ*. With no cue left the list says so.
+  The box stays while it has text; Escape clears it, closes it and puts the keyboard back
+  in the list. Only the list is searched: the waveform, Timeline Breakdown and exports keep
+  every cue. A search lets go of the selected cues it hides, and while searching, Ctrl+A
+  (Cmd+A) selects only the cues the list shows and `10+1` in CUE numbers only those.
+  Dropping a cue, `L` or `F`, or a double-click on a pin, for a cue the search hides, clears
+  the search first, and so does pasting cues it would hide.
+- With one cue selected, a box under the list shows its **LABEL** and its whole **NOTE**. The
+  note can take several lines: Enter starts a new one. Clicking outside a field, or Ctrl+Enter
+  (Cmd+Enter on a Mac), applies it as one undo step; Enter applies the label too. Escape puts
+  the old text back. Escape, Enter and Ctrl+Enter put the keyboard back on the cue's row.
+  Selecting another cue keeps what was typed, and *Pause while labelling* pauses playback
+  while you type here, as in a cell. For a cue of a locked type both fields are read only. In the list a
+  note's line breaks read as spaces, and Enter, F2 or a double-click on that NOTE cell opens
+  the note in the box instead, so its lines are kept; Tab passes over that cell. The Notes
+  Overlay shows the note on its lines and a CSV file keeps them; a TAB or MagicQ file writes
+  them as spaces.
 
 **Using the cue list from the keyboard.** The list is one stop for Tab: Tab lands on one
 cell, the one you were last on, or else the TIME of the current cue. From there:
@@ -1948,7 +1978,7 @@ cell, the one you were last on, or else the TIME of the current cue. From there:
 | ← / → | The cell to the left or right |
 | ↑ / ↓ | The same cell one row up or down; that cue is selected |
 | Home / End | The first or last cell of the row |
-| Enter or F2 | Edit the cell (not CUE TYPE); Escape puts the old value back and returns to the cell |
+| Enter or F2 | Edit the cell; Escape puts the old value back and returns to the cell |
 
 In the list, ↑ and ↓ only select a cue: they do not move the playhead, and ← and → do not
 move it either. With Shift, Alt or Mod the arrows do what they do elsewhere (move the
@@ -2406,12 +2436,13 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | `S` | `S` | Bring the selected cues to the playhead, keeping their spacing |
 | `L` / `F` | `L` / `F` | Type the label / fade of the selected cue, or of the cue at the playhead |
 | Delete or Backspace | Delete or Backspace | Delete the selected cues |
-| Ctrl+A | Cmd+A | Select every cue in the list |
+| Ctrl+A | Cmd+A | Select every cue in the list (while searching, the cues it shows) |
 | Alt+← / Alt+→ | Option+← / Option+→ | Move the selected cues and the playhead together one frame |
 | Alt+Shift+← / Alt+Shift+→ | Option+Shift+← / Option+Shift+→ | Move the selected cues and the playhead together ten frames |
 | Ctrl+Shift+← / Ctrl+Shift+→ | Cmd+Option+← / Cmd+Option+→ | Move the selected cues and the playhead together five seconds |
 | Ctrl+X / Ctrl+C / Ctrl+V | Cmd+X / Cmd+C / Cmd+V | Cut / copy / paste cues |
 | Ctrl+G | Cmd+G | Go to Cue |
+| Ctrl+F | Cmd+F | Find cues in the cue list |
 | Ctrl+Shift+I | Cmd+Shift+I | Import cues from a CSV or TAB file |
 | Ctrl+Shift+E | Cmd+Shift+E | Export cues (CSV, TAB, Reaper, MagicQ, grandMA3, printable sheet or Eos) |
 | Ctrl+T | Cmd+T | Timeline Breakdown, on or off |
@@ -2460,9 +2491,10 @@ elsewhere, stops waiting and changes nothing.
 - **What can be changed:** Play / Pause, the two move keys, previous and next cue, go to
   start, go to end, the loop's A, B and on or off, previous and next track, return to start
   on stop, bring the cues to the playhead, label, fade, Show Mode on or off and the video
-  window open or close (neither has a key at first), Media Line-Up on or off, and the ten
-  keys that drop a cue of the first ten types. A slot takes one key, with Shift if you like,
-  but not Ctrl, Cmd or Alt combinations. Media Line-Up is the one exception: it takes Ctrl
+  window open or close (neither has a key at first), Media Line-Up on or off, find cues, and
+  the ten keys that drop a cue of the first ten types. A slot takes one key, with Shift if you
+  like, but not Ctrl, Cmd or Alt combinations. Media Line-Up and find cues are the
+  exceptions: each takes Ctrl
   (Cmd on a Mac) with a letter, and nothing else, except Q, H, M and W, which macOS uses to
   quit, hide, minimize and close the window, and a letter a fixed shortcut already has: N,
   O, S, Z, A, G, T, E, C, X, V and Y (Y because Ctrl+Y is redo on Windows and Linux; it is
