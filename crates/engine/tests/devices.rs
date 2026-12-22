@@ -66,8 +66,8 @@ thread_local! {
     static LOOKED_LATE: Cell<u64> = const { Cell::new(0) };
     /// How late the silent clock woke at worst, in a test that plays on it.
     static SILENT_LATE_SEEN: Cell<Duration> = const { Cell::new(Duration::ZERO) };
-    /// How far past its tolerance a timing check missed, in this run.
-    static MISSED_BY: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    /// How far past its tolerance a timing check missed, in this run; none if none did.
+    static MISSED_BY: Cell<Option<Duration>> = const { Cell::new(None) };
 }
 
 /// Asserts `|error| <= tolerance`, both in seconds, telling `on_time` by how much it missed.
@@ -77,7 +77,7 @@ fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
     }
     // Not a number, or past any clock: never the machine's.
     let past = Duration::try_from_secs_f64(error.abs() - tolerance).unwrap_or(Duration::MAX);
-    MISSED_BY.set(past);
+    MISSED_BY.set(Some(past));
     panic!("{message}");
 }
 
@@ -103,7 +103,6 @@ impl Drop for SilentLate<'_> {
     }
 }
 
-/// A sleep of the test thread: woken late, what it looks at next is late too.
 /// As `std::thread::sleep`, keeping how late the thread woke: a test thread held back measures
 /// that much more than the engine did (#72).
 fn sleep(wait: Duration) {
@@ -113,11 +112,17 @@ fn sleep(wait: Duration) {
     LOOKED_LATE.with(|worst| worst.set(worst.get().max(late)));
 }
 
+/// Forgets the lateness seen so far: a check over a window from here weighs only its own.
+fn late_from_now(fake: &Fake) {
+    fake.worst_late_ns.store(0, Ordering::SeqCst);
+    LOOKED_LATE.with(|worst| worst.set(0));
+}
+
 fn on_time(test: impl Fn(&Arc<Fake>)) {
     for run in 1..=3 {
         LOOKED_LATE.with(|worst| worst.set(0));
         SILENT_LATE_SEEN.set(Duration::ZERO);
-        MISSED_BY.set(Duration::ZERO);
+        MISSED_BY.set(None);
         let fake = Arc::new(Fake::default());
         let stop = Arc::new(AtomicBool::new(false));
         let watch = watch_late(fake.worst_late_ns.clone(), stop.clone());
@@ -132,9 +137,13 @@ fn on_time(test: impl Fn(&Arc<Fake>)) {
             Err(panic) if late < FAKE_LATE && silent < SILENT_LATE => {
                 std::panic::resume_unwind(panic)
             }
-            // One stall holds back both a clock and what it drives, so a miss of up to twice the
-            // lateness seen is the machine's (macOS CI, #72).
-            Err(panic) if MISSED_BY.get() >= late.max(silent) * 2 => {
+            // Only a timing check can miss for the machine, by up to twice the lateness seen: one
+            // stall holds back both a clock and what it drives (macOS CI, #72).
+            Err(panic)
+                if MISSED_BY
+                    .get()
+                    .is_none_or(|missed| missed >= late.max(silent) * 2) =>
+            {
                 std::panic::resume_unwind(panic)
             }
             Err(_) => {
@@ -1200,7 +1209,7 @@ fn a_slow_decode_at_another_rate_on_the_return(fake: &Arc<Fake>) {
     lose(&engine, fake);
     sleep(Duration::from_millis(500));
     fake.unplugged.store(false, Ordering::SeqCst);
-    plays_on_for(&engine, Duration::from_millis(2_000));
+    plays_on_for(fake, &engine, Duration::from_millis(2_000));
     assert!(engine.status().device.is_some(), "not back");
     assert_eq!(*rates.lock().unwrap(), [RATE, 48_000, RATE]);
 }
@@ -1333,8 +1342,8 @@ fn a_track_loaded_while_paused_comes_in_stopped() {
 }
 
 /// The playhead plays on and follows the clock for `long`, never standing 50 ms.
-fn plays_on_for(engine: &Engine, long: Duration) {
-    let longest = plays_on_standing(engine, long);
+fn plays_on_for(fake: &Fake, engine: &Engine, long: Duration) {
+    let longest = plays_on_standing(fake, engine, long);
     within(
         longest.as_secs_f64(),
         Duration::from_millis(50).as_secs_f64(),
@@ -1343,7 +1352,9 @@ fn plays_on_for(engine: &Engine, long: Duration) {
 }
 
 /// As `plays_on_for`, but gives the longest stand instead of checking it.
-fn plays_on_standing(engine: &Engine, long: Duration) -> Duration {
+fn plays_on_standing(fake: &Fake, engine: &Engine, long: Duration) -> Duration {
+    // A stand starts in the window, so lateness before it cannot have made one.
+    late_from_now(fake);
     let at = Instant::now();
     let before = seconds_in(engine);
     let (mut last, mut changed) = (engine.state().position_samples, at);
@@ -1387,7 +1398,7 @@ fn a_stream_invalidated_for_a_new_rate(fake: &Arc<Fake>) {
     fake.rate.store(96_000, Ordering::SeqCst);
     invalidate(fake);
     // The stand is checked by stream_invalidated_while_playing_never_stands.
-    plays_on_standing(&engine, Duration::from_millis(2_000));
+    plays_on_standing(fake, &engine, Duration::from_millis(2_000));
     let device = engine.status().device.map(|device| device.sample_rate);
     assert_eq!(device, Some(96_000), "not on the new rate");
     assert_eq!(engine.status().problem, None);
@@ -1407,7 +1418,7 @@ fn stream_invalidated_while_playing_never_stands() {
             let engine = playing_long_after(fake, &rates, Duration::from_millis(delay));
             sleep(Duration::from_millis(500));
             invalidate(fake);
-            let longest = plays_on_standing(&engine, Duration::from_millis(2_000));
+            let longest = plays_on_standing(fake, &engine, Duration::from_millis(2_000));
             within(
                 longest.as_secs_f64(),
                 STANDS.as_secs_f64(),
@@ -1425,7 +1436,7 @@ fn lost_while_playing_never_stands() {
             let engine = playing_long_after(fake, &rates, Duration::from_millis(delay));
             sleep(Duration::from_millis(500));
             lose(&engine, fake);
-            let longest = plays_on_standing(&engine, Duration::from_millis(1_500));
+            let longest = plays_on_standing(fake, &engine, Duration::from_millis(1_500));
             within(
                 longest.as_secs_f64(),
                 STANDS.as_secs_f64(),
@@ -1788,7 +1799,7 @@ fn a_long_track_at_another_rate(fake: &Arc<Fake>) {
     }
     assert!(engine.status().device.is_none());
     fake.unplugged.store(false, Ordering::SeqCst);
-    plays_on_for(&engine, Duration::from_millis(3_000));
+    plays_on_for(fake, &engine, Duration::from_millis(3_000));
     let device = engine.status().device.map(|device| device.sample_rate);
     assert_eq!(device, Some(RATE), "not on the device");
 }
@@ -2512,10 +2523,12 @@ fn no_next_after_a_loss_near_the_end_stops_at_the_end() {
             );
             sleep(Duration::from_millis(1));
         }
-        assert!(
-            engine.state().position_samples < 96_000,
-            "{:?}",
-            engine.state()
+        // Short of the end, which a test thread 20 ms late looks past.
+        let near = engine.state();
+        within(
+            worse(0.0, (near.position_samples - 95_999) as f64) / 48_000.0,
+            0.0,
+            format_args!("{near:?}"),
         );
         lose(&engine, fake);
         found_again(&engine, fake);

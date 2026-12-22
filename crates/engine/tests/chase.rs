@@ -264,8 +264,8 @@ impl Devices for Late {
 thread_local! {
     /// The devices a test on this thread made, to tell whether they kept time.
     static LATE_DEVICES: RefCell<Vec<Arc<AtomicU64>>> = const { RefCell::new(Vec::new()) };
-    /// How far past its tolerance a timing check missed, in this run.
-    static MISSED_BY: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    /// How far past its tolerance a timing check missed, in this run; none if none did.
+    static MISSED_BY: Cell<Option<Duration>> = const { Cell::new(None) };
     /// How much later than asked the test thread woke at worst, in this run.
     static WOKE_LATE: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
@@ -285,7 +285,7 @@ fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
     }
     // Not a number, or past any clock: never the machine's.
     let past = Duration::try_from_secs_f64(error.abs() - tolerance).unwrap_or(Duration::MAX);
-    MISSED_BY.set(past);
+    MISSED_BY.set(Some(past));
     panic!("{message}");
 }
 
@@ -308,7 +308,7 @@ fn on_time(test: impl Fn()) {
 fn on_time_within(excused: Duration, test: impl Fn()) {
     for run in 1..=3 {
         LATE_DEVICES.with(|devices| devices.borrow_mut().clear());
-        MISSED_BY.set(Duration::ZERO);
+        MISSED_BY.set(None);
         WOKE_LATE.set(Duration::ZERO);
         let result = std::panic::catch_unwind(AssertUnwindSafe(&test));
         let late = LATE_DEVICES.with(|devices| {
@@ -323,9 +323,11 @@ fn on_time_within(excused: Duration, test: impl Fn()) {
         match result {
             Ok(()) => return,
             Err(panic) if late < excused => std::panic::resume_unwind(panic),
-            // One stall holds back both a clock and what it drives, so a miss of up to twice the
-            // lateness seen is the machine's (macOS CI, #72).
-            Err(panic) if MISSED_BY.get() >= late * 2 => std::panic::resume_unwind(panic),
+            // Only a timing check can miss for the machine, by up to twice the lateness seen: one
+            // stall holds back both a clock and what it drives (macOS CI, #72).
+            Err(panic) if MISSED_BY.get().is_none_or(|missed| missed >= late * 2) => {
+                std::panic::resume_unwind(panic)
+            }
             Err(_) => eprintln!("run {run}: the device or the test was {late:?} late"),
         }
     }
@@ -1310,7 +1312,12 @@ fn drift_past_two_frames_is_resynced() {
     wait_until("three seeks", 20.0, || seeks(&events, from) >= 3);
     for (_, jump) in &seek_jumps(&events, from, 0.05)[1..3] {
         let frames = jump * 25.0;
-        assert!(frames.abs() > 2.0, "resynced {frames} frames off");
+        // Measured between two reports, by when each was heard or told: one late moves it.
+        within(
+            worse(0.0, 2.0 - frames.abs()) / FPS,
+            0.0,
+            format_args!("resynced {frames} frames off"),
+        );
     }
     let lag = lag(&engine, &sender);
     within(
@@ -1411,6 +1418,7 @@ fn artnet_run() {
     wait_status(&engine, Status::Playing);
     // Late while the chase locked is not what excuses the packets measured.
     late.worst_late_ns.store(0, Ordering::SeqCst);
+    WOKE_LATE.set(Duration::ZERO);
     sleep(Duration::from_millis(500));
     let from = Instant::now();
     sleep(Duration::from_millis(1_500));

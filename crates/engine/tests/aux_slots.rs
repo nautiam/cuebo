@@ -676,8 +676,8 @@ struct Socket {
 const FAKE_LATE: Duration = Duration::from_millis(5);
 
 thread_local! {
-    /// How far past its tolerance a timing check missed, in this run.
-    static MISSED_BY: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    /// How far past its tolerance a timing check missed, in this run; none if none did.
+    static MISSED_BY: Cell<Option<Duration>> = const { Cell::new(None) };
     /// How much later than asked the test thread woke at worst, in this run.
     static WOKE_LATE: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
@@ -697,13 +697,13 @@ fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
     }
     // Not a number, or past any clock: never the machine's.
     let past = Duration::try_from_secs_f64(error.abs() - tolerance).unwrap_or(Duration::MAX);
-    MISSED_BY.set(past);
+    MISSED_BY.set(Some(past));
     panic!("{message}");
 }
 
 fn on_time(test: impl Fn(&Arc<Socket>)) {
     for run in 1..=3 {
-        MISSED_BY.set(Duration::ZERO);
+        MISSED_BY.set(None);
         WOKE_LATE.set(Duration::ZERO);
         let socket = Arc::new(Socket {
             listed: AtomicBool::new(true),
@@ -722,9 +722,11 @@ fn on_time(test: impl Fn(&Arc<Socket>)) {
         match result {
             Ok(()) => return,
             Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
-            // One stall holds back both a clock and what it drives, so a miss of up to twice the
-            // lateness seen is the machine's (macOS CI, #72).
-            Err(panic) if MISSED_BY.get() >= late * 2 => std::panic::resume_unwind(panic),
+            // Only a timing check can miss for the machine, by up to twice the lateness seen: one
+            // stall holds back both a clock and what it drives (macOS CI, #72).
+            Err(panic) if MISSED_BY.get().is_none_or(|missed| missed >= late * 2) => {
+                std::panic::resume_unwind(panic)
+            }
             Err(_) => eprintln!("run {run}: the fake or the test was {late:?} late"),
         }
     }

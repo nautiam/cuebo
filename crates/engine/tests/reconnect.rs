@@ -99,8 +99,8 @@ struct Fake {
 const FAKE_LATE: Duration = Duration::from_millis(5);
 
 thread_local! {
-    /// How far past its tolerance a timing check missed, in this run.
-    static MISSED_BY: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    /// How far past its tolerance a timing check missed, in this run; none if none did.
+    static MISSED_BY: Cell<Option<Duration>> = const { Cell::new(None) };
     /// How much later than asked the test thread woke at worst, in this run.
     static WOKE_LATE: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
@@ -113,6 +113,12 @@ fn sleep(wait: Duration) {
     WOKE_LATE.set(WOKE_LATE.get().max(asleep.elapsed().saturating_sub(wait)));
 }
 
+/// Forgets the lateness seen so far: a check over a window from here weighs only its own.
+fn late_from_now(fake: &Fake) {
+    fake.worst_late_ns.store(0, Ordering::SeqCst);
+    WOKE_LATE.set(Duration::ZERO);
+}
+
 /// Asserts `|error| <= tolerance`, both in seconds, telling `on_time` by how much it missed.
 fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
     if error.abs() <= tolerance {
@@ -120,13 +126,13 @@ fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
     }
     // Not a number, or past any clock: never the machine's.
     let past = Duration::try_from_secs_f64(error.abs() - tolerance).unwrap_or(Duration::MAX);
-    MISSED_BY.set(past);
+    MISSED_BY.set(Some(past));
     panic!("{message}");
 }
 
 fn on_time(make: impl Fn() -> Arc<Fake>, test: impl Fn(&Arc<Fake>)) {
     for run in 1..=3 {
-        MISSED_BY.set(Duration::ZERO);
+        MISSED_BY.set(None);
         WOKE_LATE.set(Duration::ZERO);
         let fake = make();
         let stop = Arc::new(AtomicBool::new(false));
@@ -139,9 +145,11 @@ fn on_time(make: impl Fn() -> Arc<Fake>, test: impl Fn(&Arc<Fake>)) {
         match result {
             Ok(()) => return,
             Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
-            // One stall holds back both a clock and what it drives, so a miss of up to twice the
-            // lateness seen is the machine's (macOS CI, #72).
-            Err(panic) if MISSED_BY.get() >= late * 2 => std::panic::resume_unwind(panic),
+            // Only a timing check can miss for the machine, by up to twice the lateness seen: one
+            // stall holds back both a clock and what it drives (macOS CI, #72).
+            Err(panic) if MISSED_BY.get().is_none_or(|missed| missed >= late * 2) => {
+                std::panic::resume_unwind(panic)
+            }
             Err(_) => eprintln!("run {run}: the fake or the test was {late:?} late"),
         }
     }
@@ -151,6 +159,15 @@ fn on_time(make: impl Fn() -> Arc<Fake>, test: impl Fn(&Arc<Fake>)) {
         std::io::stderr(),
         "{test} not checked: the fake or the test was late in every run"
     );
+}
+
+#[test]
+#[should_panic(expected = "not a timing check")]
+fn on_time_never_forgives_a_plain_assert_however_late_the_test_was() {
+    on_time(chasing_fake, |_| {
+        WOKE_LATE.set(Duration::from_secs(1));
+        assert_eq!(1 + 1, 3, "not a timing check");
+    });
 }
 
 /// Where the playhead told in `state` is heard now: the state was told up to a report earlier.
@@ -2991,6 +3008,8 @@ fn a_device_that_plays_with_a_command_not_taken_yet_runs_on_from_what_it_plays()
             ltc_muted: false,
         });
         fake.unplug("A", None);
+        // A stand starts in the window, so lateness before it cannot have made one.
+        late_from_now(fake);
         // A running device is not run on from the line, which is about 100 ms behind what was heard.
         let (mut last, mut since, mut looked) = (
             engine.state().position_samples,

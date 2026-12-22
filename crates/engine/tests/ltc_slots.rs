@@ -396,8 +396,8 @@ fn slot(device: &str) -> Option<LtcSlot> {
 const FAKE_LATE: Duration = Duration::from_millis(5);
 
 thread_local! {
-    /// How far past its tolerance a timing check missed, in this run.
-    static MISSED_BY: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+    /// How far past its tolerance a timing check missed, in this run; none if none did.
+    static MISSED_BY: Cell<Option<Duration>> = const { Cell::new(None) };
     /// How much later than asked the test thread woke at worst, in this run.
     static WOKE_LATE: Cell<Duration> = const { Cell::new(Duration::ZERO) };
 }
@@ -410,6 +410,12 @@ fn sleep(wait: Duration) {
     WOKE_LATE.set(WOKE_LATE.get().max(asleep.elapsed().saturating_sub(wait)));
 }
 
+/// Forgets the lateness seen so far: a check over a window from here weighs only its own.
+fn late_from_now(fake: &Fake) {
+    fake.worst_late_ns.store(0, Ordering::SeqCst);
+    WOKE_LATE.set(Duration::ZERO);
+}
+
 /// Asserts `|error| <= tolerance`, both in seconds, telling `on_time` by how much it missed.
 fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
     if error.abs() <= tolerance {
@@ -417,7 +423,7 @@ fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
     }
     // Not a number, or past any clock: never the machine's.
     let past = Duration::try_from_secs_f64(error.abs() - tolerance).unwrap_or(Duration::MAX);
-    MISSED_BY.set(past);
+    MISSED_BY.set(Some(past));
     panic!("{message}");
 }
 
@@ -432,7 +438,7 @@ fn worse(worst: f64, off: f64) -> f64 {
 
 fn on_time(test: impl Fn(&Arc<Fake>)) {
     for run in 1..=3 {
-        MISSED_BY.set(Duration::ZERO);
+        MISSED_BY.set(None);
         WOKE_LATE.set(Duration::ZERO);
         let fake = Fake::new();
         let result = std::panic::catch_unwind(AssertUnwindSafe(|| test(&fake)));
@@ -441,9 +447,11 @@ fn on_time(test: impl Fn(&Arc<Fake>)) {
         match result {
             Ok(()) => return,
             Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
-            // One stall holds back both a clock and what it drives, so a miss of up to twice the
-            // lateness seen is the machine's (macOS CI, #72).
-            Err(panic) if MISSED_BY.get() >= late * 2 => std::panic::resume_unwind(panic),
+            // Only a timing check can miss for the machine, by up to twice the lateness seen: one
+            // stall holds back both a clock and what it drives (macOS CI, #72).
+            Err(panic) if MISSED_BY.get().is_none_or(|missed| missed >= late * 2) => {
+                std::panic::resume_unwind(panic)
+            }
             Err(_) => eprintln!("run {run}: the fake or the test was {late:?} late"),
         }
     }
@@ -1009,14 +1017,16 @@ fn slot_2_with_music_plays_the_music_heard_on_slot_1_at_the_same_time() {
         wait_until("play", || engine.state().status == Status::Playing);
         sleep(Duration::from_secs(3));
         record(fake, &["music", "ltc a"]);
-        fake.worst_late_ns.store(0, Ordering::SeqCst);
+        late_from_now(fake);
         let from = now_ns(started);
         sleep(Duration::from_secs(3));
         let worst = worst_offset(fake, "music", "ltc a");
         let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
-        assert!(
-            worst < 3.0,
-            "slot 2 is {worst} samples off slot 1, the fake {late:?} late at worst"
+        in_step(
+            fake,
+            worst,
+            3.0,
+            format_args!("slot 2 is {worst} samples off slot 1, the fake {late:?} late at worst"),
         );
         assert_same_frames(fake, "music", "ltc a", from, "slot 2 with music");
     });
@@ -1110,12 +1120,17 @@ fn play_and_record(engine: &Engine, fake: &Fake, seq: u64, names: &[&str]) {
 fn assert_locked(fake: &Fake, music: &str, other: &str) {
     sleep(Duration::from_secs(3));
     record(fake, &[music, other]);
+    late_from_now(fake);
     sleep(Duration::from_millis(1500));
     let worst = worst_offset(fake, music, other);
-    assert!(
-        worst < 3.0,
-        "{other} is {worst} samples off {music}, the fake {:?} late at worst",
-        late_at_worst(fake)
+    in_step(
+        fake,
+        worst,
+        3.0,
+        format_args!(
+            "{other} is {worst} samples off {music}, the fake {:?} late at worst",
+            late_at_worst(fake)
+        ),
     );
 }
 
@@ -1196,14 +1211,19 @@ fn a_music_slot_with_no_ltc_route_and_no_ltc_gain_plays_its_music() {
         sleep(Duration::from_millis(1500));
         engine.load(1, Some(spec()));
         wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        late_from_now(fake);
         play_and_record(&engine, fake, 2, &["music", "ltc a"]);
         sleep(Duration::from_secs(2));
         assert_in_at_once(fake, "music", "ltc a");
         let worst = worst_offset(fake, "music", "ltc a");
-        assert!(
-            worst < 3.0,
-            "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
-            late_at_worst(fake)
+        in_step(
+            fake,
+            worst,
+            3.0,
+            format_args!(
+                "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
+                late_at_worst(fake)
+            ),
         );
     });
 }
@@ -1218,15 +1238,20 @@ fn the_first_delay_comes_from_the_reported_latencies() {
         // 40 ms + its 10 ms callback - 10 ms, and the margin: 20 ms and slot 1's 10 ms callback.
         let delay = output_delay_ms(&engine);
         assert!((65..=80).contains(&delay), "{delay} ms");
+        late_from_now(fake);
         play_and_record(&engine, fake, 2, &["music", "ltc a"]);
         sleep(Duration::from_secs(2));
         assert!(!behind(&engine, 0));
         assert_in_at_once(fake, "music", "ltc a");
         let worst = worst_offset(fake, "music", "ltc a");
-        assert!(
-            worst < 3.0,
-            "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
-            late_at_worst(fake)
+        in_step(
+            fake,
+            worst,
+            3.0,
+            format_args!(
+                "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
+                late_at_worst(fake)
+            ),
         );
     });
 }
@@ -1346,12 +1371,17 @@ fn one_short_dip_does_not_put_a_slot_behind() {
             sleep(Duration::from_millis(10));
         }
         record(fake, &["music", "ltc a"]);
+        late_from_now(fake);
         sleep(Duration::from_secs(1));
         let worst = worst_offset(fake, "music", "ltc a");
-        assert!(
-            worst < 3.0,
-            "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
-            late_at_worst(fake)
+        in_step(
+            fake,
+            worst,
+            3.0,
+            format_args!(
+                "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
+                late_at_worst(fake)
+            ),
         );
     });
 }
@@ -1370,7 +1400,7 @@ fn a_slot_1_stall_longer_than_the_lead_does_not_put_a_slot_behind() {
         fake.hold("music", true);
         sleep(Duration::from_millis(60));
         fake.hold("music", false);
-        fake.worst_late_ns.store(0, Ordering::SeqCst);
+        late_from_now(fake);
         let until = Instant::now() + Duration::from_secs(2);
         while Instant::now() < until {
             assert!(!behind(&engine, 0), "behind after slot 1 stalled");
@@ -1380,9 +1410,11 @@ fn a_slot_1_stall_longer_than_the_lead_does_not_put_a_slot_behind() {
         sleep(Duration::from_secs(1));
         let worst = worst_offset(fake, "music", "ltc a");
         let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
-        assert!(
-            worst < 3.0,
-            "slot 2 is {worst} samples off slot 1, the fake {late:?} late at worst"
+        in_step(
+            fake,
+            worst,
+            3.0,
+            format_args!("slot 2 is {worst} samples off slot 1, the fake {late:?} late at worst"),
         );
     });
 }
@@ -1517,12 +1549,14 @@ fn music_turned_on_while_playing_joins_when_the_delay_is_enough() {
         // Past the 20 ms fade in: it scales the ramp, which positions() reads as samples off.
         sleep(Duration::from_millis(50));
         record(fake, &["music", "ltc b"]);
+        late_from_now(fake);
         sleep(Duration::from_secs(1));
         assert!(!behind(&engine, 1));
         let worst = worst_offset(fake, "music", "ltc b");
-        within(
-            worst / f64::from(MUSIC_RATE),
-            3.0 / f64::from(MUSIC_RATE),
+        in_step(
+            fake,
+            worst,
+            3.0,
             format_args!(
                 "slot 3 is {worst} samples off slot 1, the fake {:?} late at worst",
                 late_at_worst(fake)
@@ -1536,10 +1570,10 @@ fn music_turned_on_while_playing_joins_when_the_delay_is_enough() {
         let turned_on = Instant::now();
         wait_until("slot 3 behind", || behind(&engine, 1));
         let took = turned_on.elapsed();
-        within(
-            (2.5 - took.as_secs_f64()).max(0.0),
-            0.0,
-            format_args!("behind after {took:?}, not 2.5 s"),
+        // Too early is never the machine's: a late test thread only makes `took` longer.
+        assert!(
+            took >= Duration::from_millis(2500),
+            "behind after {took:?}, not 2.5 s"
         );
         record(fake, &["ltc b"]);
         sleep(Duration::from_secs(1));
@@ -1600,14 +1634,19 @@ fn a_reinstall_keeps_the_measured_delay() {
             assert!(delay >= 65, "back to {delay} ms");
             sleep(Duration::from_millis(5));
         }
+        late_from_now(fake);
         play_and_record(&engine, fake, 2, &["music", "ltc a"]);
         sleep(Duration::from_secs(2));
         assert!(!behind(&engine, 0));
         let worst = worst_offset(fake, "music", "ltc a");
-        assert!(
-            worst < 3.0,
-            "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
-            late_at_worst(fake)
+        in_step(
+            fake,
+            worst,
+            3.0,
+            format_args!(
+                "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
+                late_at_worst(fake)
+            ),
         );
     });
 }
@@ -1661,6 +1700,7 @@ fn a_slot_opened_while_paused_has_room_at_play() {
         assert_eq!(output_delay_ms(&engine), 0);
         engine.set_ltc_slots(vec![Some(music_slot("ltc a"))]);
         wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
+        late_from_now(fake);
         play_and_record(&engine, fake, 4, &["music", "ltc a"]);
         sleep(Duration::from_secs(2));
         assert!(!behind(&engine, 0));
@@ -1668,16 +1708,24 @@ fn a_slot_opened_while_paused_has_room_at_play() {
         // On mac its start comes in up to 3 samples off (62 µs), then settles: held looser there.
         let settled = first_music(fake, "ltc a").unwrap() + 500e6;
         let start = worst_offset_in(fake, "music", "ltc a", 0.0, ..settled);
-        assert!(
-            start < 10.0,
-            "slot 2 starts {start} samples off slot 1, the fake {:?} late at worst",
-            late_at_worst(fake)
+        in_step(
+            fake,
+            start,
+            10.0,
+            format_args!(
+                "slot 2 starts {start} samples off slot 1, the fake {:?} late at worst",
+                late_at_worst(fake)
+            ),
         );
         let worst = worst_offset_in(fake, "music", "ltc a", 0.0, settled..);
-        assert!(
-            worst < 3.0,
-            "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
-            late_at_worst(fake)
+        in_step(
+            fake,
+            worst,
+            3.0,
+            format_args!(
+                "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
+                late_at_worst(fake)
+            ),
         );
     });
 }
@@ -1725,16 +1773,21 @@ fn a_slot_that_needs_more_than_500_ms_is_behind_and_the_other_still_plays() {
         let delay = output_delay_ms(&engine);
         // Measured, it is a few ms under the reported 52 when a loaded machine runs the fake late.
         assert!((30..=70).contains(&delay), "{delay} ms");
+        late_from_now(fake);
         play_and_record(&engine, fake, 2, &["music", "ltc a", "ltc b"]);
         sleep(Duration::from_secs(2));
         assert!(behind(&engine, 0));
         assert!(!behind(&engine, 1));
         assert!(positions(fake, "ltc a").is_empty(), "music on slot 2");
         let worst = worst_offset(fake, "music", "ltc b");
-        assert!(
-            worst < 3.0,
-            "slot 3 is {worst} samples off slot 1, the fake {:?} late at worst",
-            late_at_worst(fake)
+        in_step(
+            fake,
+            worst,
+            3.0,
+            format_args!(
+                "slot 3 is {worst} samples off slot 1, the fake {:?} late at worst",
+                late_at_worst(fake)
+            ),
         );
     });
 }
@@ -1822,6 +1875,21 @@ fn worst_offset_in(
         late_at_worst(fake)
     );
     worst
+}
+
+/// Asserts a slot plays under `most` samples off another. A fake stalled while recording moves
+/// what it records by any amount, not by twice the stall, so any stall of it excuses a miss.
+fn in_step(fake: &Fake, worst: f64, most: f64, message: impl std::fmt::Display) {
+    if worst < most {
+        return;
+    }
+    let excused = late_at_worst(fake) >= FAKE_LATE && !worst.is_nan();
+    MISSED_BY.set(Some(if excused {
+        Duration::ZERO
+    } else {
+        Duration::MAX
+    }));
+    panic!("{message}");
 }
 
 fn late_at_worst(fake: &Fake) -> Duration {
@@ -2010,12 +2078,17 @@ fn turning_music_off_while_playing_fades_and_frees_the_tap() {
         engine.set_ltc_slots(vec![Some(music_slot("ltc a"))]);
         sleep(Duration::from_millis(2500));
         record(fake, &["music", "ltc a"]);
+        late_from_now(fake);
         sleep(Duration::from_secs(1));
         let worst = worst_offset(fake, "music", "ltc a");
-        assert!(
-            worst < 3.0,
-            "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
-            late_at_worst(fake)
+        in_step(
+            fake,
+            worst,
+            3.0,
+            format_args!(
+                "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
+                late_at_worst(fake)
+            ),
         );
     });
 }
@@ -2173,12 +2246,13 @@ fn moving_a_music_slot_to_another_device_frees_its_tap() {
         sleep(Duration::from_millis(2500));
         record(fake, &["music", "ltc a"]);
         // Late while recording, the fake moves what it records; late before, it does not.
-        fake.worst_late_ns.store(0, Ordering::SeqCst);
+        late_from_now(fake);
         sleep(Duration::from_secs(1));
         let worst = worst_offset(fake, "music", "ltc a");
-        within(
-            worst / f64::from(MUSIC_RATE),
-            3.0 / f64::from(MUSIC_RATE),
+        in_step(
+            fake,
+            worst,
+            3.0,
             format_args!(
                 "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
                 late_at_worst(fake)
