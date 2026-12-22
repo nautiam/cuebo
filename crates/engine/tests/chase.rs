@@ -723,10 +723,12 @@ fn a_chase_whose_device_will_not_open_plays_on_the_silent_clock_without_waiting(
             done.store(true, Ordering::SeqCst);
             media
         });
-        let (engine, events, _late) = start_late_with(latency, latency, loader, true);
+        let (engine, events, late) = start_late_with(latency, latency, loader, true);
         wait_until("the silent clock", 2.0, || engine.status().device.is_none());
         // A play waits for its music: a slow decode is not what this measures.
         wait_until("the music", 5.0, || decoded.load(Ordering::SeqCst));
+        late.worst_late_ns.store(0, Ordering::SeqCst);
+        WOKE_LATE.set(Duration::ZERO);
         let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
         chase(&engine, &sender, ChaseMode::Chase);
         wait_status(&engine, Status::Playing);
@@ -749,9 +751,10 @@ fn a_chase_whose_device_will_not_open_plays_on_the_silent_clock_without_waiting(
         .expect("the play was not told");
         let took = played.saturating_duration_since(locked);
         // A try that failed leaves the silent clock, whose lead is known: nothing to wait for.
-        assert!(
-            took < Duration::from_millis(150),
-            "played {took:?} after the lock"
+        within(
+            took.as_secs_f64(),
+            Duration::from_millis(150).as_secs_f64(),
+            format_args!("played {took:?} after the lock"),
         );
         assert!(engine.status().device.is_none());
     });
@@ -1424,17 +1427,12 @@ fn artnet_run() {
     sleep(Duration::from_millis(1_500));
     drop(engine);
 
-    let frames = packets_since(&sent, from, &sender, 1.0).unwrap_or_else(|why| panic!("{why}"));
+    let frames = packets_since(&sent, from, &sender, 1.0);
     assert!(frames.len() > 25, "{} packets", frames.len());
 }
 
 /// The frames sent after `from`, each within `off` of the input when it went out.
-fn packets_since(
-    sent: &Sent,
-    from: Instant,
-    sender: &Sender,
-    off: f64,
-) -> Result<Vec<f64>, String> {
+fn packets_since(sent: &Sent, from: Instant, sender: &Sender, off: f64) -> Vec<f64> {
     let sent = sent.lock().unwrap();
     let mut frames = Vec::new();
     // A packet names the frame that has just begun, late by what its thread waited to run;
@@ -1450,12 +1448,16 @@ fn packets_since(
             _ => 0.0,
         };
         allowed = (allowed - 1.0).max(0.0) + stalled;
-        if frame > truth + off || frame < truth - off - allowed {
-            return Err(format!("sent {frame} at {truth}"));
-        }
+        let ahead = frame - truth;
+        let tolerance = if ahead > 0.0 { off } else { off + allowed };
+        within(
+            ahead / FPS,
+            tolerance / FPS,
+            format_args!("sent {frame} at {truth}"),
+        );
         frames.push(frame);
     }
-    Ok(frames)
+    frames
 }
 
 #[test]
@@ -1711,7 +1713,7 @@ fn artnet_out_follows_the_input_on_a_track_whose_music_failed() {
     sleep(Duration::from_millis(1_500));
     drop(engine);
 
-    let frames = packets_since(&sent, from, &sender, 6.0).unwrap();
+    let frames = packets_since(&sent, from, &sender, 6.0);
     assert!(frames.len() > 5, "{} packets", frames.len());
     assert!(frames.last() > frames.first(), "stood at {frames:?}");
 }

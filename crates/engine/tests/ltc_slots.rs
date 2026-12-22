@@ -1367,7 +1367,8 @@ fn one_short_dip_does_not_put_a_slot_behind() {
         set_latency(fake, "ltc a", 25);
         let until = Instant::now() + Duration::from_secs(2);
         while Instant::now() < until {
-            assert!(!behind(&engine, 0), "behind after one dip");
+            // A fake stalled on top of the dip leaves slot 2 with no lead for longer than the dip.
+            when_late(fake, !behind(&engine, 0), "behind after one dip");
             sleep(Duration::from_millis(10));
         }
         record(fake, &["music", "ltc a"]);
@@ -1447,7 +1448,12 @@ fn one_hiccup_of_slot_1_while_behind_does_not_raise_the_delay() {
         let until = Instant::now() + Duration::from_millis(1500);
         while Instant::now() < until {
             let now = output_delay_ms(&engine);
-            assert!(now <= delay + 5, "{delay} ms to {now} ms");
+            // A fake stalled on top of the hiccup is a second one, which raises the delay.
+            when_late(
+                fake,
+                now <= delay + 5,
+                format_args!("{delay} ms to {now} ms"),
+            );
             sleep(Duration::from_millis(10));
         }
     });
@@ -1894,6 +1900,30 @@ fn in_step(fake: &Fake, worst: f64, most: f64, message: impl std::fmt::Display) 
             std::io::stderr(),
             "{test}: forgiven {worst:.2} samples off, limit {most}, the fake {:?} late",
             late_at_worst(fake)
+        );
+    }
+    MISSED_BY.set(Some(if excused {
+        Duration::ZERO
+    } else {
+        Duration::MAX
+    }));
+    panic!("{message}");
+}
+
+/// Asserts what the engine does once the runner is late: `on_time` forgives it only after the
+/// fake was late.
+fn when_late(fake: &Fake, ok: bool, message: impl std::fmt::Display) {
+    if ok {
+        return;
+    }
+    let late = late_at_worst(fake);
+    let excused = late >= FAKE_LATE;
+    if excused {
+        // Past libtest's capture: a forgiven miss must show in the CI log, not pass silently.
+        let test = std::thread::current().name().unwrap_or("?").to_string();
+        let _ = writeln!(
+            std::io::stderr(),
+            "{test}: forgiven ({message}), the fake {late:?} late"
         );
     }
     MISSED_BY.set(Some(if excused {

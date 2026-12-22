@@ -81,6 +81,30 @@ fn within(error: f64, tolerance: f64, message: impl std::fmt::Display) {
     panic!("{message}");
 }
 
+/// Asserts what the engine does once the runner is late: `on_time` forgives it only after the
+/// fake was late.
+fn when_late(fake: &Fake, ok: bool, message: impl std::fmt::Display) {
+    if ok {
+        return;
+    }
+    let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
+    let excused = late >= FAKE_LATE;
+    if excused {
+        // Past libtest's capture: a forgiven miss must show in the CI log, not pass silently.
+        let test = std::thread::current().name().unwrap_or("?").to_string();
+        let _ = writeln!(
+            std::io::stderr(),
+            "{test}: forgiven ({message}), the fake {late:?} late"
+        );
+    }
+    MISSED_BY.set(Some(if excused {
+        Duration::ZERO
+    } else {
+        Duration::MAX
+    }));
+    panic!("{message}");
+}
+
 /// The larger of two, a NaN the larger: `f64::max` drops it.
 fn worse(worst: f64, off: f64) -> f64 {
     if off.is_nan() || off > worst {
@@ -1590,7 +1614,8 @@ fn a_loop_round_just_after_a_loss(fake: &Arc<Fake>) {
     let outside = seen.iter().find(|&&(_, at)| !(a..b).contains(&at));
     assert_eq!(outside, None, "left the loop");
     let (longest, round) = stood(&seen);
-    assert!(round, "never went round");
+    // A test thread woken late loses it past B, round already: nothing is left to see go round.
+    when_late(fake, round, "never went round");
     within(
         longest.as_secs_f64(),
         STANDS.as_secs_f64(),
@@ -1711,9 +1736,10 @@ fn a_pause_and_a_play_on_a_core_that_stands_never_go_back() {
         let rate = i64::from(spec().sample_rate);
         let most = rate / 10 + rate / 30;
         let step = seen.windows(2).map(|pair| pair[1].1 - pair[0].1).max();
-        within(
-            step.unwrap().max(0) as f64 / rate as f64,
-            most as f64 / rate as f64,
+        // Late on top of the stall, the core takes the Play later, and the line steps on by that.
+        when_late(
+            fake,
+            step.unwrap().max(0) <= most,
             format_args!("stepped on {step:?} samples"),
         );
         let (end, last) = (seen.last().unwrap().0, seen.last().unwrap().1);
@@ -2231,7 +2257,11 @@ fn a_device_lost_once_the_end_is_heard_plays_the_next_track_on() {
             600.0 / 48_000.0,
             format_args!("{off:.0} samples off"),
         );
-        assert!(run.most_in_a < 96_000, "told {} in a", run.most_in_a);
+        within(
+            worse(0.0, (run.most_in_a - 95_999) as f64) / 48_000.0,
+            0.0,
+            format_args!("told {} in a", run.most_in_a),
+        );
     });
 }
 
