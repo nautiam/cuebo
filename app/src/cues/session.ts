@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { Cue } from "../backend/port";
 import { currentCueIndex, trackCues } from "../document/cueQueries";
+import { hasLineBreak } from "../document/cueText";
 import { useDocument } from "../document/store";
 import { useUi } from "../panels/ui";
 import type { Services } from "../services";
@@ -51,6 +52,8 @@ function canEdit(cueId: string, cell: CueCell): boolean {
   // A TC cue has no delay to type; a follow-on cue's time comes from the cue it follows.
   if (cell === "trigDelay" && cue.trigger === null) return false;
   if (cell === "time") return cue.trigger === null;
+  // A one-line input would flatten the note: it is edited in the details box instead.
+  if (cell === "note" && hasLineBreak(cue.note)) return false;
   const { columns } = useSettings.getState().settings.cues;
   const column = cell === "trigDelay" ? "trigger" : cell;
   return cell === "label" || columns.some((one) => one.id === column && one.shown);

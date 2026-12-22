@@ -1833,6 +1833,13 @@ cue tại hoặc ngay trước kim phát được đánh dấu, và khi đang ph
   giây; dài hơn thì bị từ chối với lời *Fade dài tối đa 3600 giây.*
 - Kéo mép tiêu đề cột để đổi độ rộng. Cuebo nhớ độ rộng cho mọi track và mọi dự án.
 - Trỏ chuột vào một ô để xem trọn chữ khi ô quá hẹp.
+- Khi đúng một cue được chọn, khung dưới bảng hiện **NHÃN** và trọn **GHI CHÚ** của nó. Ghi
+  chú có thể nhiều dòng: Enter xuống dòng. Bấm ra ngoài ô, hoặc Ctrl+Enter (Cmd+Enter trên
+  Mac), để áp dụng thành một bước undo; với nhãn thì Enter cũng áp dụng. Esc trả lại chữ cũ.
+  Cue của loại đã khóa thì hai ô chỉ đọc. Trong bảng, xuống dòng của ghi chú hiện thành dấu
+  cách, và Enter, F2 hay bấm đúp vào ô GHI CHÚ đó sẽ mở ghi chú trong khung để giữ các dòng;
+  Tab đi qua ô đó. Notes Overlay hiện ghi chú theo từng dòng và file CSV giữ các dòng; file
+  TAB hay MagicQ ghi chúng thành dấu cách.
 
 **Dùng bảng cue bằng bàn phím.** Với Tab, cả bảng là một điểm dừng: Tab tới một ô, là ô bạn
 đứng lần trước, không thì ô TIME của cue hiện tại. Từ đó:

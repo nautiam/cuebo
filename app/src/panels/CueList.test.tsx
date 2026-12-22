@@ -650,3 +650,95 @@ test("from a cell, Space still plays and a number key still drops a cue", async 
   await user.keyboard("2");
   expect(useDocument.getState().document.cues.length).toBe(before + 1);
 });
+
+const details = () => screen.queryByRole("group", { name: "Cue details" });
+
+test("one selected cue shows its label and note below the list; none or several show nothing", async () => {
+  await showList([
+    ["a", 30, 0, { label: "Intro", note: "line 1\nline 2" }],
+    ["b", 60],
+  ]);
+  expect(details()).toBeNull();
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  const box = details() as HTMLElement;
+  expect(within(box).getByRole<HTMLInputElement>("textbox", { name: "LABEL" }).value).toBe("Intro");
+  const note = within(box).getByRole<HTMLTextAreaElement>("textbox", { name: "NOTE" });
+  expect(note.tagName).toBe("TEXTAREA");
+  expect(note.value).toBe("line 1\nline 2");
+  act(() => useDocument.getState().selectCues(["a", "b"], "a"));
+  expect(details()).toBeNull();
+});
+
+test("the note box keeps line breaks; leaving it applies one undo step, Escape restores", async () => {
+  const { user } = await showList([["a", 30, 0, { label: "Old" }]]);
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  const note = within(details() as HTMLElement).getByRole("textbox", { name: "NOTE" });
+  await user.click(note);
+  await user.keyboard("first{Enter}second");
+  expect(cueOf("a")?.note).toBe("");
+  await user.keyboard("{Control>}{Enter}{/Control}");
+  expect(cueOf("a")?.note).toBe("first\nsecond");
+  act(() => useDocument.getState().undo());
+  expect(cueOf("a")?.note).toBe("");
+
+  const label = within(details() as HTMLElement).getByRole("textbox", { name: "LABEL" });
+  await user.click(label);
+  await user.keyboard("{Control>}a{/Control}Temp{Escape}");
+  expect(cueOf("a")?.label).toBe("Old");
+  expect(
+    (within(details() as HTMLElement).getByRole("textbox", { name: "LABEL" }) as HTMLInputElement)
+      .value,
+  ).toBe("Old");
+  await user.click(within(details() as HTMLElement).getByRole("textbox", { name: "LABEL" }));
+  await user.keyboard("{Control>}a{/Control}New");
+  await user.click(document.body);
+  expect(cueOf("a")?.label).toBe("New");
+});
+
+test("typing in the box does not play or drop cues", async () => {
+  const { user, transport } = await showList([["a", 30]]);
+  act(() => useDocument.getState().selectCues(["a"], "a"));
+  await user.click(within(details() as HTMLElement).getByRole("textbox", { name: "NOTE" }));
+  const before = useDocument.getState().document.cues.length;
+  await user.keyboard(" 2");
+  expect(transport.getState().status).not.toBe("playing");
+  expect(useDocument.getState().document.cues.length).toBe(before);
+});
+
+test("a locked cue's box is read only", async () => {
+  await showList([["a", 30]]);
+  act(() => {
+    const store = useDocument.getState();
+    store.setCueTypeLocked(store.document.cueTypes[0]?.id ?? "", true);
+    store.selectCues(["a"], "a");
+  });
+  const box = details() as HTMLElement;
+  expect(within(box).getByRole<HTMLInputElement>("textbox", { name: "LABEL" }).readOnly).toBe(true);
+  expect(within(box).getByRole<HTMLTextAreaElement>("textbox", { name: "NOTE" }).readOnly).toBe(
+    true,
+  );
+});
+
+test("a note with line breaks reads on one line in the table and opens in the box", async () => {
+  const { grid, user } = await showList([
+    ["a", 30, 0, { note: "one\ntwo" }],
+    ["b", 60],
+  ]);
+  expect(cell(grid, "a", "note").textContent).toBe("one two");
+  expect(cell(grid, "a", "note").title).toBe("one\ntwo");
+  cell(grid, "a", "note").focus();
+  await user.keyboard("{Enter}");
+  expect(within(grid).queryByRole("textbox")).toBeNull();
+  expect(selected()).toEqual(["a"]);
+  expect(document.activeElement).toBe(
+    within(details() as HTMLElement).getByRole("textbox", { name: "NOTE" }),
+  );
+  await user.keyboard("{Escape}");
+  await user.dblClick(cell(grid, "a", "note"));
+  expect(within(grid).queryByRole("textbox")).toBeNull();
+  expect(document.activeElement?.tagName).toBe("TEXTAREA");
+  // Walking the cells passes it by rather than flattening it.
+  await user.dblClick(cell(grid, "b", "note"));
+  await user.keyboard("{ArrowUp}");
+  expect(cueOf("a")?.note).toBe("one\ntwo");
+});

@@ -13,6 +13,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { Cue, CueType, SizedColumn, Track } from "../backend/port";
 import {
@@ -25,7 +26,7 @@ import {
 } from "../cues/cells";
 import { beginEdit, type CueCell, endEdit, useCueSession } from "../cues/session";
 import { currentCueIndex, trackCues } from "../document/cueQueries";
-import { formatFade } from "../document/cueText";
+import { formatFade, hasLineBreak, oneLine } from "../document/cueText";
 import { anchorsOf } from "../document/followers";
 import { useDocument } from "../document/store";
 import { cellProblem } from "../osc/describe";
@@ -42,6 +43,7 @@ import {
 import { rangeBetween } from "../timeline/cueGeometry";
 import { trackPointer } from "../timeline/hooks";
 import type { Transport } from "../transport/port";
+import { CueDetails } from "./CueDetails";
 import "./cueList.css";
 import { renderPlan, scrollTopToShow, visibleRange } from "./cueWindow";
 
@@ -142,6 +144,7 @@ export function CueList() {
   const stopId = kept?.cueId ?? currentId ?? cueIds[0] ?? null;
   const stopColumn: Column = kept?.column ?? "time";
   const focusStop = useRef(false);
+  const noteBox = useRef<HTMLTextAreaElement>(null);
 
   useLayoutEffect(() => {
     if (!list) {
@@ -204,49 +207,66 @@ export function CueList() {
     rows.current.get(from.cueId)?.querySelector<HTMLElement>(`[data-cell="${from.cell}"]`)?.focus();
   }, []);
 
+  // A note on several lines opens in the details box, which keeps its line breaks.
+  const open = useCallback((cueId: string, cell: CueCell) => {
+    const cue = latest.current.cues.find((one) => one.id === cueId);
+    if (cell !== "note" || !cue || !hasLineBreak(cue.note)) {
+      beginEdit(cueId, cell, { transport: latest.current.transport });
+      return;
+    }
+    const store = useDocument.getState();
+    if (store.selectedCueIds.length !== 1 || store.selectedCueIds[0] !== cueId) {
+      flushSync(() => store.selectCues([cueId], cueId));
+    }
+    noteBox.current?.focus();
+  }, []);
+
   const reached = useCallback((cueId: string, column: Column) => {
     setAt((was) => (was?.cueId === cueId && was.column === column ? was : { cueId, column }));
   }, []);
 
   // Stopped here: in the grid the arrows walk the cells instead of nudging the playhead.
-  const cellKey = useCallback((event: KeyboardEvent, cueId: string, column: Column) => {
-    if (event.target !== event.currentTarget) return;
-    const { cueIds: ids, columns: shown, transport: audio } = latest.current;
-    if (event.key === "Enter" || event.key === "F2") {
-      if (column === "type") return;
+  const cellKey = useCallback(
+    (event: KeyboardEvent, cueId: string, column: Column) => {
+      if (event.target !== event.currentTarget) return;
+      const { cueIds: ids, columns: shown } = latest.current;
+      if (event.key === "Enter" || event.key === "F2") {
+        if (column === "type") return;
+        event.preventDefault();
+        open(cueId, column);
+        return;
+      }
+      // Shift, Alt and Mod arrows are the nudge shortcuts: leave them to the window.
+      if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+      const row = ids.indexOf(cueId);
+      const col = shown.indexOf(column);
+      const last = shown.length - 1;
+      const to: [number, number] | null =
+        event.key === "ArrowLeft"
+          ? [row, Math.max(0, col - 1)]
+          : event.key === "ArrowRight"
+            ? [row, Math.min(last, col + 1)]
+            : event.key === "Home"
+              ? [row, 0]
+              : event.key === "End"
+                ? [row, last]
+                : event.key === "ArrowUp"
+                  ? [Math.max(0, row - 1), col]
+                  : event.key === "ArrowDown"
+                    ? [Math.min(ids.length - 1, row + 1), col]
+                    : null;
+      if (!to) return;
       event.preventDefault();
-      beginEdit(cueId, column, { transport: audio });
-      return;
-    }
-    // Shift, Alt and Mod arrows are the nudge shortcuts: leave them to the window.
-    if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
-    const row = ids.indexOf(cueId);
-    const col = shown.indexOf(column);
-    const last = shown.length - 1;
-    const to: [number, number] | null =
-      event.key === "ArrowLeft"
-        ? [row, Math.max(0, col - 1)]
-        : event.key === "ArrowRight"
-          ? [row, Math.min(last, col + 1)]
-          : event.key === "Home"
-            ? [row, 0]
-            : event.key === "End"
-              ? [row, last]
-              : event.key === "ArrowUp"
-                ? [Math.max(0, row - 1), col]
-                : event.key === "ArrowDown"
-                  ? [Math.min(ids.length - 1, row + 1), col]
-                  : null;
-    if (!to) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const id = ids[to[0]];
-    const next = shown[to[1]];
-    if (!id || !next) return;
-    if (id !== cueId) useDocument.getState().selectCues([id], id);
-    focusStop.current = true;
-    setAt({ cueId: id, column: next });
-  }, []);
+      event.stopPropagation();
+      const id = ids[to[0]];
+      const next = shown[to[1]];
+      if (!id || !next) return;
+      if (id !== cueId) useDocument.getState().selectCues([id], id);
+      focusStop.current = true;
+      setAt({ cueId: id, column: next });
+    },
+    [open],
+  );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a cell walked to takes focus
   useLayoutEffect(() => {
@@ -338,84 +358,91 @@ export function CueList() {
   // The Tab stop's row stays drawn, or Tab would pass the grid by.
   const stopIndex = stopId ? cueIds.indexOf(stopId) : -1;
   const plan = renderPlan(range, cues.length, [editingIndex, stopIndex]);
+  const only = selectedIds.length === 1 ? cues.find((cue) => cue.id === selectedIds[0]) : undefined;
   return (
-    <div className="cue-list" ref={setList} onScroll={onScroll}>
-      <table
-        className="cue-list-table"
-        // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: cells are edited in place, which a grid is for
-        role="grid"
-        aria-label={t("cueList.label")}
-        aria-rowcount={cues.length + 1}
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setAt(null);
-        }}
-        style={
-          {
-            "--cue-columns": template,
-            "--row-height": `${ROW_HEIGHTS[settings.rowHeight]}px`,
-          } as CSSProperties
-        }
-      >
-        <thead>
-          <tr className="cue-list-head" aria-rowindex={1}>
-            {columns.map((column) => (
-              <th key={column} scope="col" className="cue-list-header">
-                {t(`cueList.columns.${column}`)}
-                {column !== "label" ? (
-                  // biome-ignore lint/a11y/useSemanticElements: a drag handle, not a rule between sections
-                  <div
-                    role="separator"
-                    aria-orientation="vertical"
-                    aria-label={t("cueList.resize", { column: t(`cueList.columns.${column}`) })}
-                    className="cue-list-resize"
-                    onPointerDown={(event) => resize(event, column)}
+    <>
+      <div className="cue-list" ref={setList} onScroll={onScroll}>
+        <table
+          className="cue-list-table"
+          // biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: cells are edited in place, which a grid is for
+          role="grid"
+          aria-label={t("cueList.label")}
+          aria-rowcount={cues.length + 1}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setAt(null);
+          }}
+          style={
+            {
+              "--cue-columns": template,
+              "--row-height": `${ROW_HEIGHTS[settings.rowHeight]}px`,
+            } as CSSProperties
+          }
+        >
+          <thead>
+            <tr className="cue-list-head" aria-rowindex={1}>
+              {columns.map((column) => (
+                <th key={column} scope="col" className="cue-list-header">
+                  {t(`cueList.columns.${column}`)}
+                  {column !== "label" ? (
+                    // biome-ignore lint/a11y/useSemanticElements: a drag handle, not a rule between sections
+                    <div
+                      role="separator"
+                      aria-orientation="vertical"
+                      aria-label={t("cueList.resize", { column: t(`cueList.columns.${column}`) })}
+                      className="cue-list-resize"
+                      onPointerDown={(event) => resize(event, column)}
+                    />
+                  ) : null}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {plan.map((item, position) => {
+              if (item.kind === "gap") {
+                return (
+                  // biome-ignore lint/a11y/noAriaHiddenOnFocusable: a spacer row has nothing to focus
+                  <tr
+                    // biome-ignore lint/suspicious/noArrayIndexKey: gaps have no identity, only a place
+                    key={`gap-${position}`}
+                    aria-hidden="true"
+                    className="cue-list-spacer"
+                    style={{ height: item.rows * rowHeight }}
                   />
-                ) : null}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {plan.map((item, position) => {
-            if (item.kind === "gap") {
+                );
+              }
+              const cue = cues[item.index];
+              if (!cue) return null;
               return (
-                // biome-ignore lint/a11y/noAriaHiddenOnFocusable: a spacer row has nothing to focus
-                <tr
-                  // biome-ignore lint/suspicious/noArrayIndexKey: gaps have no identity, only a place
-                  key={`gap-${position}`}
-                  aria-hidden="true"
-                  className="cue-list-spacer"
-                  style={{ height: item.rows * rowHeight }}
+                <CueRow
+                  key={cue.id}
+                  cue={cue}
+                  index={item.index}
+                  type={types.get(cue.typeId)}
+                  track={track}
+                  columns={columns}
+                  current={cue.id === currentId}
+                  selected={selectedSet.has(cue.id)}
+                  editingCell={editing?.cueId === cue.id ? editing.cell : null}
+                  stop={cue.id === stopId ? stopColumn : null}
+                  register={register}
+                  onCellKey={cellKey}
+                  onCellFocus={reached}
+                  onSelect={select}
+                  onSeek={seekTo}
+                  onOpen={open}
+                  onMove={move}
                 />
               );
-            }
-            const cue = cues[item.index];
-            if (!cue) return null;
-            return (
-              <CueRow
-                key={cue.id}
-                cue={cue}
-                index={item.index}
-                type={types.get(cue.typeId)}
-                track={track}
-                columns={columns}
-                current={cue.id === currentId}
-                selected={selectedSet.has(cue.id)}
-                editingCell={editing?.cueId === cue.id ? editing.cell : null}
-                stop={cue.id === stopId ? stopColumn : null}
-                register={register}
-                onCellKey={cellKey}
-                onCellFocus={reached}
-                onSelect={select}
-                onSeek={seekTo}
-                onMove={move}
-              />
-            );
-          })}
-        </tbody>
-      </table>
-      {cues.length === 0 ? <p className="hint">{t("cueList.empty")}</p> : null}
-    </div>
+            })}
+          </tbody>
+        </table>
+        {cues.length === 0 ? <p className="hint">{t("cueList.empty")}</p> : null}
+      </div>
+      {only ? (
+        <CueDetails cue={only} locked={types.get(only.typeId)?.locked ?? false} noteRef={noteBox} />
+      ) : null}
+    </>
   );
 }
 
@@ -435,15 +462,15 @@ interface CueRowProps {
   onCellFocus(cueId: string, column: Column): void;
   onSelect(event: MouseEvent, cue: Cue): void;
   onSeek(cue: Cue): void;
+  onOpen(cueId: string, cell: CueCell): void;
   onMove(from: { cueId: string; cell: CueCell }, direction: CellMove): void;
 }
 
 const CueRow = memo(function CueRow(props: CueRowProps) {
   const { cue, type, track, columns, current, selected, editingCell, stop, register } = props;
   const { t } = useTranslation();
-  const { transport } = useServices();
   const locked = type?.locked ?? false;
-  const edit = (cell: CueCell) => beginEdit(cue.id, cell, { transport });
+  const edit = (cell: CueCell) => props.onOpen(cue.id, cell);
   const ref = useCallback(
     (element: HTMLElement | null) => register(cue.id, element),
     [register, cue.id],
@@ -542,6 +569,8 @@ const CueRow = memo(function CueRow(props: CueRowProps) {
               <span className="cue-list-inherited" title={`${inherited}\n${t("cueList.fromType")}`}>
                 {inherited}
               </span>
+            ) : column === "note" ? (
+              oneLine(text)
             ) : (
               text
             )}

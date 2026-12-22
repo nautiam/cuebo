@@ -1939,6 +1939,14 @@ plays the list scrolls to keep it in view.
 - Drag the edge of a column heading to make it wider or narrower. Cuebo remembers the
   width for every track and project.
 - Point at a cell to read all of its text when the cell is too narrow.
+- With one cue selected, a box under the list shows its **LABEL** and its whole **NOTE**. The
+  note can take several lines: Enter starts a new one. Clicking outside a field, or Ctrl+Enter
+  (Cmd+Enter on a Mac), applies it as one undo step; Enter applies the label too. Escape puts
+  the old text back. For a cue of a locked type both fields are read only. In the list a
+  note's line breaks read as spaces, and Enter, F2 or a double-click on that NOTE cell opens
+  the note in the box instead, so its lines are kept; Tab passes over that cell. The Notes
+  Overlay shows the note on its lines and a CSV file keeps them; a TAB or MagicQ file writes
+  them as spaces.
 
 **Using the cue list from the keyboard.** The list is one stop for Tab: Tab lands on one
 cell, the one you were last on, or else the TIME of the current cue. From there:

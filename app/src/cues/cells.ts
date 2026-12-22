@@ -1,7 +1,13 @@
 import type { Settings, Track, TriggerKind } from "../backend/port";
 import { trackCues } from "../document/cueQueries";
 import { editableCueIds, moveCues } from "../document/cues";
-import { numberSeries, parseCueNumber, parseFade, parseRenumber } from "../document/cueText";
+import {
+  hasLineBreak,
+  numberSeries,
+  parseCueNumber,
+  parseFade,
+  parseRenumber,
+} from "../document/cueText";
 import { MAX_TRIGGER_DELAY_SECONDS, resolveFollowers } from "../document/followers";
 import { useDocument } from "../document/store";
 import { fitsCell } from "../osc/syntax";
@@ -63,9 +69,11 @@ export function nextCell(
 
 /** A cell with nothing in it to type: Tab goes past it. */
 export function isSkipped(cueId: string, cell: CueCell): boolean {
-  if (cell !== "trigDelay" && cell !== "time") return false;
+  if (cell !== "trigDelay" && cell !== "time" && cell !== "note") return false;
   const cue = useDocument.getState().document.cues.find((one) => one.id === cueId);
   if (!cue) return false;
+  // A note on several lines is edited in the details box.
+  if (cell === "note") return hasLineBreak(cue.note);
   // A TC cue has no delay to type; a follow-on cue's time cannot be typed.
   return cell === "trigDelay" ? cue.trigger === null : cue.trigger !== null;
 }

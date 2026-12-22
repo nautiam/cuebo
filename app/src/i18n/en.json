@@ -496,7 +496,8 @@
       "afterPrevious": "F/O After"
     },
     "fromType": "From its cue type",
-    "timeFollows": "A follow-on cue's time comes from the cue it follows."
+    "timeFollows": "A follow-on cue's time comes from the cue it follows.",
+    "details": "Cue details"
   },
   "goToCue": {
     "title": "Go to Cue",

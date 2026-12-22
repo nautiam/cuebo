@@ -88,3 +88,10 @@ export function formatFade(fade: Fade): string {
   const up = fade.fadeUp === null ? "" : formatSeconds(fade.fadeUp);
   return fade.fadeDown === null ? up : `${up}/${formatSeconds(fade.fadeDown)}`;
 }
+
+const LINE_BREAK = /\r\n|[\r\n]/g;
+
+export const hasLineBreak = (text: string): boolean => /[\r\n]/.test(text);
+
+/** The text on one line: each line break, CR LF included, becomes a space. */
+export const oneLine = (text: string): string => text.replace(LINE_BREAK, " ");

@@ -496,7 +496,8 @@
       "afterPrevious": "F/O After"
     },
     "fromType": "Từ loại cue của nó",
-    "timeFollows": "Giờ của cue nối tiếp lấy theo cue nó đi sau."
+    "timeFollows": "Giờ của cue nối tiếp lấy theo cue nó đi sau.",
+    "details": "Chi tiết cue"
   },
   "goToCue": {
     "title": "Tới cue",
