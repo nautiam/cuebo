@@ -41,7 +41,8 @@ type Section =
   | "timecode"
   | "timecodeIn"
   | "osc"
-  | "video";
+  | "video"
+  | "exchange";
 
 let writing: Promise<void> | null = null;
 let queued: { settings: Settings; done: Promise<void> } | null = null;

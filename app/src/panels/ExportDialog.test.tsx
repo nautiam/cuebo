@@ -5,12 +5,27 @@ import type { Table } from "../backend/port";
 import { toggleSolo } from "../cues/session";
 import { useDocument } from "../document/store";
 import { CHAMSYS_HEADER } from "../exchange/chamsys";
+import { eosMessages } from "../exchange/eos";
 import { EXPORT_HEADER } from "../exchange/exportRows";
 import { REAPER_HEADER } from "../exchange/reaper";
 import { useSession } from "../project/session";
+import { useSettings } from "../settings/store";
 import { openApp, sampleProject, startApp } from "../test/app";
 import { cueOf } from "../test/cues";
 import { useUi } from "./ui";
+
+// What the Eos builder gives when a test sets it; by default it builds as it does in the app.
+const builtEos = vi.hoisted(() => ({
+  next: null as null | { messages: []; warnings: string[] },
+}));
+vi.mock("../exchange/eos", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../exchange/eos")>();
+  return {
+    ...real,
+    eosMessages: (...args: Parameters<typeof real.eosMessages>) =>
+      builtEos.next ?? real.eosMessages(...args),
+  };
+});
 
 // Four tracks; the fourth has no cue. The project is /shows/a.cuebo, so files start with "a".
 function project() {
@@ -636,4 +651,175 @@ test("a type hidden on some tracks is ticked while a chosen track shows it", asy
   expect(box(dialog, "Sound").checked).toBe(true);
   for (const name of ["T2", "T3", "T4"]) await app.user.click(box(dialog, name));
   expect(box(dialog, "Sound (hidden)")).toBeTruthy();
+});
+
+const EOS = "ETC Eos (send over the network)";
+const sendButton = (dialog: ReturnType<typeof within>) =>
+  dialog.getByRole("button", { name: "Send" }) as HTMLButtonElement;
+
+async function startEos(app: App) {
+  const dialog = await start(app);
+  await app.user.click(dialog.getByRole("radio", { name: EOS }));
+  return dialog;
+}
+
+// Track 1 at 29.97 drop-frame, with two cues both numbered 5.
+function clashing() {
+  const doc = project();
+  const tracks = doc.tracks.map((track, i) =>
+    i === 0 ? { ...track, frameRate: "29.97" as const } : track,
+  );
+  const cues = doc.cues.map((cue) =>
+    cue.id === "a" || cue.id === "b" ? { ...cue, number: "5" } : cue,
+  );
+  return { ...doc, tracks, cues };
+}
+
+test("ETC Eos asks for an address and a port instead of files, and its button sends", async () => {
+  const app = await open();
+  const dialog = await startEos(app);
+  expect((dialog.getByRole("textbox", { name: "Address" }) as HTMLInputElement).value).toBe("");
+  expect((dialog.getByRole("textbox", { name: "Port" }) as HTMLInputElement).value).toBe("3037");
+  expect(dialog.queryByRole("checkbox", { name: "One file for each track" })).toBeNull();
+  expect(dialog.queryByRole("button", { name: "Export" })).toBeNull();
+  expect(dialog.getByText(/must be in Live/)).toBeTruthy();
+});
+
+test("Send is off while the address is empty", async () => {
+  const app = await open();
+  const dialog = await startEos(app);
+  expect(sendButton(dialog).disabled).toBe(true);
+  await app.user.type(dialog.getByRole("textbox", { name: "Address" }), "  ");
+  expect(sendButton(dialog).disabled).toBe(true);
+  await app.user.type(dialog.getByRole("textbox", { name: "Address" }), "10.0.0.5");
+  expect(sendButton(dialog).disabled).toBe(false);
+});
+
+test("a send gives eosSend the address, the port and the messages, and remembers both", async () => {
+  const backend = new MemoryBackend();
+  const app = await open(backend);
+  const dialog = await startEos(app);
+  await app.user.type(dialog.getByRole("textbox", { name: "Address" }), "10.0.0.5");
+  const port = dialog.getByRole("textbox", { name: "Port" });
+  await app.user.clear(port);
+  await app.user.type(port, "3032{Enter}");
+  await app.user.click(sendButton(dialog));
+  await waitFor(() => expect(backend.eosSent).toHaveLength(1));
+  const doc = useDocument.getState().document;
+  const shown = doc.cues.filter((cue) => cue.typeId !== doc.cueTypes[2]?.id);
+  const { messages } = eosMessages(doc, shown);
+  expect(backend.eosSent[0]).toEqual({ host: "10.0.0.5", port: 3032, messages });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(notice()).toBe(`Sent ${messages.length} commands to 10.0.0.5.`);
+  expect(useSettings.getState().settings.exchange.eos).toEqual({ host: "10.0.0.5", port: 3032 });
+});
+
+test("the Eos warnings are shown before sending", async () => {
+  const app = await open(new MemoryBackend(), clashing());
+  const dialog = await startEos(app);
+  expect(
+    dialog.getByText(
+      "Track T1 is 29.97 drop-frame; Eos event lists only run at 24, 25 or 30, so it is sent at 30.",
+    ),
+  ).toBeTruthy();
+  expect(dialog.getByText("Track T1 has two cues numbered 5.")).toBeTruthy();
+});
+
+test("a console that cannot be reached or stays in Blind says so", async () => {
+  const backend = new MemoryBackend();
+  const send = vi.spyOn(backend, "eosSend");
+  const app = await open(backend);
+  const dialog = await startEos(app);
+  await app.user.type(dialog.getByRole("textbox", { name: "Address" }), "eos.local");
+  send.mockRejectedValueOnce({ code: "unreachable", message: "connection refused" });
+  await app.user.click(sendButton(dialog));
+  expect((await dialog.findByRole("alert")).textContent).toBe(
+    "Could not reach eos.local:3037. connection refused",
+  );
+  send.mockRejectedValueOnce({ code: "notLive", message: "blind" });
+  await app.user.click(sendButton(dialog));
+  await waitFor(() =>
+    expect(dialog.getByRole("alert").textContent).toBe(
+      "The console did not switch to Live; close Blind and try again.",
+    ),
+  );
+});
+
+test("errors from the console are listed, five at most, and missing replies are noted", async () => {
+  const backend = new MemoryBackend();
+  const errors = ["e1", "e2", "e3", "e4", "e5", "e6", "e7"];
+  vi.spyOn(backend, "eosSend").mockResolvedValueOnce({ sent: 40, errors, complete: false });
+  const app = await open(backend);
+  const dialog = await startEos(app);
+  await app.user.type(dialog.getByRole("textbox", { name: "Address" }), "10.0.0.5");
+  await app.user.click(sendButton(dialog));
+  const text = (await dialog.findByRole("alert")).textContent ?? "";
+  expect(text).toContain("Sent 40 commands to 10.0.0.5.");
+  expect(text).toContain("e1; e2; e3; e4; e5 and 2 more.");
+  expect(text).not.toContain("e6");
+  expect(text).toContain("Not every reply from the console was read.");
+});
+
+test("grandMA3 shows its warnings too", async () => {
+  const app = await open(new MemoryBackend(), clashing());
+  const dialog = await start(app);
+  expect(dialog.queryByText("Track T1 has two cues numbered 5.")).toBeNull();
+  await app.user.click(dialog.getByRole("radio", { name: "grandMA3 (timecode XML)" }));
+  expect(dialog.getByText("Track T1 has two cues numbered 5.")).toBeTruthy();
+});
+
+test("a peer that does not answer as Eos, and a send that breaks off, say so with the detail", async () => {
+  const backend = new MemoryBackend();
+  const send = vi.spyOn(backend, "eosSend");
+  const app = await open(backend);
+  const dialog = await startEos(app);
+  await app.user.type(dialog.getByRole("textbox", { name: "Address" }), "eos.local");
+  const alertAfter = async (failure: { code: string; message: string }) => {
+    send.mockRejectedValueOnce(failure);
+    await app.user.click(sendButton(dialog));
+    await waitFor(() => expect(sendButton(dialog).disabled).toBe(false));
+    return dialog.getByRole("alert").textContent;
+  };
+  expect(await alertAfter({ code: "noReply", message: "closed" })).toBe(
+    "eos.local:3037 accepted the connection but did not answer as an Eos console.",
+  );
+  const stopped = "Sending to eos.local stopped; some commands may already be on the console.";
+  expect(await alertAfter({ code: "io", message: "broken pipe" })).toBe(`${stopped} broken pipe`);
+  expect(await alertAfter({ code: "invalid", message: "text too long" })).toBe(
+    `${stopped} text too long`,
+  );
+});
+
+test("the formats are off while a send runs, and a new format clears the last error", async () => {
+  const backend = new MemoryBackend();
+  let finish: (failure: unknown) => void = () => {};
+  vi.spyOn(backend, "eosSend").mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        finish = reject;
+      }),
+  );
+  const app = await open(backend);
+  const dialog = await startEos(app);
+  await app.user.type(dialog.getByRole("textbox", { name: "Address" }), "eos.local");
+  await app.user.click(sendButton(dialog));
+  const csv = dialog.getByRole("radio", { name: "CSV (comma-separated, for spreadsheets)" });
+  expect((csv as HTMLInputElement).disabled).toBe(true);
+  await act(async () => finish({ code: "unreachable", message: "refused" }));
+  expect(dialog.getByRole("alert")).toBeTruthy();
+  await app.user.click(csv);
+  expect(dialog.queryByRole("alert")).toBeNull();
+});
+
+test("Send is off when nothing would be sent, and an unknown warning shows as it is", async () => {
+  builtEos.next = { messages: [], warnings: ["mystery:T1"] };
+  try {
+    const app = await open();
+    const dialog = await startEos(app);
+    await app.user.type(dialog.getByRole("textbox", { name: "Address" }), "10.0.0.5");
+    expect(sendButton(dialog).disabled).toBe(true);
+    expect(dialog.getByText("mystery:T1")).toBeTruthy();
+  } finally {
+    builtEos.next = null;
+  }
 });

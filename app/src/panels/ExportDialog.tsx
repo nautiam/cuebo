@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type BackendError, errorText, fileNameOf, joinPath, toError } from "../backend/port";
@@ -6,10 +7,13 @@ import { useCueSession } from "../cues/session";
 import { isShown, shownOnAny } from "../document/cueQueries";
 import type { ProjectDocument } from "../document/model";
 import { useDocument } from "../document/store";
-import { type ExportOptions, exportFiles } from "../exchange/exportRows";
+import { eosMessages } from "../exchange/eos";
+import { chosenCues, type ExportOptions, exportFiles } from "../exchange/exportRows";
 import { useSession } from "../project/session";
 import { useServices } from "../services";
+import { updateSection, useSettings } from "../settings/store";
 import "./import.css";
+import { IntField } from "./IntField";
 import { useUi } from "./ui";
 
 type File = ReturnType<typeof exportFiles>[number];
@@ -58,6 +62,20 @@ function finishedFile(file: File, path: string) {
   });
 }
 
+const SHOWN_ERRORS = 5;
+
+// The builders' warnings: "drop-frame:<track>" and "duplicate-number:<track>:<number>".
+function warningText(t: TFunction, warning: string) {
+  const [kind, ...rest] = warning.split(":");
+  if (kind === "drop-frame") return t("export.warnings.dropFrame", { track: rest.join(":") });
+  if (kind !== "duplicate-number") return warning;
+  const number = rest.pop();
+  return t("export.warnings.duplicate", { track: rest.join(":"), number });
+}
+
+const saveEos = (patch: Partial<{ host: string; port: number }>) =>
+  updateSection("exchange", { eos: { ...useSettings.getState().settings.exchange.eos, ...patch } });
+
 // With no track chosen a type is shown as the project has it.
 function shownOnChosen(doc: ProjectDocument, trackIds: readonly string[], typeId: string) {
   return trackIds.length === 0 ? isShown(doc, null, typeId) : shownOnAny(doc, trackIds, typeId);
@@ -89,23 +107,29 @@ function ExportForm() {
   const [trackIds, setTrackIds] = useState<Set<string>>(
     () => new Set(useDocument.getState().document.tracks.map((track) => track.id)),
   );
-  const [format, setFormat] = useState<ExportOptions["format"]>("csv");
+  const [format, setFormat] = useState<ExportOptions["format"] | "eos">("csv");
+  const target = useSettings((state) => state.settings.exchange.eos);
   const [perTrackTicked, setPerTrack] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState<Clash | null>(null);
 
+  const eos = format === "eos";
   const perTrack = perTrackTicked || format === "grandma3";
   const projectName = path
     ? backend.fileName(path).replace(/\.cuebo$/i, "")
     : t("project.untitled");
+  // Eos writes no file, so its options are never read for one.
   const options: ExportOptions = {
-    format,
+    format: eos ? "csv" : format,
     trackIds: [...trackIds],
     typeIds: [...typeIds],
     perTrack,
   };
-  const files = exportFiles(doc, options, projectName);
+  const files = eos ? [] : exportFiles(doc, options, projectName);
+  const toSend = eos ? chosenCues(doc, options.trackIds, options.typeIds) : [];
+  const built = eos ? eosMessages(doc, toSend) : null;
+  const warnings = [...new Set(built?.warnings ?? files.flatMap((file) => file.warnings ?? []))];
   const fileCount = (count: number) => t("export.files", { count });
 
   const toggle = (set: Set<string>, id: string, on: boolean) => {
@@ -142,7 +166,7 @@ function ExportForm() {
   // Reaper and MagicQ read their files as they are written; a byte-order mark could spoil the
   // first cell.
   const tableOptions: [] | [{ bom: boolean }] =
-    format === "reaper" || format === "chamsys" ? [{ bom: false }] : [];
+    options.format === "reaper" || options.format === "chamsys" ? [{ bom: false }] : [];
   const write = (path: string, file: File, mode: "create" | "replace") =>
     file.text !== undefined
       ? backend.writeText(path, file.text, mode)
@@ -153,15 +177,15 @@ function ExportForm() {
     try {
       const folder = projectFolder();
       const suggested = folder ? `${folder}${file.fileName}` : file.fileName;
-      chosen = await backend.pickTableSavePath(suggested, format === "tab" ? "tab" : "csv");
+      chosen = await backend.pickTableSavePath(suggested, options.format === "tab" ? "tab" : "csv");
     } catch (reasonGiven) {
       setError(t("export.pickFailed", { reason: reason(toError(reasonGiven)) }));
       return;
     }
     if (chosen === null) return;
     const lower = chosen.toLowerCase();
-    const named = ENDINGS[format].some((ending) => lower.endsWith(ending));
-    const path = named ? chosen : `${chosen}${ADDED[format]}`;
+    const named = ENDINGS[options.format].some((ending) => lower.endsWith(ending));
+    const path = named ? chosen : `${chosen}${ADDED[options.format]}`;
     try {
       // The system dialog asked about the name as typed, so a name given an ending is checked here.
       await write(path, file, named ? "replace" : "create");
@@ -225,6 +249,45 @@ function ExportForm() {
     try {
       if (perTrack) await toFolder(files);
       else await toFile(files[0] as File);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const send = async () => {
+    if (!built || busy) return;
+    const host = target.host.trim();
+    const { port } = target;
+    setBusy(true);
+    setError(null);
+    try {
+      const report = await backend.eosSend(host, port, built.messages);
+      const { errors } = report;
+      if (errors.length === 0 && report.complete) {
+        close();
+        useSession.setState({
+          notice: { kind: "info", key: "export.eos.sent", values: { count: report.sent, host } },
+        });
+        return;
+      }
+      const list = errors.slice(0, SHOWN_ERRORS).join("; ");
+      const more = errors.length - SHOWN_ERRORS;
+      const parts = [t("export.eos.sent", { count: report.sent, host })];
+      if (more > 0) parts.push(t("export.eos.errorsMore", { list, count: more }));
+      else if (errors.length > 0) parts.push(t("export.eos.errors", { list }));
+      if (!report.complete) parts.push(t("export.eos.incomplete"));
+      setError(parts.join(" "));
+    } catch (reasonGiven) {
+      const failure = toError(reasonGiven);
+      const sentence =
+        failure.code === "unreachable"
+          ? t("export.eos.unreachable", { host, port })
+          : failure.code === "notLive"
+            ? t("export.eos.notLive")
+            : failure.code === "noReply"
+              ? t("export.eos.noReply", { host, port })
+              : t("export.eos.stopped", { host });
+      setError(errorText(failure, sentence));
     } finally {
       setBusy(false);
     }
@@ -305,10 +368,15 @@ function ExportForm() {
           <button
             type="button"
             className="button button-primary"
-            disabled={files.length === 0 || busy}
-            onClick={() => void run()}
+            disabled={
+              busy ||
+              (eos
+                ? target.host.trim() === "" || (built?.messages.length ?? 0) === 0
+                : files.length === 0)
+            }
+            onClick={() => void (eos ? send() : run())}
           >
-            {t("export.button")}
+            {eos ? t("export.eos.button") : t("export.button")}
           </button>
         </>
       }
@@ -351,36 +419,74 @@ function ExportForm() {
         </fieldset>
         <fieldset className="settings-choices">
           <legend>{t("export.format")}</legend>
-          {(["csv", "tab", "reaper", "chamsys", "grandma3"] as const).map((choice) => (
+          {(["csv", "tab", "reaper", "chamsys", "grandma3", "eos"] as const).map((choice) => (
             <label key={choice}>
               <input
                 type="radio"
                 name="export-format"
                 checked={format === choice}
-                onChange={() => setFormat(choice)}
+                disabled={busy}
+                onChange={() => {
+                  setFormat(choice);
+                  setError(null);
+                }}
               />
               {choice === "csv" || choice === "tab"
                 ? t(`export.formats.${choice}`)
                 : t(`export.${choice}.format`)}
             </label>
           ))}
-          {format !== "csv" && format !== "tab" ? (
+          {format !== "csv" && format !== "tab" && !eos ? (
             <p className="modal-body">{t(`export.${format}.hint`)}</p>
           ) : null}
-          <label>
-            <input
-              type="checkbox"
-              checked={perTrack}
-              disabled={format === "grandma3"}
-              onChange={(event) => setPerTrack(event.target.checked)}
-            />
-            {t("export.perTrack")}
-          </label>
+          {eos ? (
+            <>
+              <div className="import-options">
+                <label className="field">
+                  {t("export.eos.address")}
+                  <input
+                    type="text"
+                    value={target.host}
+                    disabled={busy}
+                    onChange={(event) => void saveEos({ host: event.target.value })}
+                  />
+                </label>
+                <IntField
+                  label={t("export.eos.port")}
+                  value={target.port}
+                  min={1}
+                  max={65535}
+                  disabled={busy}
+                  onSave={(port) => void saveEos({ port })}
+                />
+              </div>
+              <p className="modal-body">{t("export.eos.hint")}</p>
+            </>
+          ) : (
+            <label>
+              <input
+                type="checkbox"
+                checked={perTrack}
+                disabled={format === "grandma3"}
+                onChange={(event) => setPerTrack(event.target.checked)}
+              />
+              {t("export.perTrack")}
+            </label>
+          )}
         </fieldset>
       </div>
       <p className="import-count" role="status">
-        {t("export.willWrite", { count: cuesIn(files), files: fileCount(files.length) })}
+        {eos
+          ? t("export.eos.willSend", { count: toSend.length })
+          : t("export.willWrite", { count: cuesIn(files), files: fileCount(files.length) })}
       </p>
+      {warnings.length > 0 ? (
+        <ul className="export-names">
+          {warnings.map((warning) => (
+            <li key={warning}>{warningText(t, warning)}</li>
+          ))}
+        </ul>
+      ) : null}
       {error ? (
         <p className="field-error" role="alert">
           {error}

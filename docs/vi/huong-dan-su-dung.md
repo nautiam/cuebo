@@ -1948,7 +1948,7 @@ mà không đếm. Cả lần nhập là một bước undo và các cue vừa n
 ### Xuất cue
 
 **⋯ › Xuất cue…** trong menu dự án, hoặc Mod+Shift+E, ghi cue ra file CSV hoặc TAB, hay file
-cho REAPER, ChamSys MagicQ hoặc grandMA3 (bên dưới). Trên macOS còn có **File › Export Cues…** ở thanh
+cho REAPER, ChamSys MagicQ hoặc grandMA3, hay gửi sang ETC Eos (bên dưới). Trên macOS còn có **File › Export Cues…** ở thanh
 menu; mục đó lúc nào cũng bấm được, nhưng không làm gì khi đang mở một hộp thoại. Hộp thoại
 có ba phần: **loại cue** cần ghi, **track** (có **Chọn tất cả**) và **định dạng**. Lúc đầu
 mọi track đều được tích, và mọi loại hiện trên ít nhất một track trong số đó cũng vậy. Loại
@@ -2067,6 +2067,21 @@ sequence.
 - Frame rate hiện ra là của track; track 29.97 drop-frame hiện 30 fps, với giờ lấy theo nhãn
   timecode.
 - Cách ghi file đã được thử trên grandMA3 onPC 2.5.1.1. Giờ quá một tiếng chưa được thử.
+
+### Gửi cue sang ETC Eos
+
+Trong hộp thoại **Xuất cue**, định dạng **ETC Eos (gửi qua mạng)** không ghi file mà gửi cue
+qua mạng tới bàn Eos đang chạy. Gõ **Địa chỉ** của bàn (tên máy hoặc địa chỉ IP); **Cổng** là
+3037, cổng TCP mà Eos luôn nghe. Cả hai được nhớ lại. Nút **Gửi** tắt khi chưa có địa chỉ.
+
+- Bàn phải ở chế độ Live. Nếu bàn vẫn ở Blind, hộp thoại báo: tắt Blind rồi gửi lại.
+- Chỉ gửi event: mỗi track một event list (track 1 vào list 1, chạy cue list 1), mỗi cue một
+  event ở giờ mà bàn nhận. Cue không bao giờ được ghi: hãy ghi cue trên bàn, hoặc event sẽ nối
+  theo số khi cue có trên bàn. Số cue tính như với grandMA3. Gửi lại một list thì list cũ được
+  thay.
+- Event list của Eos chạy 24, 25 hoặc 30 fps, nên track 29.97 drop-frame được gửi ở 30. Hộp
+  thoại báo điều này trước khi gửi, và cả khi một track có hai cue cùng số.
+- Sau khi gửi, hộp thoại hiện các lỗi bàn trả về, tối đa năm lỗi.
 
 ### Xuất file âm thanh có LTC
 
@@ -2241,7 +2256,7 @@ Dvorak, Cmd+Option+L trên Mac là phím ở chỗ chữ L của bàn phím Mỹ
 | Ctrl+X / Ctrl+C / Ctrl+V | Cmd+X / Cmd+C / Cmd+V | Cắt / sao chép / dán cue |
 | Ctrl+G | Cmd+G | Tới cue |
 | Ctrl+Shift+I | Cmd+Shift+I | Nhập cue từ file CSV hoặc TAB |
-| Ctrl+Shift+E | Cmd+Shift+E | Xuất cue (CSV, TAB, Reaper, MagicQ hoặc grandMA3) |
+| Ctrl+Shift+E | Cmd+Shift+E | Xuất cue (CSV, TAB, Reaper, MagicQ, grandMA3 hoặc Eos) |
 | Ctrl+T | Cmd+T | Bật hoặc tắt Timeline Breakdown |
 | | | Bật hoặc tắt Show Mode (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |
 | | | Mở hoặc đóng cửa sổ video (lúc đầu chưa có phím; [tự gán](#đổi-phím)) |

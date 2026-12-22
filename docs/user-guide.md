@@ -2057,7 +2057,7 @@ is one undo step and the imported cues are selected.
 ### Exporting cues
 
 **⋯ › Export Cues…** in the project menu, or Mod+Shift+E, writes the cues to a CSV or TAB
-file, or a file for REAPER, ChamSys MagicQ or grandMA3 (below). On macOS it is also
+file, or a file for REAPER, ChamSys MagicQ or grandMA3, or sends them to ETC Eos (below). On macOS it is also
 **File › Export Cues…** in the menu bar, which can always be chosen but does nothing while a
 dialog is open. The dialog has three parts: the **cue types** to write, the **tracks** (with
 **Select All**), and the **format**. At first every track is ticked, and so is every type
@@ -2181,6 +2181,23 @@ never the sequence.
 - The frame rate shown is that of the track; a 29.97 drop-frame track shows 30 fps, with the
   times of its timecode labels.
 - The layout was tried on grandMA3 onPC 2.5.1.1. Times past one hour have not been tried.
+
+### Sending cues to ETC Eos
+
+In the **Export Cues** dialog, the format **ETC Eos (send over the network)** writes no file: it
+sends the cues to a running Eos console over the network. Type the console's **Address** (a
+host name or an IP address); **Port** is 3037, the TCP port Eos always listens on. Both are
+remembered. **Send** is off while the address is empty.
+
+- The console must be in Live. If it stays in Blind, the dialog says so: close Blind and send
+  again.
+- Only events are sent: one event list for each track (track 1 to list 1, firing cue list 1),
+  one event per cue at the time the console receives. The cues themselves are never recorded:
+  record them on the console, or they link by number once they are there. Cue numbers work as
+  for grandMA3. A list that is sent again replaces the one before.
+- Eos event lists run at 24, 25 or 30 fps, so a 29.97 drop-frame track is sent at 30. The
+  dialog says so before sending, and also when a track has two cues with the same number.
+- After a send, the dialog shows any errors the console answered with, five at most.
 
 ### Exporting an audio file with LTC
 
@@ -2372,7 +2389,7 @@ These are the keys Cuebo starts with; [Changing keys](#changing-keys) says which
 | Ctrl+X / Ctrl+C / Ctrl+V | Cmd+X / Cmd+C / Cmd+V | Cut / copy / paste cues |
 | Ctrl+G | Cmd+G | Go to Cue |
 | Ctrl+Shift+I | Cmd+Shift+I | Import cues from a CSV or TAB file |
-| Ctrl+Shift+E | Cmd+Shift+E | Export cues (CSV, TAB, Reaper, MagicQ or grandMA3) |
+| Ctrl+Shift+E | Cmd+Shift+E | Export cues (CSV, TAB, Reaper, MagicQ, grandMA3 or Eos) |
 | Ctrl+T | Cmd+T | Timeline Breakdown, on or off |
 | | | Show Mode, on or off (no key at first; [give it one](#changing-keys)) |
 | | | The video window, open or close (no key at first; [give it one](#changing-keys)) |

@@ -107,3 +107,14 @@ test("a settings file without endOfTrack reads as stop", async () => {
     endOfTrack: "advance",
   });
 });
+
+test("the Eos address and port are saved and read back", async () => {
+  const backend = new MemoryBackend();
+  await initSettings(backend);
+  await updateSection("exchange", { eos: { host: "10.101.100.101", port: 3032 } });
+  await initSettings(backend);
+  expect(useSettings.getState().settings.exchange.eos).toEqual({
+    host: "10.101.100.101",
+    port: 3032,
+  });
+});

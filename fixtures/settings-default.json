@@ -88,5 +88,6 @@
       "height": 540,
       "fullscreen": false
     }
-  }
+  },
+  "exchange": { "eos": { "host": "", "port": 3037 } }
 }

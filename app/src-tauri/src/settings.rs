@@ -35,6 +35,8 @@ const MAX_OSC_NAME_CHARS: usize = 64;
 const MAX_OSC_OFFSET_MS: i32 = 250;
 const MAX_OSC_ALLOWED: usize = 32;
 pub const DEFAULT_OSC_LISTEN_PORT: u16 = 8000;
+/// The TCP port Eos always listens on for OSC.
+pub const DEFAULT_EOS_PORT: u16 = 3037;
 const DEFAULT_FREEWHEEL_FRAMES: u32 = 10;
 const MAX_FREEWHEEL_FRAMES: u32 = 250;
 const MAX_IN_CHANNEL: u16 = 63;
@@ -504,6 +506,7 @@ pub struct Settings {
     pub timecode_in: TimecodeIn,
     pub osc: Osc,
     pub video: Video,
+    pub exchange: Exchange,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -663,6 +666,50 @@ impl From<serde_json::Value> for Video {
             notes_overlay: section(&map, "notesOverlay"),
             window_overlay: section(&map, "windowOverlay"),
             window: section(&map, "window"),
+        }
+    }
+}
+
+/// Where the export dialog last sent cues to ETC Eos.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", from = "serde_json::Value")]
+pub struct EosTarget {
+    pub host: String,
+    pub port: u16,
+}
+
+impl Default for EosTarget {
+    fn default() -> Self {
+        Self {
+            host: String::new(),
+            port: DEFAULT_EOS_PORT,
+        }
+    }
+}
+
+impl From<serde_json::Value> for EosTarget {
+    fn from(value: serde_json::Value) -> Self {
+        let map = object_of(value);
+        Self {
+            host: field_or(&map, "host", String::new()),
+            port: match field_or(&map, "port", DEFAULT_EOS_PORT) {
+                0 => DEFAULT_EOS_PORT,
+                port => port,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", from = "serde_json::Value")]
+pub struct Exchange {
+    pub eos: EosTarget,
+}
+
+impl From<serde_json::Value> for Exchange {
+    fn from(value: serde_json::Value) -> Self {
+        Self {
+            eos: section(&object_of(value), "eos"),
         }
     }
 }
@@ -1173,6 +1220,7 @@ pub fn read(dir: &Path) -> io::Result<Settings> {
         timecode_in: timecode_in(&map),
         osc: section(&map, "osc"),
         video: section(&map, "video"),
+        exchange: section(&map, "exchange"),
     }
     .repaired())
 }
@@ -1323,6 +1371,11 @@ mod tests {
         }
         assert!(settings.as_object_mut().unwrap().remove("osc").is_some());
         assert!(settings.as_object_mut().unwrap().remove("video").is_some());
+        assert!(settings
+            .as_object_mut()
+            .unwrap()
+            .remove("exchange")
+            .is_some());
         if let Some(audio) = settings
             .get_mut("audioOutput")
             .and_then(|a| a.as_object_mut())
@@ -2423,6 +2476,23 @@ mod tests {
         assert!(!settings.osc.send);
         assert!(!settings.osc.send_state);
         assert_eq!(settings.osc.listen.port, 8000);
+    }
+
+    #[test]
+    fn the_eos_address_round_trips_and_an_old_file_gets_port_3037() {
+        let (settings, _dir) = load_text(r#"{ "language": "vi" }"#);
+        assert_eq!(settings.exchange.eos.host, "");
+        assert_eq!(settings.exchange.eos.port, 3037);
+        let (settings, _dir) = load_text(r#"{ "exchange": { "eos": { "host": 7, "port": 0 } } }"#);
+        assert_eq!(settings.exchange, Exchange::default());
+        let dir = tempfile::tempdir().unwrap();
+        let mut settings = Settings::default();
+        settings.exchange.eos = EosTarget {
+            host: "10.101.100.101".into(),
+            port: 3032,
+        };
+        save(dir.path(), &settings).unwrap();
+        assert_eq!(load(dir.path()), settings);
     }
 
     #[test]

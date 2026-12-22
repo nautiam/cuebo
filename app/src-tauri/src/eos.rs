@@ -149,8 +149,7 @@ fn send(host: &str, port: u16, messages: &[EosMessage]) -> Result<EosReport, Com
         frames.push(framed);
     }
 
-    let unreachable =
-        |e: std::io::Error| CommandError::new("unreachable", format!("{host}:{port}: {e}"));
+    let unreachable = |e: std::io::Error| CommandError::new("unreachable", e.to_string());
     let address = (host, port)
         .to_socket_addrs()
         .map_err(unreachable)?
@@ -171,20 +170,23 @@ fn send(host: &str, port: u16, messages: &[EosMessage]) -> Result<EosReport, Com
     // An older command line may come first, so the wait is for a Live one.
     let is_cmd = |m: &Message| m.address == "/eos/out/cmd";
     let mut heard = Vec::new();
-    read_replies(
+    let waited = read_replies(
         &mut stream,
         &mut decoder,
         &mut heard,
         LIVE_WAIT,
         false,
         |m| is_cmd(m) && text_of(m).is_some_and(|t| t.starts_with("LIVE:")),
-    )?;
-    let mode = heard
-        .iter()
-        .rev()
-        .find(|m| is_cmd(m))
-        .and_then(text_of)
-        .unwrap_or("");
+    );
+    // Silent, closed or reset before any command line: something else holds the port.
+    let Some(last) = heard.iter().rev().find(|m| is_cmd(m)) else {
+        return Err(CommandError::new(
+            "noReply",
+            format!("{host}:{port} sent no command line"),
+        ));
+    };
+    waited?;
+    let mode = text_of(last).unwrap_or("");
     if !mode.starts_with("LIVE:") {
         return Err(CommandError::new(
             "notLive",
@@ -388,6 +390,15 @@ mod tests {
         let report = send("127.0.0.1", port, &messages).unwrap();
         assert_eq!((report.sent, report.complete), (count, true));
         assert_eq!(heard.recv_timeout(Duration::from_secs(30)).unwrap(), count);
+    }
+
+    #[test]
+    fn a_peer_that_closes_without_a_word_is_no_reply_not_blind() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || drop(listener.accept().unwrap()));
+        let error = send("127.0.0.1", port, &[message("/eos/newcmd", "Event 1 / #")]).unwrap_err();
+        assert_eq!(error.code, "noReply");
     }
 
     #[test]
