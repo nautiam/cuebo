@@ -188,7 +188,7 @@ test("an empty OSC cell shows the message of the cue's type, dimmed", async () =
   const td = cellOf(grid, "a", "osc");
   const inherited = td.querySelector(".cue-list-inherited");
   expect(inherited?.textContent).toBe("/type/go");
-  expect(inherited?.getAttribute("title")).toBe("From its cue type");
+  expect(inherited?.getAttribute("title")).toBe("/type/go\nFrom its cue type");
   // The cue's own message takes its place.
   act(() => useDocument.getState().setCueOsc("a", "/own"));
   expect(td.querySelector(".cue-list-inherited")).toBeNull();

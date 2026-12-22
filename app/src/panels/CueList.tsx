@@ -505,6 +505,7 @@ const CueRow = memo(function CueRow(props: CueRowProps) {
               key={column}
               data-cell="type"
               tabIndex={stop === "type" ? 0 : -1}
+              title={type?.name}
               className="cue-list-cell cue-list-type"
               onFocus={() => props.onCellFocus(cue.id, "type")}
               onKeyDown={(event) => props.onCellKey(event, cue.id, "type")}
@@ -538,7 +539,7 @@ const CueRow = memo(function CueRow(props: CueRowProps) {
                 onMove={props.onMove}
               />
             ) : inherited ? (
-              <span className="cue-list-inherited" title={t("cueList.fromType")}>
+              <span className="cue-list-inherited" title={`${inherited}\n${t("cueList.fromType")}`}>
                 {inherited}
               </span>
             ) : (

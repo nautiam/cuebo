@@ -95,6 +95,7 @@ test("the type cell carries the type's colour and name", async () => {
   const { grid } = await showList([["a", 30, 3]]);
   const type = cell(grid, "a", "type");
   expect(type.textContent).toBe("Pyro");
+  expect(type.title).toBe("Pyro");
   expect(type.style.getPropertyValue("--type")).toBe("#F2736B");
 });
 
