@@ -342,7 +342,7 @@ test("the title goes to the window, and file names come from either kind of path
   expect(backend.fileName("/shows/a.cuebo")).toBe("a.cuebo");
 });
 
-test("readTable and writeTable pass the table through the shell command", async () => {
+test("readTable, readText and writeTable pass through the shell command", async () => {
   const backend = new TauriBackend();
   const table = {
     delimiter: "comma" as const,
@@ -354,6 +354,10 @@ test("readTable and writeTable pass the table through the shell command", async 
   vi.mocked(invoke).mockResolvedValueOnce(table);
   expect(await backend.readTable("/in/cues.csv")).toBe(table);
   expect(invoke).toHaveBeenLastCalledWith("table_read", { path: "/in/cues.csv" });
+
+  vi.mocked(invoke).mockResolvedValueOnce("<GMA3/>");
+  expect(await backend.readText("/in/show.xml")).toBe("<GMA3/>");
+  expect(invoke).toHaveBeenLastCalledWith("text_read", { path: "/in/show.xml" });
 
   vi.mocked(invoke).mockResolvedValueOnce(null);
   await backend.writeTable("/out/cues.csv", table, "create");
@@ -386,7 +390,9 @@ test("table and folder pickers filter by file type", async () => {
   expect(await backend.pickTableToImport()).toBe("/in/cues.csv");
   expect(open).toHaveBeenLastCalledWith({
     multiple: false,
-    filters: [{ name: "Table", extensions: ["csv", "tsv", "tab", "txt"] }],
+    filters: [
+      { name: "Table or grandMA3 timecode", extensions: ["csv", "tsv", "tab", "txt", "xml"] },
+    ],
   });
 
   vi.mocked(save).mockResolvedValueOnce("/out/cues.csv");

@@ -1,0 +1,17 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<GMA3 DataVersion="2.5.1.1">
+    <Timecode Guid="E4 A7 7A BA A4 65 0C 04 B6 ED E1 F7 85 6F B7 C6" Duration="30.00" LoopCount="0" TCSlot="0" AutoStop="No" SwitchOff="Keep Playbacks" TimeDisplayFormat="10d11h23m45" FrameReadout="30 fps">
+        <TrackGroup Play="" Rec="">
+            <MarkerTrack Name="Marker" Guid="E4 A7 7A BA 11 38 0C 04 0D 56 C9 FC 87 6F B7 C6"/>
+            <Track Name="Bài 2" Guid="E4 A7 7A BA 2C 51 0C 04 58 DF B0 C1 81 6F B7 C6" Target="ShowData.DataPools.Default.Sequences.2" Play="" Rec="">
+                <TimeRange Guid="E4 A7 7A BA ED 30 0C 04 97 41 98 C6 81 6F B7 C6" Duration="To End" Play="" Rec="">
+                    <CmdSubTrack>
+                        <CmdEvent Name="Goto" Time="19.967" CueDestination="Cue 1">
+                            <RealtimeCmd Type="Key" Source="Original" UserProfile="0" Environment="0" User="0" Status="On" IsRealtime="0" IsXFade="0" IgnoreFollow="0" IgnoreCommand="0" Assert="0" IgnoreNetwork="0" FromTriggerNode="0" IgnoreExecTime="0" IssuedByTimecode="0" IgnoreExecXFade="0" IsExecXFade="0" ExecToken="Goto" ValCueDestination="0.6.1.1000"/>
+                        </CmdEvent>
+                    </CmdSubTrack>
+                </TimeRange>
+            </Track>
+        </TrackGroup>
+    </Timecode>
+</GMA3>

@@ -418,6 +418,14 @@ export class MemoryBackend implements Backend {
     return structuredClone(stored);
   }
 
+  async readText(path: string): Promise<string> {
+    const text = this.texts.get(path);
+    if (text === undefined) {
+      throw { code: "io", message: `No such file: ${path}` } satisfies BackendError;
+    }
+    return text;
+  }
+
   async writeTable(
     path: string,
     table: Table,

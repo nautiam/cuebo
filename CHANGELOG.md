@@ -9,6 +9,11 @@ builds of `main` come from CI.
 
 ### Added
 
+- **Import Cues…** also reads a timecode that grandMA3 exported (an `.xml` file): each `Goto`
+  event of a sequence becomes a cue on the selected track, with its cue number and, when
+  grandMA3 wrote one, the cue's name as its label. A `Go+` event with a cue comes in too, and
+  the dialog says so; other events are counted and left out. With several tracks in the file,
+  choose which one to import. The times are rounded to the frames of the track the cues go to.
 - Drag the edge between the waveform and the cue list to make the cue list wider or
   narrower, from 300 to 720 px; Cuebo remembers the width. In a narrow window the cue list
   stays narrower, because the waveform keeps at least 400 px.

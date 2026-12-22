@@ -158,27 +158,7 @@ pub fn sniff_delimiter(text: &str) -> Delimiter {
 }
 
 pub fn read_table(path: &Path) -> Result<Table, ExchangeError> {
-    // Looked at before opening: opening a pipe or a device could wait for ever.
-    let metadata = fs::metadata(path).map_err(io_error)?;
-    if !metadata.is_file() {
-        return Err(ExchangeError::Io(format!(
-            "{} is not a regular file",
-            path.display()
-        )));
-    }
-    if metadata.len() > MAX_TABLE_BYTES {
-        return Err(ExchangeError::TooLarge);
-    }
-    // The file may have grown since: never take more than the limit and one byte.
-    let mut bytes = Vec::new();
-    File::open(path)
-        .and_then(|file| file.take(MAX_TABLE_BYTES + 1).read_to_end(&mut bytes))
-        .map_err(io_error)?;
-    if bytes.len() as u64 > MAX_TABLE_BYTES {
-        return Err(ExchangeError::TooLarge);
-    }
-
-    let (text, legacy_encoding) = decode_text(&bytes)?;
+    let (text, legacy_encoding) = decode_text(&read_limited(path)?)?;
     let delimiter = sniff_delimiter(&text);
     let mut reader = csv::ReaderBuilder::new()
         .has_headers(false)
@@ -201,6 +181,33 @@ pub fn read_table(path: &Path) -> Result<Table, ExchangeError> {
         rows,
         legacy_encoding,
     })
+}
+
+pub fn read_text(path: &Path) -> Result<String, ExchangeError> {
+    Ok(decode_text(&read_limited(path)?)?.0)
+}
+
+fn read_limited(path: &Path) -> Result<Vec<u8>, ExchangeError> {
+    // Looked at before opening: opening a pipe or a device could wait for ever.
+    let metadata = fs::metadata(path).map_err(io_error)?;
+    if !metadata.is_file() {
+        return Err(ExchangeError::Io(format!(
+            "{} is not a regular file",
+            path.display()
+        )));
+    }
+    if metadata.len() > MAX_TABLE_BYTES {
+        return Err(ExchangeError::TooLarge);
+    }
+    // The file may have grown since: never take more than the limit and one byte.
+    let mut bytes = Vec::new();
+    File::open(path)
+        .and_then(|file| file.take(MAX_TABLE_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(io_error)?;
+    if bytes.len() as u64 > MAX_TABLE_BYTES {
+        return Err(ExchangeError::TooLarge);
+    }
+    Ok(bytes)
 }
 
 fn comma_text(rows: &[Vec<String>]) -> Result<Vec<u8>, ExchangeError> {

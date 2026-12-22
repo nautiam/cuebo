@@ -453,7 +453,7 @@
   "dialogs": {
     "projectFilter": "Cuebo project",
     "audioFilter": "Audio",
-    "tableFilter": "Table",
+    "tableFilter": "Table or grandMA3 timecode",
     "csvFilter": "CSV",
     "tabFilter": "TAB",
     "wavFilter": "WAV audio",
@@ -644,10 +644,21 @@
       "outside": "outside the track: {{count}}",
       "locked": "locked type: {{count}}",
       "hidden": "hidden type or outside solo: {{count}}",
-      "duplicate": "same type and frame as another cue: {{count}}"
+      "duplicate": "same type and frame as another cue: {{count}}",
+      "otherToken": "not a Goto or Go+: {{count}}",
+      "noDestination": "no cue to go to: {{count}}"
     },
     "legacyEncoding": "This file is not UTF-8, so accented letters may be wrong. Save it as “CSV UTF-8” in your spreadsheet and import it again.",
-    "tooWide": "Only the first {{count}} columns are used."
+    "tooWide": "Only the first {{count}} columns are used.",
+    "ma3": {
+      "track": "grandMA3 track",
+      "trackN": "Track {{n}}",
+      "notMa3": "This file is not a grandMA3 timecode export.",
+      "noEvents": "This timecode has no event that can be read as a cue of a sequence.",
+      "oldVersion": "This file was made by grandMA3 before version 2.0. Check the imported cues.",
+      "goPlus_one": "{{count}} Go+ event is imported as a cue. On the console a Go+ fires its cue without asserting it.",
+      "goPlus_other": "{{count}} Go+ events are imported as cues. On the console a Go+ fires its cue without asserting it."
+    }
   },
   "export": {
     "menu": "Export Cues…",

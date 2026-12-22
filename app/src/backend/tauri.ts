@@ -279,6 +279,10 @@ export class TauriBackend implements Backend {
     return call("table_read", { path });
   }
 
+  readText(path: string): Promise<string> {
+    return call("text_read", { path });
+  }
+
   async writeTable(
     path: string,
     table: Table,
@@ -428,7 +432,9 @@ export class TauriBackend implements Backend {
   pickTableToImport(): Promise<string | null> {
     return open({
       multiple: false,
-      filters: [{ name: i18n.t("dialogs.tableFilter"), extensions: ["csv", "tsv", "tab", "txt"] }],
+      filters: [
+        { name: i18n.t("dialogs.tableFilter"), extensions: ["csv", "tsv", "tab", "txt", "xml"] },
+      ],
     });
   }
 

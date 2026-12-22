@@ -1,0 +1,26 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<GMA3 DataVersion="2.5.1.1">
+    <Timecode Guid="E4 A7 7A BA 09 3F 0C 04 9A F0 43 E4 7E F0 F8 C6" Duration="1m17.00" OffsetTCSlot="1h00m00.00" LoopCount="0" TCSlot="0" AutoStop="No" SwitchOff="Keep Playbacks" TimeDisplayFormat="10d11h23m45" FrameReadout="25 fps">
+        <TrackGroup Play="" Rec="">
+            <MarkerTrack Name="Marker" Guid="E4 A7 7A BA 9D 49 0C 04 D1 79 2B E9 78 F0 F8 C6"/>
+            <Track Name="Bài 1" Guid="E4 A7 7A BA 6E 31 0C 04 2C E2 12 EE 7A F0 F8 C6" Target="ShowData.DataPools.Default.Sequences.Default" Play="" Rec="">
+                <TimeRange Guid="E4 A7 7A BA F3 46 0C 04 7B 6B FA F2 45 F0 F8 C6" Duration="To End" Play="" Rec="">
+                    <CmdSubTrack>
+                        <CmdEvent Name="Goto" Time="5.000" CueDestination="Cue 1">
+                            <RealtimeCmd Type="Key" Source="Original" UserProfile="0" Environment="0" User="0" Status="On" IsRealtime="0" IsXFade="0" IgnoreFollow="0" IgnoreCommand="0" Assert="0" IgnoreNetwork="0" FromTriggerNode="0" IgnoreExecTime="0" IssuedByTimecode="0" IgnoreExecXFade="0" IsExecXFade="0" ExecToken="Goto" ValCueDestination="0.6.0.1000"/>
+                        </CmdEvent>
+                        <CmdEvent Name="Goto" Time="12.360" CueDestination="Cue 3.5">
+                            <RealtimeCmd Type="Key" Source="Original" UserProfile="0" Environment="0" User="0" Status="On" IsRealtime="0" IsXFade="0" IgnoreFollow="0" IgnoreCommand="0" Assert="0" IgnoreNetwork="0" FromTriggerNode="0" IgnoreExecTime="0" IssuedByTimecode="0" IgnoreExecXFade="0" IsExecXFade="0" ExecToken="Goto" ValCueDestination="0.6.0.3500"/>
+                        </CmdEvent>
+                        <CmdEvent Name="Goto" Time="1m05.520" CueDestination="Cue 4">
+                            <RealtimeCmd Type="Key" Source="Original" UserProfile="0" Environment="0" User="0" Status="On" IsRealtime="0" IsXFade="0" IgnoreFollow="0" IgnoreCommand="0" Assert="0" IgnoreNetwork="0" FromTriggerNode="0" IgnoreExecTime="0" IssuedByTimecode="0" IgnoreExecXFade="0" IsExecXFade="0" ExecToken="Goto" ValCueDestination="0.6.0.4000"/>
+                        </CmdEvent>
+                        <CmdEvent Name="Goto" Time="1m06.040" CueDestination="Cue 5">
+                            <RealtimeCmd Type="Key" Source="Original" UserProfile="0" Environment="0" User="0" Status="On" IsRealtime="0" IsXFade="0" IgnoreFollow="0" IgnoreCommand="0" Assert="0" IgnoreNetwork="0" FromTriggerNode="0" IgnoreExecTime="0" IssuedByTimecode="0" IgnoreExecXFade="0" IsExecXFade="0" ExecToken="Goto" ValCueDestination="0.6.0.5000"/>
+                        </CmdEvent>
+                    </CmdSubTrack>
+                </TimeRange>
+            </Track>
+        </TrackGroup>
+    </Timecode>
+</GMA3>
