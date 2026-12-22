@@ -40,6 +40,7 @@ import {
   type OscLoopState,
   type OscStatusState,
   type ProjectDocument,
+  type ProjectsToOpen,
   SEMICOLON_REFUSED,
   type Settings,
   type SlotLevels,
@@ -160,6 +161,7 @@ export class MemoryBackend implements Backend {
   private picks: (string | string[] | null)[] = [];
   private dropHandlers = new Set<(paths: string[]) => void>();
   private closeHandlers = new Set<() => Promise<boolean>>();
+  private openHandlers = new Set<(asked: ProjectsToOpen) => void>();
   private exportLog: AudioExportRequest[] = [];
   private audioFiles = new Set<string>();
   private exporting = false;
@@ -313,6 +315,10 @@ export class MemoryBackend implements Backend {
 
   dropFiles(paths: string[]): void {
     for (const handler of [...this.dropHandlers]) handler(paths);
+  }
+
+  requestOpen(paths: string[], unreadable: string[] = []): void {
+    for (const handler of [...this.openHandlers]) handler({ paths, unreadable });
   }
 
   async requestClose(): Promise<boolean> {
@@ -627,6 +633,11 @@ export class MemoryBackend implements Backend {
   onFilesDropped(handler: (paths: string[]) => void): () => void {
     this.dropHandlers.add(handler);
     return () => this.dropHandlers.delete(handler);
+  }
+
+  onProjectsToOpen(handler: (asked: ProjectsToOpen) => void): () => void {
+    this.openHandlers.add(handler);
+    return () => this.openHandlers.delete(handler);
   }
 
   private menuHandlers = new Set<(id: string) => void>();

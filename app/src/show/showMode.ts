@@ -11,6 +11,7 @@ export type SlotChange =
 export type ShowQuestion =
   | "turnOff"
   | "quit"
+  | "openFile"
   | "ltc"
   | "slotMusic"
   | "slotEnabled"
@@ -59,7 +60,8 @@ export function editsLocked(): boolean {
 }
 
 function ask(kind: ShowQuestion): Promise<boolean> {
-  if (open) return open;
+  // Another question's answer must not release this one: Open must not also quit.
+  if (open) return useShowMode.getState().asking?.kind === kind ? open : Promise.resolve(false);
   const question = new Promise<boolean>((resolve) => {
     const answer = (ok: boolean) => {
       open = null;
@@ -85,6 +87,12 @@ export async function setShowMode(on: boolean): Promise<boolean> {
 export function askBeforeQuit(): Promise<boolean> {
   if (!useShowMode.getState().on || !isPlaying()) return Promise.resolve(true);
   return ask("quit");
+}
+
+/** A file opened from the system would replace the show: asked in Show Mode, playing or not. */
+export function askBeforeOpenFile(): Promise<boolean> {
+  if (!useShowMode.getState().on) return Promise.resolve(true);
+  return ask("openFile");
 }
 
 /** Changing the LTC on slot 2 or 3 while a show plays asks first; the music is not touched. */

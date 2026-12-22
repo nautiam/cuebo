@@ -31,6 +31,7 @@ import {
   normalizeVideoSettings,
   type OpenedProject,
   type ProjectDocument,
+  type ProjectsToOpen,
   SEMICOLON_REFUSED,
   type Settings,
   SLOT_EXTENSIONS,
@@ -475,6 +476,25 @@ export class TauriBackend implements Backend {
       if (event.payload.type === "drop") handler(event.payload.paths);
     });
     return () => void listening.then((unlisten) => unlisten());
+  }
+
+  onProjectsToOpen(handler: (asked: ProjectsToOpen) => void): () => void {
+    let stopped = false;
+    const take = () => {
+      if (stopped) return;
+      call<ProjectsToOpen>("project_open_requested")
+        .then((asked) => {
+          if (!stopped && asked.paths.length + asked.unreadable.length > 0) handler(asked);
+        })
+        .catch((reason) => console.error("project_open_requested", reason));
+    };
+    // Taken once listening, so that a path asked for in between is not missed.
+    const listening = listen("project://open-requested", take);
+    listening.then(take, (reason) => console.error("project://open-requested", reason));
+    return () => {
+      stopped = true;
+      void listening.then((unlisten) => unlisten()).catch(() => {});
+    };
   }
 
   onMenuItem(handler: (id: string) => void): () => void {

@@ -539,6 +539,12 @@ export const DEFAULT_SETTINGS: Settings = {
   exchange: { eos: { host: "", port: 3037 } },
 };
 
+/** `unreadable`: files whose path is not Unicode, named as best the shell can. */
+export interface ProjectsToOpen {
+  paths: string[];
+  unreadable: string[];
+}
+
 export type BackendErrorCode =
   | "io"
   | "notAProject"
@@ -1014,6 +1020,11 @@ export interface Backend {
   /** Sends to the Eos at `host` over TCP; rejects with "unreachable" when it cannot connect. */
   eosSend(host: string, port: number, messages: EosMessage[]): Promise<EosReport>;
   onFilesDropped(handler: (paths: string[]) => void): () => void;
+  /**
+   * The `.cuebo` files the system asks Cuebo to open: given at its start, or double-clicked
+   * while it runs. Those asked for before the page listened come once it does.
+   */
+  onProjectsToOpen(handler: (asked: ProjectsToOpen) => void): () => void;
   /** An item of the macOS menu that the page carries out, by its id. */
   onMenuItem(handler: (id: string) => void): () => void;
   /**

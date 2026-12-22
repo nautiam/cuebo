@@ -167,6 +167,15 @@ sets the window title.
   from the page: it sends their state with `menu_set_checked` whenever it changes. The system
   flips a tick when the item is clicked; the shell flips it back before telling the page, so a
   click the page refuses (a dialog open) leaves the tick as it was.
+- **Open with.** The installers declare the `.cuebo` type; on Linux the deb and rpm add a
+  MIME type of their own (`linux/cuebo.xml`) and refresh the system's lists after install and
+  removal. The shell (`src-tauri/src/opened.rs`) keeps the `.cuebo` files it is asked to open,
+  from its own arguments at start, from those of a second start (`tauri-plugin-single-instance`,
+  registered first in `lib.rs`, which also brings the window to the front) and, on macOS, from
+  `RunEvent::Opened`. It tells the page with `project://open-requested`, and the page takes them
+  with `project_open_requested`, so that the files given at start wait until it listens. The
+  page opens the first one as **Open…** does; in Show Mode it asks first. A file asked for while
+  another open, new project, close or quit is under way is not opened, and a notice says so.
 - **Save As** with a typed name that lacks `.cuebo`: the save dialog only confirmed
   the name as typed, so the shell is asked to create the file and to refuse if one is
   there (`exists`); the dialog then opens again on the full name, where the system asks
@@ -778,7 +787,6 @@ untrusted input.
 | Part | Where it will go |
 |---|---|
 | Export to grandMA2, Hog 4 and Avolites; XML import from grandMA2, grandMA3 and Hog 4 | Phase 2. The exports that exist are in `app/src/exchange`: ChamSys MagicQ, Reaper markers, a grandMA3 timecode XML file, and ETC Eos, sent over OSC on TCP 3037 from the Export dialog. |
-| Opening a `.cuebo` file with a double click, in the window already open | After 0.1.0: the installers declare the file type, and Cuebo reads the path it is started with. A second start already brings the open window to the front (`tauri-plugin-single-instance`, registered first in `lib.rs`); the path it is given is not passed on yet. |
 | AppImage or Flatpak | After 0.1.0, next to the `.deb` and `.rpm` the *Release* workflow builds. |
 | Real-time priority for the timecode threads on macOS | After 0.1.0, through the system call itself; it waits for a real Mac. |
 

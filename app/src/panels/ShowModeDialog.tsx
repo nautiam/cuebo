@@ -9,6 +9,7 @@ export function ShowModeDialog() {
   const texts = {
     turnOff: ["showMode.turnOffTitle", "showMode.turnOffBody", "showMode.turnOff"],
     quit: ["showMode.quitTitle", "showMode.quitBody", "showMode.quit"],
+    openFile: ["showMode.openFileTitle", "showMode.openFileBody", "showMode.openFile"],
     ltc: ["showMode.ltcTitle", "showMode.ltcBody", "showMode.ltcChange"],
     slotMusic: ["showMode.slotMusicTitle", "showMode.slotMusicBody", "showMode.ltcChange"],
     slotEnabled: ["showMode.slotMusicTitle", "showMode.slotEnabledBody", "showMode.ltcChange"],

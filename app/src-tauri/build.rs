@@ -2,6 +2,7 @@
 // window cannot reach the project. A command left out here is refused to every window.
 const COMMANDS: &[&str] = &[
     "project_open",
+    "project_open_requested",
     "project_save",
     "project_backup",
     "backup_folder",

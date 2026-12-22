@@ -1,6 +1,7 @@
 import { act } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import {
+  askBeforeOpenFile,
   askBeforeQuit,
   editsLocked,
   resetShowMode,
@@ -67,6 +68,16 @@ test("quitting asks only in show mode and while playing", async () => {
   expect(await again).toBe(true);
   // Quitting does not turn show mode off by itself.
   expect(useShowMode.getState().on).toBe(true);
+});
+
+test("another kind of question while one is open is refused, not answered with it", async () => {
+  await setShowMode(true);
+  playing = true;
+  const opening = askBeforeOpenFile();
+  expect(await askBeforeQuit()).toBe(false);
+  expect(useShowMode.getState().asking?.kind).toBe("openFile");
+  answer(true);
+  expect(await opening).toBe(true);
 });
 
 test("a second question while one is open shares its answer", async () => {

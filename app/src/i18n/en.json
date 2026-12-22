@@ -206,7 +206,11 @@
     "save": "Save",
     "saveAs": "Save As…",
     "close": "Close Project",
-    "menu": "Project menu"
+    "menu": "Project menu",
+    "openBusy": "{{name}} was not opened: Cuebo was busy opening, closing or asking about a project. Open it again.",
+    "othersNotOpened_one": "{{name}} was opened. Cuebo opens one project at a time: {{count}} other file was not opened.",
+    "othersNotOpened_other": "{{name}} was opened. Cuebo opens one project at a time: {{count}} other files were not opened.",
+    "notUnicode": "{{name}} was not opened: its path has characters Cuebo cannot read."
   },
   "start": {
     "recent": "Recent projects",
@@ -740,6 +744,9 @@
     "quitTitle": "Quit while playing?",
     "quitBody": "The music is playing, and Show Mode is on.",
     "quit": "Quit",
+    "openFileTitle": "Open another project in Show Mode?",
+    "openFileBody": "Show Mode is on. The file you opened would replace the project of the show.",
+    "openFile": "Open",
     "ltcTitle": "Change the LTC device while playing?",
     "ltcBody": "The music is playing, and Show Mode is on. The timecode on this device may stop for a moment.",
     "ltcChange": "Change",
