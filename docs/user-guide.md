@@ -995,8 +995,10 @@ no gap.
     Windows has no virtual MIDI ports: install loopMIDI, make a port in it, and choose that
     port here. For a MIDI interface or a console's MIDI input, choose its port directly.
     **Refresh** reads the list of ports again, and opens the chosen port if it failed before:
-    start loopMIDI after Cuebo, then press **Refresh**. A saved port that is no longer listed
-    stays in the list as *name (not connected)*.
+    start loopMIDI after Cuebo, then press **Refresh**. While nothing plays it always opens
+    the port again, so press it too after the port was removed and made again. Opening
+    **Settings > Timecode** does the same as **Refresh**. A saved port that is no longer
+    listed stays in the list as *name (not connected)*.
 - **Art-Net:**
   - **Send Art-Net timecode** turns it on.
   - **Network interface:** **Automatic**, or the interface to send from, shown as
@@ -1010,7 +1012,8 @@ no gap.
   by -30 to 30 frames, for a receiver that runs early or late. A value outside that range
   becomes the nearest end when you leave the field.
 - Each group shows its state: *Off*, *Sending* or *Failed*, with the reason after *Failed*
-  (a port that is gone, a network interface that is not there).
+  (a port that is gone, a network interface that is not there). While MTC has failed, the
+  bottom bar says *MTC not sent: see Settings > Timecode* too.
 - **Restore Defaults** puts back every timecode setting: LTC at -18 dB and not muted, MTC
   and Art-Net off, the virtual port, automatic interface, broadcast, no offsets, and for
   **Timecode in**: **Source** Off, **Follow**, no offset and a freewheel of 10 frames.

@@ -17,7 +17,8 @@ use cuebo_engine::outputs::{no_device_named, DeviceRef, Devices, Health, Opened,
 use cuebo_engine::{
     ChannelSource, ChaseMode, DeviceInfo, EndAction, Engine, EngineEvent, Levels, Loader,
     LoopRange, LtcRenderer, LtcSlot, LtcSlotState, LtcSlotStatus, Media, MediaError, MediaInfo,
-    MusicSlotState, OpenDevice, Problem, Status, StreamConfig, TrackSpec, TransportState,
+    MidiSink, MtcConfig, MusicSlotState, OpenDevice, OutputState, Problem, Status, StreamConfig,
+    TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -2215,6 +2216,83 @@ fn a_chase_play_while_the_device_stands_is_told_at_once() {
     let started = Instant::now();
     sent.stopped.store(false, Ordering::SeqCst);
     told_playing_at_once(&engine, started);
+}
+
+struct Taken;
+
+impl MidiSink for Taken {
+    fn send(&mut self, _bytes: &[u8]) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// MTC on a port that does not exist, so opened again it would fail.
+fn mtc_on_a_sink(engine: &Engine) {
+    let config = MtcConfig {
+        enabled: true,
+        port: Some("no such port".into()),
+        offset_frames: 0,
+    };
+    engine.set_mtc_with(config, Box::new(Taken));
+    wait_until("MTC runs", || engine.status().mtc == OutputState::Running);
+}
+
+fn refresh_leaves_mtc_alone(engine: &Engine) {
+    engine.midi_ports_listed(vec!["no such port".into()]);
+    sleep(Duration::from_millis(200));
+    assert_eq!(engine.status().mtc, OutputState::Running);
+}
+
+#[test]
+fn a_refresh_leaves_mtc_alone_while_a_chase_plays() {
+    let fake = chasing_fake();
+    let (engine, _sent) = chasing(&fake);
+    mtc_on_a_sink(&engine);
+    assert_eq!(engine.state().status, Status::Playing);
+    refresh_leaves_mtc_alone(&engine);
+}
+
+/// Its music failed: the transport stands, but MTC still tells where the timecode is.
+#[test]
+fn a_refresh_leaves_mtc_alone_while_a_chase_follows_without_music() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let broken: Loader = Arc::new(|_: &Path, _: &[u16], _: u32, _: &AtomicBool| {
+        Err(MediaError::Decode("broken".into()))
+    });
+    let engine = start_loading(&fake, broken);
+    engine.load(1, Some(spec()));
+    let source = Box::new(Running30 {
+        origin: Instant::now(),
+        emitted: 0,
+    });
+    engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Chase)));
+    wait_until("locked", || locked(&engine));
+    mtc_on_a_sink(&engine);
+    assert_ne!(engine.state().status, Status::Playing);
+    refresh_leaves_mtc_alone(&engine);
+}
+
+#[test]
+fn a_refresh_leaves_mtc_alone_after_a_play_while_the_device_stands_and_once_it_is_lost() {
+    let fake = Fake::new(&[("A", None, true)]);
+    let engine = start(&fake);
+    engine.set_device(Some("A"));
+    mtc_on_a_sink(&engine);
+    engine.load(1, Some(spec()));
+    engine.play(2);
+    wait_until("A plays", || {
+        engine.state().status == Status::Playing && device(&engine).as_deref() == Some("A")
+    });
+    engine.pause(3);
+    wait_until("paused", || engine.state().status == Status::Paused);
+    fake.plug("A", None).mute.store(true, Ordering::SeqCst);
+    sleep(Duration::from_millis(300));
+    engine.play(4);
+    wait_until("told playing", || engine.state().status == Status::Playing);
+    refresh_leaves_mtc_alone(&engine);
+    fake.unplug("A", None);
+    wait_until("A is lost", || device(&engine).is_none());
+    refresh_leaves_mtc_alone(&engine);
 }
 
 /// "A" stands, a Play or a Pause is sent, and "A" calls back again `resume` later, before it is

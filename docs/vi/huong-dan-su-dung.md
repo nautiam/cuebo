@@ -946,8 +946,9 @@ chưa có thì vẫn nhảy: nhạc im tới khi đọc xong, và thanh dưới 
     MIDI ảo: hãy cài loopMIDI, tạo một cổng trong đó, rồi chọn cổng đó ở đây. Với một
     MIDI interface hay cổng MIDI vào của bàn điều khiển, chọn thẳng cổng của nó. **Làm mới**
     đọc lại danh sách cổng, và mở lại cổng đã chọn nếu trước đó mở hỏng: bật loopMIDI sau
-    Cuebo thì bấm **Làm mới**. Cổng đã lưu mà không còn trong danh sách vẫn nằm đó, ghi
-    *tên (chưa kết nối)*.
+    Cuebo thì bấm **Làm mới**. Khi không phát gì, nút này luôn mở lại cổng, nên cổng bị xóa
+    rồi tạo lại thì cũng bấm nút này. Mở **Cài đặt > Timecode** cũng có tác dụng như **Làm
+    mới**. Cổng đã lưu mà không còn trong danh sách vẫn nằm đó, ghi *tên (chưa kết nối)*.
 - **Art-Net:**
   - **Gửi Art-Net timecode** để bật.
   - **Giao diện mạng:** **Tự chọn**, hoặc giao diện để gửi đi, ghi dạng *tên (địa chỉ)*. Ô
@@ -961,7 +962,8 @@ chưa có thì vẫn nhảy: nhạc im tới khi đọc xong, và thanh dưới 
   tới 30 khung, cho thiết bị nhận chạy sớm hay muộn. Giá trị ngoài khoảng đó thành đầu mút
   gần nhất khi bạn rời ô.
 - Mỗi nhóm có dòng trạng thái: *Đang tắt*, *Đang gửi* hoặc *Không gửi được*, kèm lý do sau
-  *Không gửi được* (cổng không còn, giao diện mạng không có).
+  *Không gửi được* (cổng không còn, giao diện mạng không có). Khi MTC không gửi được, thanh
+  dưới cùng cũng ghi *Lỗi gửi MTC: xem Cài đặt > Timecode*.
 - **Đặt lại mặc định** trả mọi cài đặt timecode về như cũ: LTC ở -18 dB và không tắt, MTC và
   Art-Net tắt, cổng ảo, tự chọn giao diện mạng, broadcast, không offset, và với
   **Timecode vào**: **Nguồn** Tắt, **Follow (chỉ theo dõi)**, không offset và chạy đà 10 khung.

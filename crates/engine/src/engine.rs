@@ -1554,6 +1554,7 @@ enum Message {
     SetDevice(Option<DeviceRef>, Sender<()>),
     Next(Option<TrackSpec>, EndAction),
     Mtc(MtcConfig, Option<Box<dyn MidiSink>>),
+    MidiPorts(Vec<String>),
     Artnet(ArtnetConfig, Option<Box<dyn PacketSink>>),
     Osc(OscSetup, Option<Box<dyn OscSink>>),
     OscEvents(String, Vec<OscEvent>),
@@ -1909,6 +1910,11 @@ impl Engine {
 
     pub fn midi_ports(&self) -> Vec<String> {
         mtc::port_names()
+    }
+
+    /// `ports` were just listed: an MTC output that lost its port is opened on it again.
+    pub fn midi_ports_listed(&self, ports: Vec<String>) {
+        self.send(Message::MidiPorts(ports));
     }
 
     pub fn state(&self) -> TransportState {
@@ -3167,6 +3173,7 @@ impl Control {
             }
             Message::Next(spec, end) => self.set_next(spec, end),
             Message::Mtc(config, sink) => self.set_mtc(config, sink),
+            Message::MidiPorts(ports) => self.midi_ports_listed(&ports),
             Message::Artnet(config, sink) => self.set_artnet(config, sink),
             Message::Osc(setup, sink) => self.set_osc(setup, sink),
             Message::OscEvents(track_id, events) => self.set_osc_events(track_id, events),
@@ -3246,26 +3253,22 @@ impl Control {
                 &config,
             ),
         };
-        let enabled = config.enabled;
         self.mtc_config = Some(config);
         match change {
-            Change::Nothing => return,
-            Change::Refeed => {
-                self.feed_mtc();
-                return;
-            }
-            Change::Reopen => {}
+            Change::Nothing => {}
+            Change::Refeed => self.feed_mtc(),
+            Change::Reopen => self.open_mtc(sink),
         }
+    }
+
+    fn open_mtc(&mut self, sink: Option<Box<dyn MidiSink>>) {
         self.mtc = None;
         self.mtc_state = OutputState::Off;
-        if enabled {
-            let port = self
-                .mtc_config
-                .as_ref()
-                .and_then(|config| config.port.clone());
+        let config = self.mtc_config.as_ref();
+        if let Some(config) = config.filter(|config| config.enabled) {
             let sink = match sink {
                 Some(sink) => Ok(sink),
-                None => mtc::open_port(port.as_deref()),
+                None => mtc::open_port(config.port.as_deref()),
             };
             let started = sink.and_then(|sink| {
                 mtc::start_sender(sink, self.epoch).map_err(|error| error.to_string())
@@ -3280,6 +3283,26 @@ impl Control {
             }
         }
         self.publish_status();
+    }
+
+    /// A lost port shows only once a send fails, so one that sends nothing now is opened again too.
+    fn midi_ports_listed(&mut self, ports: &[String]) {
+        let config = self.mtc_config.as_ref();
+        // Opening the virtual port again would cut off the programs connected to it.
+        let Some(port) = config.and_then(|config| config.port.as_ref()) else {
+            return;
+        };
+        let listed = ports.contains(port);
+        let now = self.epoch.elapsed().as_nanos() as u64;
+        let in_use = self.playing()
+            || self.plays_on_line()
+            // After a pause, what the output delay holds back is still sent.
+            || self.link.shared.map.in_effect(now).anchor.playing
+            // A chase moves the outputs on a track it cannot play too.
+            || self.chased_from(Instant::now(), Duration::ZERO).is_some();
+        if !in_use || (listed && !sending(self.mtc.as_ref())) {
+            self.open_mtc(None);
+        }
     }
 
     fn set_artnet(&mut self, config: ArtnetConfig, sink: Option<Box<dyn PacketSink>>) {

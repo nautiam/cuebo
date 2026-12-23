@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use cuebo_engine::chase::{ChaseConfig, InputProblem, TimecodeSample, TimecodeSource};
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, ChaseMode, EndAction, Engine, EngineEvent, Loader, Media,
-    MediaError, MediaInfo, MtcConfig, OutputState, PacketSink, Problem, Status, StreamConfig,
-    TrackSpec, TransportState,
+    MediaError, MediaInfo, MidiSink, MtcConfig, OutputState, PacketSink, Problem, Status,
+    StreamConfig, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -979,4 +979,184 @@ fn music_is_decoded_on_a_low_priority_thread() {
     }
     let nice = seen.lock().unwrap().expect("the loader ran");
     assert!(nice > own_nice(), "{nice}");
+}
+
+const SEND_FAILED: &str = "sending non-sysex message failed";
+
+/// A MIDI port that is gone while `gone` is set.
+struct MidiPort {
+    gone: Arc<AtomicBool>,
+    sent: Arc<AtomicUsize>,
+}
+
+impl MidiSink for MidiPort {
+    fn send(&mut self, _bytes: &[u8]) -> Result<(), String> {
+        if self.gone.load(Ordering::SeqCst) {
+            return Err(SEND_FAILED.into());
+        }
+        self.sent.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+fn wait_for_mtc(engine: &Engine, done: impl Fn(&OutputState) -> bool) -> OutputState {
+    let until = Instant::now() + Duration::from_secs(2);
+    while !done(&engine.status().mtc) && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+    engine.status().mtc
+}
+
+const PORT: &str = "no such port";
+
+/// MTC on `port`, sent to a sink: opening the port anew fails, as no such port exists.
+fn mtc_on(engine: &Engine, port: Option<&str>) -> (Arc<AtomicBool>, Arc<AtomicUsize>) {
+    let gone = Arc::new(AtomicBool::new(false));
+    let sent = Arc::new(AtomicUsize::new(0));
+    let sink = MidiPort {
+        gone: gone.clone(),
+        sent: sent.clone(),
+    };
+    let config = MtcConfig {
+        enabled: true,
+        port: port.map(Into::into),
+        offset_frames: 0,
+    };
+    engine.set_mtc_with(config, Box::new(sink));
+    let running = wait_for_mtc(engine, |state| *state == OutputState::Running);
+    assert_eq!(running, OutputState::Running);
+    (gone, sent)
+}
+
+fn send_failed(state: &OutputState) -> bool {
+    matches!(state, OutputState::Failed(why) if why == SEND_FAILED)
+}
+
+fn open_failed(state: &OutputState) -> bool {
+    matches!(state, OutputState::Failed(why) if why != SEND_FAILED)
+}
+
+/// Still sending a while after the refresh.
+fn assert_untouched(engine: &Engine, sent: &AtomicUsize) {
+    sleep(Duration::from_millis(200));
+    let before = sent.load(Ordering::SeqCst);
+    let until = Instant::now() + Duration::from_secs(2);
+    while sent.load(Ordering::SeqCst) <= before && Instant::now() < until {
+        sleep(Duration::from_millis(5));
+    }
+    assert!(sent.load(Ordering::SeqCst) > before);
+    assert_eq!(engine.status().mtc, OutputState::Running);
+}
+
+#[test]
+fn mtc_whose_port_went_while_stopped_shows_failed_once_played_and_after_the_end() {
+    let (engine, _) = start(Some(slow_loader(Duration::ZERO)));
+    let (gone, _) = mtc_on(&engine, Some(PORT));
+    gone.store(true, Ordering::SeqCst);
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 1.0)));
+    engine.play(2);
+    let failed = wait_for_mtc(&engine, send_failed);
+    assert!(send_failed(&failed), "{failed:?}");
+    wait_for(&engine, |state| state.status != Status::Playing);
+    sleep(Duration::from_millis(300));
+    let after = engine.status().mtc;
+    assert!(send_failed(&after), "{after:?}");
+}
+
+#[test]
+fn a_refresh_while_stopped_opens_mtc_again_listed_or_not() {
+    for ports in [vec![PORT.to_string()], vec![]] {
+        let (engine, _) = start(Some(slow_loader(Duration::ZERO)));
+        mtc_on(&engine, Some(PORT));
+        engine.midi_ports_listed(ports.clone());
+        let state = wait_for_mtc(&engine, open_failed);
+        assert!(open_failed(&state), "{ports:?}: {state:?}");
+    }
+}
+
+#[test]
+fn a_refresh_after_the_track_ended_opens_mtc_again() {
+    let (engine, _) = start(Some(slow_loader(Duration::ZERO)));
+    mtc_on(&engine, Some(PORT));
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 0.3)));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    wait_for(&engine, |state| state.status != Status::Playing);
+    // What was rendered ahead of the end is still sent.
+    sleep(Duration::from_millis(200));
+    engine.midi_ports_listed(vec![PORT.into()]);
+    let state = wait_for_mtc(&engine, open_failed);
+    assert!(open_failed(&state), "{state:?}");
+}
+
+/// Paused at once, but the output delay still holds half a second of timecode to send.
+#[test]
+fn a_refresh_after_a_pause_opens_mtc_again_only_once_the_output_delay_is_over() {
+    let (engine, _) = start(Some(slow_loader(Duration::ZERO)));
+    engine.set_output_delay(Duration::from_millis(500));
+    let (_, sent) = mtc_on(&engine, Some(PORT));
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 5.0)));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    sleep(Duration::from_millis(1_000));
+    engine.pause(3);
+    wait_for(&engine, |state| state.status == Status::Paused);
+    let before = sent.load(Ordering::SeqCst);
+    engine.midi_ports_listed(vec![PORT.into()]);
+    sleep(Duration::from_millis(200));
+    assert_eq!(engine.status().mtc, OutputState::Running);
+    assert!(sent.load(Ordering::SeqCst) > before, "nothing was due");
+    sleep(Duration::from_millis(600));
+    engine.midi_ports_listed(vec![PORT.into()]);
+    let state = wait_for_mtc(&engine, open_failed);
+    assert!(open_failed(&state), "{state:?}");
+}
+
+#[test]
+fn a_refresh_leaves_mtc_that_sends_while_playing_alone_listed_or_not() {
+    let (engine, _events) = playing_five_seconds();
+    let (_, sent) = mtc_on(&engine, Some(PORT));
+    for ports in [vec![PORT.to_string()], vec![]] {
+        engine.midi_ports_listed(ports);
+        assert_untouched(&engine, &sent);
+    }
+}
+
+#[test]
+fn a_refresh_opens_mtc_that_fails_while_playing_again_once_its_port_is_listed() {
+    let (engine, _events) = playing_five_seconds();
+    let (gone, _) = mtc_on(&engine, Some(PORT));
+    gone.store(true, Ordering::SeqCst);
+    let failed = wait_for_mtc(&engine, send_failed);
+    assert!(send_failed(&failed), "{failed:?}");
+    engine.midi_ports_listed(vec!["another port".into()]);
+    sleep(Duration::from_millis(200));
+    let state = engine.status().mtc;
+    assert!(send_failed(&state), "{state:?}");
+    engine.midi_ports_listed(vec![PORT.into()]);
+    let state = wait_for_mtc(&engine, open_failed);
+    assert!(open_failed(&state), "{state:?}");
+}
+
+#[test]
+fn a_refresh_never_opens_the_virtual_mtc_port_again() {
+    let (engine, _) = start(Some(slow_loader(Duration::ZERO)));
+    let (_, sent) = mtc_on(&engine, None);
+    engine.midi_ports_listed(vec![PORT.into()]);
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 5.0)));
+    engine.play(2);
+    assert_untouched(&engine, &sent);
+}
+
+#[test]
+fn a_refresh_leaves_mtc_that_is_off_off() {
+    let (engine, _) = start(Some(slow_loader(Duration::ZERO)));
+    engine.set_mtc(MtcConfig {
+        enabled: false,
+        port: Some(PORT.into()),
+        offset_frames: 0,
+    });
+    engine.midi_ports_listed(vec![PORT.into()]);
+    sleep(Duration::from_millis(200));
+    assert_eq!(engine.status().mtc, OutputState::Off);
 }

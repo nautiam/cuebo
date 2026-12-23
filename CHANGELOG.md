@@ -53,6 +53,14 @@ builds of `main` come from CI.
   unopened until its settings change.
 - On Windows the loopMIDI hint shows only while no MIDI port is listed besides the built-in
   Microsoft GS Wavetable Synth (for MTC in: no port at all), not while a port works.
+- A MIDI port that goes away while nothing plays, such as a loopMIDI port removed and made
+  again, no longer leaves MTC saying *Sending* over a dead port: **Refresh**, or opening the
+  Timecode settings, opens the port again, or shows that it failed when the port is gone.
+  While MTC sends during playback, neither touches it.
+- MTC that fails is told on the bottom bar, not only in the Timecode settings: *MTC not
+  sent: see Settings > Timecode*.
+- Red notices no longer run off the bottom bar in a narrow window: they are cut short, and
+  pointing at one shows all of its text.
 
 ## [0.3.0] - 2026-12-22
 

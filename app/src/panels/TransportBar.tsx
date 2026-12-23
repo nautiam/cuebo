@@ -229,6 +229,7 @@ export function TransportBar() {
       ) : null}
       <UnderrunNotice />
       <LtcSlotNotice />
+      <MtcNotice />
       <TimecodeInNotice />
     </>
   );
@@ -345,7 +346,13 @@ function EngineNotice({
       className={alert ? "transport-notice transport-notice-alert" : "transport-notice"}
       data-testid="transport-notice"
       role={alert ? "alert" : undefined}
-      title={engine === "mock" ? text : (problem?.message ?? text)}
+      title={
+        alert
+          ? wholeAlert(text, problem?.message)
+          : engine === "mock"
+            ? text
+            : (problem?.message ?? text)
+      }
     >
       {text}
     </span>
@@ -394,14 +401,38 @@ function LtcSlotNotice() {
   };
   const music = gone.filter(playedMusic).map(({ n }) => t("transport.ltcMusicLost", { n }));
   const ltcOnly = gone.some((one) => !playedMusic(one));
+  const text = [...music, ...(ltcOnly ? [t("transport.ltcLost")] : [])].join(" · ");
+  const slotNames = gone.map(({ n }) => t("settings.audio.slot", { n })).join(", ");
   return (
     <span
       className="transport-notice transport-notice-alert"
       data-testid="ltc-slot-notice"
       role="alert"
-      title={gone.map(({ n }) => t("settings.audio.slot", { n })).join(", ")}
+      title={wholeAlert(text, slotNames)}
     >
-      {[...music, ...(ltcOnly ? [t("transport.ltcLost")] : [])].join(" · ")}
+      {text}
+    </span>
+  );
+}
+
+// An alert can be cut short, so its tooltip holds the text as well as the detail.
+function wholeAlert(text: string, detail?: string | null) {
+  return detail ? `${text}\n${detail}` : text;
+}
+
+function MtcNotice() {
+  const { t } = useTranslation();
+  const mtc = useEngineStatus((state) => state.status?.mtc);
+  if (mtc?.state !== "failed") return null;
+  const text = t("transport.mtcFailed");
+  return (
+    <span
+      className="transport-notice transport-notice-alert"
+      data-testid="mtc-notice"
+      role="alert"
+      title={wholeAlert(text, mtc.message)}
+    >
+      {text}
     </span>
   );
 }
