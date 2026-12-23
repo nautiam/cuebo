@@ -271,6 +271,7 @@ test("refuses every edit while show mode is on", async () => {
     addTemplateTypes: 0,
     addCues: [],
     copyCues: { ids: [], skipped: 0 },
+    renumberCues: true,
     importCues: [],
     pasteClip: { ids: [], skipped: 0 },
   });

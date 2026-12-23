@@ -151,7 +151,8 @@ test("cues of a locked type do not move, change, renumber or go away", () => {
   expect(editableCueIds(base, [...all, "nope", "a"])).toEqual(["a", "b"]);
   expect(frames(moveCues(base, all, 5, null))).toEqual({ a: 15, k: 20, b: 35 });
   expect(updateCue(base, "k", { label: "x" })).toBe(base);
-  expect(renumberCues(base, all, "1", "1").cues.map((c) => c.number)).toEqual(["1", null, "2"]);
+  const { doc: numbered } = renumberCues(base, all, "1", "1");
+  expect(numbered.cues.map((c) => c.number)).toEqual(["1", null, "2"]);
   expect(removeCues(base, all).cues.map((c) => c.id)).toEqual(["k"]);
   expect(copyCues(base, ["k"], 5, null, ids())).toEqual({ doc: base, ids: [], skipped: 0 });
 });
@@ -211,12 +212,21 @@ test("a copy leaves out the cues of a locked type and counts them", () => {
 
 test("renumbering writes the series in the order given", () => {
   const base = doc([cue("a", 10), cue("b", 20), cue("c", 30)]);
-  const next = renumberCues(base, ["c", "a", "b"], "10", "0.5");
+  const { doc: next } = renumberCues(base, ["c", "a", "b"], "10", "0.5");
   expect(Object.fromEntries(next.cues.map((c) => [c.id, c.number]))).toEqual({
     c: "10",
     a: "10.5",
     b: "11",
   });
+});
+
+test("renumbering past the largest cue number writes nothing", () => {
+  const base = doc([cue("a", 10), cue("k", 20, "locked"), cue("b", 30)]);
+  const all = ["a", "k", "b"];
+  expect(renumberCues(base, all, "99999", "1")).toEqual({ doc: base, fits: false });
+  const last = renumberCues(base, all, "99998", "1");
+  expect(last.fits).toBe(true);
+  expect(last.doc.cues.map((c) => c.number)).toEqual(["99998", null, "99999"]);
 });
 
 test("a clip keeps spacing and lands with its first cue at the frame", () => {

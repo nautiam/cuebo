@@ -1,6 +1,6 @@
 import { fitsCell } from "../osc/syntax";
 import { hiddenTypeIds } from "./cueQueries";
-import { numberSeries } from "./cueText";
+import { numberSeries, parseCueNumber } from "./cueText";
 import { checkCueTypeName, findCueTypeByName } from "./cueTypes";
 import { followerGaps, MAX_TRIGGER_DELAY_SECONDS, resolveFollowers } from "./followers";
 import type { Cue, CueType, FrameRate, ProjectDocument, Trigger, TriggerKind } from "./model";
@@ -344,23 +344,25 @@ export function setCueTriggerDelay(
   };
 }
 
-/** Writes start, start + step, … onto the cues in the order given; locked cues take no number. */
+/**
+ * Writes start, start + step, … onto the cues in the order given; locked cues take no number.
+ * A series that runs past the largest cue number is not written, and `fits` is false.
+ */
 export function renumberCues(
   doc: ProjectDocument,
   idsInOrder: readonly string[],
   start: string,
   step: string,
-): ProjectDocument {
+): { doc: ProjectDocument; fits: boolean } {
   const order = editableCueIds(doc, idsInOrder);
-  if (order.length === 0) return doc;
+  if (order.length === 0) return { doc, fits: true };
   const numbers = numberSeries(start, step, order.length);
+  if (!parseCueNumber(numbers.at(-1) ?? start).ok) return { doc, fits: false };
   const numberOf = new Map(order.map((id, index) => [id, numbers[index] ?? null]));
-  return {
-    ...doc,
-    cues: doc.cues.map((cue) =>
-      numberOf.has(cue.id) ? { ...cue, number: numberOf.get(cue.id) ?? null } : cue,
-    ),
-  };
+  const cues = doc.cues.map((cue) =>
+    numberOf.has(cue.id) ? { ...cue, number: numberOf.get(cue.id) ?? null } : cue,
+  );
+  return { doc: { ...doc, cues }, fits: true };
 }
 
 export function clipFromCues(doc: ProjectDocument, ids: readonly string[]): CueClip | null {

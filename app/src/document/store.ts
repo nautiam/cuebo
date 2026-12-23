@@ -79,7 +79,8 @@ interface DocumentState {
   ): { ids: string[]; skipped: number };
   removeCues(ids: readonly string[]): void;
   updateCue(id: string, patch: cues.CuePatch): void;
-  renumberCues(idsInOrder: readonly string[], start: string, step: string): void;
+  /** False, with nothing written, when the series runs past the largest cue number. */
+  renumberCues(idsInOrder: readonly string[], start: string, step: string): boolean;
   setCueTrigger(ids: readonly string[], kind: TriggerKind | null): void;
   setCueType(ids: readonly string[], typeId: string): void;
   setCueTriggerDelay(ids: readonly string[], seconds: number): void;
@@ -183,7 +184,7 @@ const REFUSED = {
   copyCues: () => ({ ids: [] as string[], skipped: 0 }),
   removeCues: () => undefined,
   updateCue: () => undefined,
-  renumberCues: () => undefined,
+  renumberCues: () => true,
   setCueTrigger: () => undefined,
   setCueType: () => undefined,
   setCueTriggerDelay: () => undefined,
@@ -339,7 +340,7 @@ function build(set: SetState, get: () => DocumentState): DocumentState {
     removeCues: (ids) => edit((document) => cues.removeCues(document, ids)),
     updateCue: (id, patch) => edit((document) => cues.updateCue(document, id, patch)),
     renumberCues: (ids, start, step) =>
-      edit((document) => cues.renumberCues(document, ids, start, step)),
+      editWith((document) => cues.renumberCues(document, ids, start, step)).fits,
     setCueTrigger: (ids, kind) => edit((document) => cues.setCueTrigger(document, ids, kind)),
     setCueType: (ids, typeId) => edit((document) => cues.setCueType(document, ids, typeId)),
     setCueTriggerDelay: (ids, seconds) =>
