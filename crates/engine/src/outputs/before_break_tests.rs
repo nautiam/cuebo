@@ -463,6 +463,28 @@ fn a_cue_added_before_b_is_sent_while_one_past_b_waits() {
     sends(&scene, 2, &[1, 3]);
 }
 
+/// The loop turned off 5 ms before B: A plays on past it, on the same line.
+#[test]
+fn a_cue_past_b_is_sent_once_when_the_loop_is_turned_off_after_an_edit() {
+    let a = osc("a", &[(10 * MS, 1), (END + MS, 2)]);
+    let edited = osc("a", &[(10 * MS, 1), (END - 20 * MS, 3), (END + MS, 2)]);
+    let off = END - 5 * MS;
+    let scene = Scene {
+        loop_end: Some(END),
+        edited: Some(edited),
+        broken_at: nanos(off),
+        ..Scene::new(
+            a,
+            END,
+            Anchor {
+                generation: 1,
+                ..after(off, 1)
+            },
+        )
+    };
+    sends(&scene, 2, &[1, 3, 2]);
+}
+
 /// Every packet of A up to `end`, each once and before the switch, then B's first.
 fn runs_into_b<S: Schedule<Track = Timecoded>>(
     b: Timecoded,
