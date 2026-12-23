@@ -170,6 +170,31 @@ fn assert_stands_at(at: i64, control: &Control, renderer: &mut Renderer) {
     assert!(control.music_sent, "b without its music");
 }
 
+fn loading(id: u64, spec: &TrackSpec) -> Option<Loading> {
+    Some(Loading {
+        id,
+        source: spec.source().unwrap(),
+        engine_rate: 48_000,
+        cancel: Arc::default(),
+    })
+}
+
+/// The music of "b" is not in yet.
+fn decoding_b(control: &mut Control) {
+    let next = control.next.as_mut().unwrap();
+    next.cached = None;
+    next.loading = loading(7, &next.spec);
+}
+
+fn b_decoded(control: &mut Control) {
+    let info = MediaInfo {
+        sample_rate: 48_000,
+        channels: 2,
+        frames: 96_000,
+    };
+    control.current_loaded(7, Ok((media(96_000), info)));
+}
+
 #[test]
 fn a_pause_before_a_coming_next_is_followed_holds_when_its_music_is_ready() {
     let (mut control, mut renderer) = switched_into_coming_b(EndAction::PlayNext);
@@ -181,21 +206,57 @@ fn a_pause_before_a_coming_next_is_followed_holds_when_its_music_is_ready() {
 #[test]
 fn a_pause_before_a_coming_next_is_followed_holds_when_its_music_comes_later() {
     let (mut control, mut renderer) = switched_into_coming_b(EndAction::PlayNext);
-    let next = control.next.as_mut().unwrap();
-    next.cached = None;
-    next.loading = Some(Loading {
-        id: 7,
-        source: next.spec.source().unwrap(),
-        engine_rate: 48_000,
-        cancel: Arc::default(),
-    });
+    decoding_b(&mut control);
     let at = paused_in_b(&mut control, &mut renderer);
     control.report();
-    let info = MediaInfo {
-        sample_rate: 48_000,
-        channels: 2,
-        frames: 96_000,
-    };
-    control.current_loaded(7, Ok((media(96_000), info)));
+    b_decoded(&mut control);
     assert_stands_at(at, &control, &mut renderer);
+}
+
+/// The music of "a" was still decoded again when "b" began: a play then waits for it.
+fn play_waits_for_a(control: &mut Control) {
+    control.loading = loading(5, control.spec.as_ref().unwrap());
+    control.handle(Message::Play(4));
+    assert_eq!(control.waiting_play, Some(4));
+}
+
+fn assert_plays_on_from(at: i64, control: &Control, renderer: &mut Renderer) {
+    render(control, renderer);
+    let now = control.link.shared.read().snapshot;
+    assert_eq!(
+        (now.status, now.position, now.seq),
+        (Status::Playing, at + 480, 4)
+    );
+    assert!(control.music_sent, "b without its music");
+}
+
+#[test]
+fn a_pause_then_a_play_before_a_coming_next_is_followed_plays_on_with_its_music() {
+    let (mut control, mut renderer) = switched_into_coming_b(EndAction::PlayNext);
+    let at = paused_in_b(&mut control, &mut renderer);
+    play_waits_for_a(&mut control);
+    control.report();
+    assert_plays_on_from(at, &control, &mut renderer);
+}
+
+#[test]
+fn a_pause_then_a_play_before_a_coming_next_is_followed_plays_on_once_its_music_comes() {
+    let (mut control, mut renderer) = switched_into_coming_b(EndAction::PlayNext);
+    decoding_b(&mut control);
+    let at = paused_in_b(&mut control, &mut renderer);
+    play_waits_for_a(&mut control);
+    control.report();
+    b_decoded(&mut control);
+    assert_plays_on_from(at, &control, &mut renderer);
+}
+
+/// Followed with the pause still on its way, the core seems to run on: the play goes after it.
+#[test]
+fn a_play_after_a_pause_the_core_has_not_taken_is_sent_when_a_coming_next_is_followed() {
+    let (mut control, mut renderer) = switched_into_coming_b(EndAction::PlayNext);
+    let at = control.link.shared.read().snapshot.position;
+    control.handle(Message::Pause(3, Instant::now()));
+    play_waits_for_a(&mut control);
+    control.report();
+    assert_plays_on_from(at, &control, &mut renderer);
 }

@@ -6301,7 +6301,8 @@ impl Control {
             });
         }
         self.cancel_loading();
-        self.waiting_play = None;
+        // Asked for while the track before still had its music to come.
+        let asked = self.waiting_play.take();
         self.media_problem = None;
         self.fault_told = None;
         self.seek = None;
@@ -6314,7 +6315,9 @@ impl Control {
         self.came_on_coming = sent.coming;
         self.spec = Some(sent.spec.clone());
         // Not when paused since: the core has moved on, but only now is that followed.
-        let play = sent.end == EndAction::PlayNext && self.plays_on;
+        let play = sent.end == EndAction::PlayNext && (self.plays_on || asked.is_some());
+        let asked = asked.filter(|_| play);
+        self.sent_seq = self.sent_seq.max(asked.unwrap_or(0));
         let (cached, loading, problem, aux) = match mine {
             Some(mut next) => (
                 next.cached.take(),
@@ -6353,6 +6356,10 @@ impl Control {
                 // Run on into it while its music came: the core is past its start already.
                 if sent.coming && self.runs_current(&applied) {
                     self.attach_main(media, applied);
+                    // A pause it has not taken yet comes before this play.
+                    if let Some(seq) = asked {
+                        self.send(Command::Play { seq });
+                    }
                 } else {
                     self.load_with_music(media, &applied);
                     if play {
