@@ -1,0 +1,411 @@
+//! What is due in the last milliseconds before a break, which the sender reads ahead of.
+
+use std::io::Write;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use timecode::FrameRate;
+
+use super::artnet::ArtnetSchedule;
+use super::mtc::{MtcMessage, MtcSchedule};
+use super::osc::{OscEvent, OscPacket, OscSchedule, OscTrack};
+use super::sender::{Feed, Schedule, TimecodeSender, Timecoded};
+use super::stalls::waited_to_run;
+use crate::timemap::{Anchor, TimeMap};
+
+const SR: u32 = 48_000;
+const MS: i64 = 48;
+/// Where A is broken off: 100 ms in.
+const END: i64 = 100 * MS;
+/// A sleep woken later than this may have dropped what was due.
+const LATE: Duration = Duration::from_millis(1);
+
+/// One track played from 0 on a clock that rendered up to the break and past it.
+struct Scene<S: Schedule> {
+    a: S::Track,
+    /// The track that follows by itself at the break.
+    next: Option<S::Track>,
+    /// A's anchors: where, and when in ns from its start.
+    line: Vec<(i64, u64)>,
+    /// B of a loop A plays.
+    loop_end: Option<i64>,
+    /// When the break is heard, in ns from A's start, and what plays from then on.
+    broken_at: u64,
+    after: Anchor,
+    /// Loaded by the user 20 ms before the break is heard.
+    load: Option<S::Track>,
+}
+
+/// The most the sender was held back near the break: a sleep woken late, or a wait to run.
+struct Stalls {
+    near: std::ops::Range<Duration>,
+    /// When it was last seen running, and how long it had waited to run by then.
+    seen: Option<(Duration, Option<Duration>)>,
+    worst: Duration,
+}
+
+impl Stalls {
+    fn new(broken: u64) -> Self {
+        Stalls {
+            near: Duration::from_nanos(broken - 10_000_000)..Duration::from_nanos(broken),
+            seen: None,
+            worst: Duration::ZERO,
+        }
+    }
+
+    fn most(&mut self, late: Duration) {
+        self.worst = self.worst.max(late);
+    }
+
+    fn awake(&mut self, now: Duration) {
+        let queued = waited_to_run();
+        if let Some((last, before)) = self.seen.replace((now, queued)) {
+            if last < self.near.end && now > self.near.start {
+                // Untold, all the time since: more than it was held back if it idled.
+                self.most(
+                    queued
+                        .zip(before)
+                        .map_or(now - last, |(now, last)| now - last),
+                );
+            }
+        }
+    }
+
+    fn slept(&mut self, asked: Duration, woke: Duration) {
+        if asked < self.near.end && woke > self.near.start {
+            self.most(woke.saturating_sub(asked));
+        }
+        self.seen = Some((woke, waited_to_run()));
+    }
+}
+
+/// When in ns from the break, and the packet.
+type Sent = (i64, Vec<u8>);
+
+struct Ran {
+    sent: Vec<Sent>,
+    stalled: Duration,
+}
+
+impl Ran {
+    fn bytes(&self) -> Vec<&[u8]> {
+        self.sent.iter().map(|(_, bytes)| &bytes[..]).collect()
+    }
+}
+
+fn nanos(samples: i64) -> u64 {
+    samples as u64 * 1_000_000_000 / u64::from(SR)
+}
+
+fn after(position: i64, loads: u64) -> Anchor {
+    Anchor {
+        position,
+        at_nanos: 0,
+        playing: true,
+        generation: 2,
+        loads,
+    }
+}
+
+impl<S: Schedule> Scene<S> {
+    fn new(a: S::Track, end: i64, after: Anchor) -> Self {
+        Scene {
+            a,
+            next: None,
+            line: vec![(0, 0)],
+            loop_end: None,
+            broken_at: nanos(end),
+            after,
+            load: None,
+        }
+    }
+
+    fn into_next(a: S::Track, b: S::Track, end: i64) -> Self {
+        Scene {
+            next: Some(b),
+            ..Scene::new(a, end, after(0, 2))
+        }
+    }
+
+    fn run(&self, bytes: fn(&S::Packet) -> Vec<u8>) -> Ran {
+        let epoch = Instant::now();
+        let now = move || epoch.elapsed().as_nanos() as u64;
+        let began = 30_000_000;
+        let broken = began + self.broken_at;
+        let sent: Arc<Mutex<Vec<Sent>>> = Arc::default();
+        let stalls = Arc::new(Mutex::new(Stalls::new(broken)));
+        let (record, sending) = (sent.clone(), stalls.clone());
+        let send = Box::new(move |packet: &S::Packet| {
+            sending.lock().unwrap().awake(epoch.elapsed());
+            let at = now() as i64 - broken as i64;
+            record.lock().unwrap().push((at, bytes(packet)));
+            Ok(())
+        });
+        let sleeping = stalls.clone();
+        let wait = Box::new(move |wait: Duration| {
+            let start = epoch.elapsed();
+            sleeping.lock().unwrap().awake(start);
+            spin_sleep::sleep(wait);
+            sleeping
+                .lock()
+                .unwrap()
+                .slept(start + wait, epoch.elapsed());
+        });
+        let sender = TimecodeSender::start_waiting::<S>("test", send, epoch, wait).unwrap();
+        let map = Arc::new(TimeMap::default());
+        let feed = |track: &S::Track, loads, next| Feed {
+            map: map.clone(),
+            engine_rate: SR,
+            track: Some(track.clone()),
+            offset_frames: 0,
+            loads,
+            loaded: loads,
+            next,
+            runs_on: false,
+        };
+        for &(position, at) in &self.line {
+            let anchor = Anchor {
+                position,
+                at_nanos: began + at,
+                playing: true,
+                generation: 1,
+                loads: 1,
+            };
+            map.publish_in_loop(anchor, self.loop_end);
+        }
+        let next = self.next.clone().map(|b| (b, 2, 0));
+        sender.feed(feed(&self.a, 1, next));
+        // Fed past its start, A's first packets are gone.
+        let fed = now().saturating_sub(began);
+        stalls.lock().unwrap().most(Duration::from_nanos(fed));
+        if let Some(loaded) = &self.load {
+            thread::sleep(Duration::from_nanos(
+                (broken - 20_000_000).saturating_sub(now()),
+            ));
+            sender.feed(feed(loaded, self.after.loads, None));
+            // Too late to stop what is due in the last few milliseconds.
+            let fed = now().saturating_sub(broken - 12_000_000);
+            stalls.lock().unwrap().most(Duration::from_nanos(fed));
+        }
+        map.publish(Anchor {
+            at_nanos: broken,
+            ..self.after
+        });
+        let after = (broken + 60_000_000).saturating_sub(now());
+        thread::sleep(Duration::from_nanos(after));
+        drop(sender);
+        let sent = std::mem::take(&mut *sent.lock().unwrap());
+        let stalled = stalls.lock().unwrap().worst;
+        Ran { sent, stalled }
+    }
+
+    /// `good` on a run the machine held nothing back in; not checked when none of three was.
+    fn check(&self, bytes: fn(&S::Packet) -> Vec<u8>, good: impl Fn(&Ran) -> bool) {
+        for run in 1..=3 {
+            let ran = self.run(bytes);
+            if good(&ran) {
+                return;
+            }
+            assert!(ran.stalled >= LATE, "{:?} {:?}", ran.stalled, ran.sent);
+            eprintln!("run {run}: held back {:?}: {:?}", ran.stalled, ran.sent);
+        }
+        // Past libtest's capture, which shows only what failing tests print.
+        let test = thread::current().name().unwrap_or("?").to_string();
+        let _ = writeln!(
+            std::io::stderr(),
+            "{test} not checked: the sender was held back in every run"
+        );
+    }
+}
+
+fn osc(id: &str, cues: &[(i64, u8)]) -> OscTrack {
+    let events = cues.iter().map(|&(sample, mark)| OscEvent {
+        sample,
+        dest: 0,
+        bytes: vec![mark],
+    });
+    OscTrack {
+        id: id.into(),
+        sample_rate: SR,
+        events: events.collect(),
+        offsets_ms: [0].into(),
+    }
+}
+
+fn mark(packet: &OscPacket) -> Vec<u8> {
+    packet.bytes.clone()
+}
+
+/// The marks sent, in order: those up to `before` ahead of the break, the others after it.
+fn sends(scene: &Scene<OscSchedule>, before: usize, marks: &[u8]) {
+    scene.check(mark, |ran| {
+        ran.bytes().concat() == marks
+            && ran.sent[..before].iter().all(|(at, _)| *at < 0)
+            && ran.sent[before..].iter().all(|(at, _)| *at >= 0)
+    });
+}
+
+#[test]
+fn a_cue_just_before_the_end_goes_out_before_the_next_track() {
+    let a = osc("a", &[(0, 1), (END - 2 * MS, 2)]);
+    let b = osc("b", &[(0, 3)]);
+    sends(&Scene::into_next(a, b, END), 2, &[1, 2, 3]);
+}
+
+#[test]
+fn all_cues_just_before_the_end_go_out_in_order() {
+    let a = osc(
+        "a",
+        &[
+            (END - 6 * MS, 1),
+            (END - 3 * MS, 2),
+            (END - 3 * MS, 3),
+            (END - 5 * MS / 2, 4),
+            (END - 3 * MS / 2, 5),
+        ],
+    );
+    let b = osc("b", &[(0, 6)]);
+    sends(&Scene::into_next(a, b, END), 5, &[1, 2, 3, 4, 5, 6]);
+}
+
+#[test]
+fn a_cue_at_the_end_or_past_it_is_not_sent() {
+    let a = osc("a", &[(END - 2 * MS, 1), (END, 2), (END + MS, 3)]);
+    let b = osc("b", &[(0, 4)]);
+    sends(&Scene::into_next(a, b, END), 1, &[1, 4]);
+}
+
+/// The last buffer of A told 1 ms late: the smoothed line puts A's end that much too early.
+#[test]
+fn a_cue_at_the_end_is_not_sent_when_the_clock_jitters() {
+    let a = osc("a", &[(END - 3 * MS, 1), (END, 2)]);
+    let b = osc("b", &[(0, 3)]);
+    let scene = Scene {
+        line: vec![(0, 0), (END / 2, nanos(END / 2) + 1_000_000)],
+        broken_at: nanos(END) + 1_000_000,
+        ..Scene::into_next(a, b, END)
+    };
+    sends(&scene, 1, &[1, 3]);
+}
+
+#[test]
+fn a_load_drops_what_the_track_before_still_had_due() {
+    let a = osc("a", &[(0, 1), (END - 10 * MS, 2), (END - 2 * MS, 3)]);
+    let load = |track, marks| {
+        let scene = Scene {
+            load: Some(track),
+            ..Scene::new(a.clone(), END, after(0, 2))
+        };
+        sends(&scene, 1, marks);
+    };
+    load(osc("c", &[(MS, 4)]), &[1, 4]);
+    // The same track again: its first cue went out just now, and is not sent again.
+    load(a.clone(), &[1]);
+}
+
+/// The callback 10 ms before the break told 3 ms late, the break's own on time.
+fn late_callback_before(scene: Scene<OscSchedule>) -> Scene<OscSchedule> {
+    let position = END - 10 * MS;
+    Scene {
+        line: vec![(0, 0), (position, nanos(position) + 3_000_000)],
+        ..scene
+    }
+}
+
+#[test]
+fn a_seek_sends_what_is_heard_before_it_and_nothing_past_it() {
+    let a = osc(
+        "a",
+        &[
+            (END - 3 * MS, 1),
+            (END - 2 * MS, 2),
+            (END + MS, 3),
+            (20 * END + MS, 4),
+        ],
+    );
+    let scene = Scene::new(a, END, after(20 * END, 1));
+    sends(&scene, 2, &[1, 2, 4]);
+    sends(&late_callback_before(scene), 2, &[1, 2, 4]);
+}
+
+#[test]
+fn a_pause_sends_what_is_heard_before_it_and_nothing_past_it() {
+    let a = osc("a", &[(END - 3 * MS, 1), (END - 2 * MS, 2), (END + MS, 3)]);
+    let paused = Anchor {
+        playing: false,
+        ..after(END, 1)
+    };
+    let scene = Scene::new(a, END, paused);
+    sends(&scene, 2, &[1, 2]);
+    sends(&late_callback_before(scene), 2, &[1, 2]);
+}
+
+#[test]
+fn a_loop_sends_what_is_before_b_and_nothing_from_b_on() {
+    let a = osc(
+        "a",
+        &[
+            (END - 3 * MS, 1),
+            (END - 2 * MS, 2),
+            (END, 3),
+            (END + MS, 4),
+        ],
+    );
+    let scene = Scene {
+        loop_end: Some(END),
+        ..Scene::new(a, END, after(0, 1))
+    };
+    sends(&scene, 2, &[1, 2]);
+    // Told 1 ms late, the jump leaves B a little before it on every line but the loop's own.
+    let late = Scene {
+        broken_at: nanos(END) + 1_000_000,
+        ..scene
+    };
+    sends(&late, 2, &[1, 2]);
+}
+
+/// Every packet of A up to `end`, each once and before the switch, then B's first.
+fn runs_into_b<S: Schedule<Track = Timecoded>>(
+    b: Timecoded,
+    end: i64,
+    bytes: fn(&S::Packet) -> Vec<u8>,
+) {
+    let a = (FrameRate::F30, 0);
+    let mut schedule = S::for_track(&a, SR, 0);
+    let mut expected: Vec<_> = (schedule.locate_packet(0, 0, None).iter())
+        .map(bytes)
+        .collect();
+    expected.extend(
+        std::iter::from_fn(|| schedule.next_packet())
+            .take_while(|(position, _)| *position < end)
+            .map(|(_, packet)| bytes(&packet)),
+    );
+    let last = expected.len() - 1;
+    let first = S::for_track(&b, SR, 0).locate_packet(0, 0, None);
+    expected.extend(first.iter().map(bytes));
+    Scene::<S>::into_next(a, b, end).check(bytes, |ran| {
+        ran.bytes()
+            .starts_with(&expected.iter().map(|b| &b[..]).collect::<Vec<_>>())
+            && ran.sent[last].0 < 0
+    });
+}
+
+#[test]
+fn artnet_sends_the_last_frame_just_before_a_track_with_another_timecode() {
+    // Frame 3 of A is at 4 800.
+    for b in [(FrameRate::F30, 900), (FrameRate::F25, 0)] {
+        runs_into_b::<ArtnetSchedule>(b, 4_800 + 2 * MS, |packet| packet.to_vec());
+    }
+}
+
+#[test]
+fn mtc_sends_the_last_quarter_frame_just_before_a_track_with_another_timecode() {
+    // A quarter frame each 400 samples.
+    for b in [(FrameRate::F30, 900), (FrameRate::F25, 0)] {
+        runs_into_b::<MtcSchedule>(b, 4_800 + 2 * MS, |message| match message {
+            MtcMessage::Full(bytes) => bytes.to_vec(),
+            MtcMessage::Quarter(bytes) => bytes.to_vec(),
+        });
+    }
+}

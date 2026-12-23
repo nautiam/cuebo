@@ -61,6 +61,10 @@ builds of `main` come from CI.
   *MTC not sent: see Settings > Timecode*. When both fail, one line names both.
 - Red notices no longer run off the bottom bar in a narrow window: they are cut short, and
   pointing at one shows all of its text.
+- A cue in the last 4 ms of a track sends its OSC when the next track follows by itself:
+  before, it was never sent. Of several cues that close before a pause, a seek or the end of
+  a loop, all are sent, not only the first. Art-Net and MTC likewise send their last frame
+  before a next track with another frame rate or start timecode.
 
 ## [0.3.0] - 2026-12-22
 

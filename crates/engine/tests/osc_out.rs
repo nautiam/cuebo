@@ -653,7 +653,8 @@ fn artnet_into_b(buffer: usize, ahead: u64) -> Vec<Timing> {
     show.wait(|state| state.track_id.as_deref() == Some("a"));
     show.play();
     show.wait(|state| state.track_id.as_deref() == Some("b") && state.position_samples > at(0.1));
-    if let Some(unseen) = overslept(&mut show, STALL) {
+    // A's last frame is due 33.3 ms before the switch.
+    if let Some(unseen) = overslept(&mut show, Duration::from_millis(30)) {
         return vec![unseen];
     }
     let frames = frames.lock().unwrap().clone();
@@ -821,7 +822,8 @@ fn artnet_sends_nothing_past_a_next_track_that_ends_inside_its_buffer() {
         });
         // Past the end of the buffer B ends in.
         sleep(Duration::from_millis(500));
-        if let Some(unseen) = overslept(&mut show, STALL) {
+        // A's last frame is due 16.7 ms before the switch.
+        if let Some(unseen) = overslept(&mut show, Duration::from_millis(15)) {
             return vec![unseen];
         }
         let frames = frames.lock().unwrap().clone();
@@ -902,8 +904,8 @@ fn far_ahead_into_b(sending: impl FnOnce(&Engine)) -> Show {
     show
 }
 
-/// A stall under `STALL` drops no cue far from a switch, but may drop one near it: A's last
-/// Art-Net frame, 33 ms before, or C's cue at 0.0. Timing checks need the 1 ms.
+/// A stall under `STALL` drops no cue far from a switch, but may drop one near it, such as C's
+/// cue at 0.0. Timing checks need the 1 ms.
 const STALL: Duration = Duration::from_millis(50);
 
 fn overslept(show: &mut Show, most: Duration) -> Option<Timing> {
