@@ -620,6 +620,18 @@ fn a_loop_sends_what_is_before_b_and_nothing_from_b_on() {
     sends(&told_with_its_end(late), 2, &[1, 2]);
 }
 
+/// More jumps in a buffer than the map keeps: the first one kept is some rounds after B.
+#[test]
+fn a_loop_whose_first_jumps_are_not_kept_sends_nothing_from_b_on() {
+    let a = osc("a", &[(END - 2 * MS, 1), (END + 2 * MS, 2)]);
+    let scene = Scene {
+        loop_end: Some(END),
+        broken_at: nanos(END + 50 * MS),
+        ..Scene::new(a, END, after(0, 1))
+    };
+    sends_at(&scene, &[(1, -52)]);
+}
+
 #[test]
 fn a_cue_added_before_b_is_sent_while_one_past_b_waits() {
     let a = osc("a", &[(10 * MS, 1), (END + MS, 2)]);

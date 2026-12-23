@@ -483,6 +483,7 @@ impl<S: Schedule> Run<S> {
             if let (
                 Some(Ended {
                     last,
+                    loop_end,
                     then: Some(then),
                 }),
                 Some(schedule),
@@ -492,6 +493,8 @@ impl<S: Schedule> Run<S> {
             ) {
                 let break_at = then.at_nanos;
                 let told = position_at_break(last, then, feed.engine_rate);
+                // Of more jumps in a buffer than the map keeps, the first kept is rounds after B.
+                let told = loop_end.map_or(told, |b| told.min(b));
                 let end = if sure < break_at.saturating_sub(SPARE_NANOS) {
                     told.min(smoother.position_at(sure) + 1)
                 } else {
