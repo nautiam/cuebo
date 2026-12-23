@@ -154,6 +154,7 @@ builds of `main` come from CI.
   audio device reports its last buffers more than 4 ms late.
 - Changing a track's music or LTC channel during a chase brings it back right on the timecode.
   Before, it came back up to 0.16 s late, for half a second or for the rest of the run.
+  Changed just as the chase began to play, it also stayed silent about 0.2 s longer than it had to.
 
 ## [0.3.0] - 2026-12-22
 
