@@ -42,7 +42,7 @@ the LTC decodes back without a wrong frame.
 | Settings, English and Vietnamese | Done: Cues, Tracks, Shortcuts, Backup, Audio Output, Timecode, OSC, Video, Language |
 | Installers for Windows, macOS and Linux | Built by CI, unsigned |
 | Audio playback | Done in the code; not yet measured on real Windows, Mac or Linux machines (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
-| Timecode out: LTC, MIDI Timecode, Art-Net | Done in the code; on one Windows 11 computer, a recorder on the same computer read all three back in tracks of 20 seconds, each frame following the one before (MTC over loopMIDI, Art-Net to `127.0.0.1`, LTC from the loopback of the computer's own output). Not yet measured with real receivers, nor on Mac or Linux (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
+| Timecode out: LTC, MIDI Timecode, Art-Net | Done in the code; on one Windows 11 computer, a recorder on the same computer read all three back in tracks of 20 seconds, each frame following the one before, and in a track of 10 minutes (see [Open questions](#open-questions)) (MTC over loopMIDI, Art-Net to `127.0.0.1`, LTC from the loopback of the computer's own output). Not yet measured with real receivers, nor on Mac or Linux (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
 | Channel routing on one audio device | Done in the code; not yet measured on real Windows, Mac or Linux machines (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
 | Cue types, cues on the waveform, the cue list, Timeline Breakdown | Done |
 | Reassigning the playback and cue keys | Done |
@@ -50,7 +50,7 @@ the LTC decodes back without a wrong frame.
 | CSV and TAB import and export | Done |
 | Backup, templates | Done |
 | Quicker cue editing (plan 14): typing TIME in the cue list, selecting cues with a box, a key for Go to End | Done |
-| The A–B loop for rehearsing a part of a track, with its keys, the ruler, and OSC `/cuebo/abloop` (plan 14) | Done in the code; the jump of the timecode at each loop not yet tried on a real receiver |
+| The A–B loop for rehearsing a part of a track, with its keys, the ruler, and OSC `/cuebo/abloop` (plan 14) | Done in the code; on Windows 11, Art-Net and MTC went back to A without a wrong frame in 104 rounds of a 2-second loop, read on the same computer; the jump of the timecode at each loop not yet tried on a real receiver |
 | Level meters for every output channel of the three device slots, on the bottom bar and in Settings > Audio Output (plan 15) | Done in the code; not yet tried on real hardware |
 | Cue types shown or hidden per track (project file version 7), **Edit All Tracks…** in the project menu, and a **Track** menu on macOS (plan 16) | Done |
 | Tracks up to 4 hours: longer than 90 minutes, the music is read once into a cache on disk and plays from it, with a cache limit and **Clear cache** in Settings > Audio Output (plan 17) | Done in the code; not yet tried on real hardware |
@@ -132,7 +132,9 @@ Left for after 0.1.0:
 - **Opening a `.cuebo` file with a double click**: done in the code; the double click itself
   is not yet tried. On Windows 11, starting an unpacked build from the command line
   with a file opened it, in the window already open when Cuebo was running, also with a
-  Vietnamese or a relative path; Cuebo asked first with unsaved changes or in Show Mode. The
+  Vietnamese or a relative path; Cuebo asked first with unsaved changes or in Show Mode. A file
+  that does not exist was tried on a local build with the fix `fd10db51`: Cuebo said that it
+  could not open it and kept the open project; before the fix it said nothing. The
   installers declare the file type (on Linux with a MIME type of its own,
   `application/x-cuebo-project`). Cuebo opens the file it is given, through the system's
   open event on macOS and from the command line on Windows and Linux, asking first about
@@ -181,9 +183,26 @@ Things that need the project owner or real hardware before they can be settled:
 - Show Mode was tried on the same build, by script: adding, moving, deleting, cutting and
   pasting cues, editing the cells and the note, undo and redo, and adding, editing and moving
   tracks were refused, and the saved file did not change. Play, Pause, choosing a track, OUT
-  and Mute LTC still worked. Still to try: dropping a file on the window, finding a missing
-  file, the LTC dialog, Media Line-Up, the A–B loop, the OSC and COMMAND cells, editing while
-  the music plays, and Mac and Linux.
+  and Mute LTC still worked. A second round on that build, stopped and playing, found the
+  rest refused too: the LTC dialog, Media Line-Up, the A–B loop, the OSC and COMMAND cells,
+  and the first round's edits while the music played. Finding a missing file was refused as
+  well, seen while stopped only, since choosing that track stops the music. Still to try:
+  dropping a file on the window and the question about LTC that follows, Show Mode coming on
+  while a system file dialog is open, and Mac and Linux.
+- A track of 10 minutes was played twice on the same build, with MTC, Art-Net, LTC and 600 OSC
+  cues on together, and read by a recorder on the same computer. MTC and Art-Net had every
+  frame in order, and LTC moved 0.08 ms against Art-Net from start to end. LTC was read from
+  the loopback of the computer's own output, not through a cable, and could not be read where
+  another program played a sound. The second run had all 600 cues; the first had 599, most
+  likely because the recorder lost one. In the second run the longest time between two Art-Net
+  packets was 62.4 ms (a frame is 33.3 ms), and 13 were over 45 ms, all within 25 seconds; the
+  cause is not known. Still to try: real receivers, LTC through a cable, longer runs, and Mac
+  and Linux.
+- An A–B loop of 2 seconds went round 104 times on the same build: each cue in the loop was
+  sent once in every round, also the one on the last frame before B, and the timecode went
+  back to A each time without a wrong frame (Art-Net and MTC). Still to try: LTC over the
+  jump, other lengths and frame rates, a cue in the last 4 ms before B, real receivers, and
+  Mac and Linux.
 - Code signing: there is no certificate, so the installers warn on first run. It comes
   after 0.1.0.
 - Timecode in, OSC with a real console, the second and third audio device, and video on
