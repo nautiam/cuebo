@@ -28,7 +28,8 @@ pub(crate) trait Schedule: Send + 'static {
     }
     /// The packet sent at a break, which also restarts the schedule there. `began`: where the
     /// break put the transport, or what was already heard when the sender saw it; `position`
-    /// may be on either side of it. `from`: where the transport was heard just before.
+    /// may be on either side of it. `from`: where the transport was heard just before; `None` when
+    /// it was not, or when a loop jumped back since: each round sends its cues.
     fn locate_packet(
         &mut self,
         position: i64,
@@ -536,6 +537,8 @@ impl<S: Schedule> Run<S> {
             stopped_at = loop_end;
             smoother.update(anchor);
             if generation != Some(anchor.generation) {
+                let looped =
+                    generation.is_some_and(|seen| feed.map.looped(seen, anchor.generation));
                 generation = Some(anchor.generation);
                 playing = anchor.playing;
                 let (position, at, at_switch) = restart(&anchor, &smoother, switched.take());
@@ -558,7 +561,7 @@ impl<S: Schedule> Run<S> {
                     _ => position,
                 };
                 pending = schedule
-                    .locate_packet(position, began, before)
+                    .locate_packet(position, began, before.filter(|_| !looped))
                     .map(|packet| (at, packet));
             }
             // Timed by the line as it is now: after a jump, by where the sound is heard.

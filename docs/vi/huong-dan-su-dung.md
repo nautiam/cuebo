@@ -1221,6 +1221,7 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
   - Cue mà kim nhảy qua thì không gửi.
   - Sau khi nhảy lùi từ nửa giây trở lên, phát sẽ gửi lại các cue sau chỗ mới.
   - Nhảy lùi chưa tới nửa giây, như lần bắt kịp nhỏ của chế độ Chase, không gửi lại gì.
+  - [Vòng lặp A–B](#vòng-lặp-ab) gửi lại các cue của nó ở mỗi vòng, dù vòng ngắn đến đâu.
   - Tạm dừng rồi phát tiếp đúng chỗ của một cue thì không gửi cue đó hai lần.
 - Cue không được gửi khi loại của nó bị ẩn trên track của nó.
 - Cue không có thông điệp, hay có thông điệp không đọc được, không gửi gì.

@@ -123,6 +123,8 @@ builds of `main` come from CI.
 - Moving the playhead while chasing (a click on the timeline, a jump to a cue, an OSC goto) only
   stops the chase, as the guide says. Before, the playhead in the window jumped for a moment, and
   the music could jump there too.
+- An A–B loop shorter than half a second sends its cues over OSC each round. Before, they went out
+  in the first round only.
 
 ## [0.3.0] - 2026-12-22
 

@@ -552,7 +552,8 @@ places. The engine does not know cues: it gets a sample, a destination and the b
 message (`crates/engine/src/outputs/osc.rs`). Its sender follows the same time map as the
 timecode outputs and sends each message as one datagram when the audio side reaches its
 sample, moved by its destination's offset. A jump over a cue does not send it, and a jump back
-under half a second sends nothing again. The time map keeps where each break began, so a cue
+under half a second sends nothing again, unless a loop made it: the time map marks those, and
+each round sends its cues. The time map also keeps where each break began, so a cue
 just after a Play or a seek is not taken for one that was jumped over. After a break of the same
 track, or a new track loaded on a clock the sender already follows, after another track or
 after none, a cue heard at most 150 ms (`LATE_MAX_MS`, `outputs/sender.rs`) before the sender

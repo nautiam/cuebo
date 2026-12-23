@@ -37,6 +37,8 @@ struct Scene<S: Schedule> {
     /// A's last anchor, as in `line`, told with the break, and B of the loop from it on.
     relooped: Option<((i64, u64), Option<i64>)>,
     after: Anchor,
+    /// The break is the jump of a loop, not a command.
+    jumps: bool,
     /// Rendered with it, `at_nanos` from the break on.
     then: Vec<Anchor>,
     /// Loaded by the user 20 ms before the break is heard.
@@ -130,6 +132,7 @@ impl<S: Schedule> Scene<S> {
             told_ahead: None,
             relooped: None,
             after,
+            jumps: false,
             then: Vec::new(),
             load: None,
             edited: None,
@@ -223,11 +226,17 @@ impl<S: Schedule> Scene<S> {
         if let Some((told, loop_end)) = self.relooped {
             map.publish_in_loop(on_line(told), loop_end);
         }
-        for anchor in std::iter::once(self.after).chain(self.then.iter().copied()) {
-            map.publish(Anchor {
-                at_nanos: broken + anchor.at_nanos,
-                ..anchor
-            });
+        let broken_to = |anchor: Anchor| Anchor {
+            at_nanos: broken + anchor.at_nanos,
+            ..anchor
+        };
+        if self.jumps {
+            map.publish_wrap(broken_to(self.after), self.loop_end);
+        } else {
+            map.publish(broken_to(self.after));
+        }
+        for &anchor in &self.then {
+            map.publish(broken_to(anchor));
         }
         if let Some(ahead) = self.told_ahead {
             let late = now().saturating_sub(broken - ahead);
@@ -635,6 +644,36 @@ fn a_loop_whose_first_jumps_are_not_kept_sends_nothing_from_b_on() {
         ..Scene::new(a, END, after(0, 1))
     };
     sends_at(&scene, &[(1, -52)]);
+}
+
+/// Both go from B to 20 ms before it: only the loop's own jump begins a new round.
+#[test]
+fn a_loop_sends_its_cues_again_and_a_seek_made_as_it_reaches_b_does_not() {
+    let a = osc("a", &[(END - 2 * MS, 1), (END, 2)]);
+    let jump = Scene {
+        loop_end: Some(END),
+        jumps: true,
+        ..Scene::new(a, END, after(END - 20 * MS, 1))
+    };
+    sends_at(&jump, &[(1, -2), (1, 18)]);
+    let seek = Scene {
+        jumps: false,
+        ..jump
+    };
+    // The seek ends the loop here: A plays on past B.
+    sends_at(&seek, &[(1, -2), (2, 20)]);
+}
+
+/// 50 ms of rounds not kept are gone: the round heard next is sent, not those too.
+#[test]
+fn a_loop_whose_first_jumps_are_not_kept_sends_the_round_it_is_in_once() {
+    let scene = Scene {
+        loop_end: Some(END),
+        broken_at: nanos(END + 50 * MS),
+        jumps: true,
+        ..Scene::new(osc("a", &[(END - 2 * MS, 1)]), END, after(END - 20 * MS, 1))
+    };
+    sends_at(&scene, &[(1, -52), (1, 18)]);
 }
 
 #[test]
