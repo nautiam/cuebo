@@ -208,9 +208,15 @@ const inOrder = createQueue();
 const oscInOrder = createQueue();
 
 // Not awaited: a late or failed transport command must not hold up or break the interface.
-function send(command: string, args: Record<string, unknown>): void {
-  inOrder(command, args).catch((reason) => console.error(command, reason));
+function send(command: string, args: Record<string, unknown>): Promise<void> {
+  return inOrder(command, args).then(
+    () => {},
+    (reason) => console.error(command, reason),
+  );
 }
+
+// A save that turns Chase on again must not overtake it: the engine would stop that chase too.
+let stopping: Promise<void> | null = null;
 
 async function callIn<T>(queue: Queue, command: string, args: Record<string, unknown>): Promise<T> {
   try {
@@ -265,7 +271,12 @@ const engine: AudioPort = {
   setReturnToStart: (seq, enabled) => send("transport_return_to_start", { seq, enabled }),
   setLevels: (levels) => send("engine_levels", { levels }),
   setNext: (next, endAction) => send("transport_set_next", { next, endAction }),
-  stopChasing: () => send("engine_stop_chasing", {}),
+  stopChasing: () => {
+    const stopped = send("engine_stop_chasing", {}).then(() => {
+      if (stopping === stopped) stopping = null;
+    });
+    stopping = stopped;
+  },
   setOscEvents: (trackId, events) =>
     callOsc<{ refused: number }>("osc_set_events", { trackId, events }),
   onOscCommand: (handler) => subscribe("osc://command", handler),
@@ -455,6 +466,7 @@ export class TauriBackend implements Backend {
   }
 
   async saveSettings(settings: Settings): Promise<void> {
+    if (stopping) await stopping;
     await call("settings_save", { settings });
   }
 

@@ -195,6 +195,8 @@ export function useTransportSync(): void {
       transport.load(timing, upcoming.current);
       // The same music is retimed where it plays; other music is read again from there.
       if (retimes(previous, timing)) return;
+      // A chase puts it at the timecode itself; a seek or a play would stop the chase.
+      if (before.driver === "chase") return;
       transport.seek(before.positionSamples);
       if (before.status === "playing" || before.status === "starting") transport.play();
       return;

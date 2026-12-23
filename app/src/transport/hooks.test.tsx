@@ -7,12 +7,13 @@ import {
   DEFAULT_SETTINGS,
   type EndOfTrack,
   type EngineStatus,
+  type EngineTrack,
   type Track,
 } from "../backend/port";
 import { useDocument } from "../document/store";
 import { useSession } from "../project/session";
 import { boot, ServicesProvider } from "../services";
-import { updateSection } from "../settings/store";
+import { updateSection, useSettings } from "../settings/store";
 import { sampleProject } from "../test/app";
 import { createEngineTransport } from "./engine";
 import { initEngineStatus, useEngineStatus } from "./engineStatus";
@@ -560,8 +561,39 @@ async function engineTracks() {
       ? (args[0] as Track | null)?.id === b.id
       : (args[2] as { next: Track | null } | undefined)?.next?.id === b.id;
   await waitFor(() => expect(sent.some(promisesB)).toBe(true));
-  return { services, sent, transportCommands, a, b, c };
+  return { services, backend, sent, transportCommands, a, b, c };
 }
+
+test.each([
+  ["another LTC channel", (id: string) => useDocument.getState().setTrackLtcChannels(id, [1])],
+  ["another Media 2", (id: string) => useDocument.getState().setVideoSlot(id, "aux1", "/m/x.wav")],
+  ["another music file", (id: string) => useDocument.getState().setTrackMedia(id, "/music/d.wav")],
+])("%s while chasing loads the track again and leaves the chase on", async (_, change) => {
+  const { services, backend, sent, a } = await engineTracks();
+  await updateSection("timecodeIn", { mode: "chase" });
+  act(() =>
+    backend.audio.emitTransport({
+      trackId: a.id,
+      status: "playing",
+      positionSamples: 48000,
+      driver: "chase",
+    }),
+  );
+  const from = sent.length;
+  const loads = () => sent.slice(from).filter(([name]) => name === "load");
+  const frames = () => (loads().at(-1)?.[2] as EngineTrack | undefined)?.frames;
+  act(() => change(a.id));
+  await waitFor(() => expect(frames()).toBeGreaterThan(0));
+  // Undone, the file has been read already: the track loads again with the same length at once.
+  const before = loads().length;
+  act(() => useDocument.getState().undo());
+  await waitFor(() => expect(loads().length).toBeGreaterThan(before));
+  await waitFor(() => expect(frames()).toBeGreaterThan(0));
+  const moves = sent.slice(from).map(([name]) => name);
+  expect(moves.filter((name) => ["seek", "play", "stopChasing"].includes(name))).toEqual([]);
+  expect(useSettings.getState().settings.timecodeIn.mode).toBe("chase");
+  expect(services.transport.getState().driver).toBe("chase");
+});
 
 test("a load carries the next track already read, with no next command after it", async () => {
   const { services, sent, transportCommands, a, b, c } = await engineTracks();
