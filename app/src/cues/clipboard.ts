@@ -125,6 +125,11 @@ function copy(event: ClipboardEvent, cut: boolean): void {
   if (cut) store.removeCues(ids);
 }
 
+export function tellSkipped(count: number): void {
+  if (count === 0) return;
+  useSession.setState({ notice: { kind: "info", key: "cues.pasteSkipped", values: { count } } });
+}
+
 function paste(event: ClipboardEvent, reach: Pick<Services, "transport">): void {
   if (!ours() || !event.clipboardData) return;
   const data = event.clipboardData.getData(CUE_MIME);
@@ -141,11 +146,7 @@ function paste(event: ClipboardEvent, reach: Pick<Services, "transport">): void 
   // Pasted cues the search hides would sit selected out of sight: the list shows all again.
   const shown = new Set(shownCues().map((cue) => cue.id));
   if (ids.some((id) => !shown.has(id))) useCueSession.setState({ search: null });
-  if (skipped > 0) {
-    useSession.setState({
-      notice: { kind: "info", key: "cues.pasteSkipped", values: { count: skipped } },
-    });
-  }
+  tellSkipped(skipped);
 }
 
 // WebKit's Edit menu has Copy and Cut off with no text selected, and Paste off outside a field,

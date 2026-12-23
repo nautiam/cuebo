@@ -4,6 +4,7 @@ import { MemoryBackend } from "../backend/memory";
 import type { Cue, ProjectDocument } from "../backend/port";
 import { beginEdit, useCueSession } from "../cues/session";
 import { useDocument } from "../document/store";
+import { useSession } from "../project/session";
 import { boot } from "../services";
 import { updateSection } from "../settings/store";
 import { resetShowMode, setShowMode } from "../show/showMode";
@@ -281,7 +282,28 @@ test("an Alt-drag whose copies all land on cues of their type changes nothing an
   drag("a", 100, 130, { altKey: true });
   expect(frames()).toEqual({ a: 30, b: 39 });
   expect(selected()).toEqual(["a"]);
+  expect(useSession.getState().notice).toMatchObject({ values: { count: 1 } });
   expect(steps()).toBe(before);
+});
+
+test("an Alt-drag draws only the copies that land, and says how many did not", async () => {
+  const { drawn } = await showLayer([
+    ["a", 30],
+    ["b", 39],
+  ]);
+  act(() => useDocument.getState().selectCues(["a", "b"], "a"));
+  fireEvent.pointerDown(wave(), { button: 0, clientX: 100, altKey: true });
+  fireEvent.pointerMove(window, { clientX: 130, altKey: true });
+  // Copies would be at 39, on b, and at 48.
+  expect(pinLines(drawn).map((line) => line.x)).toEqual([100, 130, 160]);
+  expect(useSession.getState().notice).toBeNull();
+  fireEvent.pointerUp(window, { clientX: 130, altKey: true });
+  expect(useDocument.getState().document.cues.map((cue) => cue.frame)).toEqual([30, 39, 48]);
+  expect(useSession.getState().notice).toEqual({
+    kind: "info",
+    key: "cues.pasteSkipped",
+    values: { count: 1 },
+  });
 });
 
 test("a locked cue's marker cannot be dragged", async () => {

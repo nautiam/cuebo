@@ -153,7 +153,7 @@ test("cues of a locked type do not move, change, renumber or go away", () => {
   expect(updateCue(base, "k", { label: "x" })).toBe(base);
   expect(renumberCues(base, all, "1", "1").cues.map((c) => c.number)).toEqual(["1", null, "2"]);
   expect(removeCues(base, all).cues.map((c) => c.id)).toEqual(["k"]);
-  expect(copyCues(base, ["k"], 5, null, ids())).toEqual({ doc: base, ids: [] });
+  expect(copyCues(base, ["k"], 5, null, ids())).toEqual({ doc: base, ids: [], skipped: 0 });
 });
 
 test("an update changes the named fields, and an empty one changes nothing", () => {
@@ -170,13 +170,14 @@ test("a copy gets new ids and leaves the original", () => {
   expect(result.ids).toEqual(["n1", "n2"]);
   expect(frames(result.doc)).toEqual({ a: 10, b: 40, n1: 110, n2: 140 });
   expect(result.doc.cues[2]?.label).toBe("one");
-  expect(copyCues(base, ["a"], 0, null, ids())).toEqual({ doc: base, ids: [] });
+  expect(copyCues(base, ["a"], 0, null, ids())).toEqual({ doc: base, ids: [], skipped: 0 });
 });
 
 test("a copy does not land on a cue of its type, and the rest of the copy does", () => {
   const base = doc([cue("a", 100), cue("b", 130)]);
   const result = copyCues(base, ["a", "b"], 30, null, ids());
   expect(result.ids).toEqual(["n1"]);
+  expect(result.skipped).toBe(1);
   expect(frames(result.doc)).toEqual({ a: 100, b: 130, n1: 160 });
   const keys = result.doc.cues.map((c) => `${c.trackId}@${c.typeId}@${c.frame}`);
   expect(new Set(keys).size).toBe(keys.length);
@@ -198,6 +199,14 @@ test("a copy where every cue would land on one of its type changes nothing", () 
   const result = copyCues(base, ["a"], 30, null, ids());
   expect(result.doc).toBe(base);
   expect(result.ids).toEqual([]);
+  expect(result.skipped).toBe(1);
+});
+
+test("a copy leaves out the cues of a locked type and counts them", () => {
+  const base = doc([cue("a", 100), cue("k", 110, "locked")]);
+  const result = copyCues(base, ["a", "k"], 30, null, ids());
+  expect(result.skipped).toBe(1);
+  expect(frames(result.doc)).toEqual({ a: 100, k: 110, n1: 130 });
 });
 
 test("renumbering writes the series in the order given", () => {

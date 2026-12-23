@@ -61,6 +61,8 @@ builds of `main` come from CI.
   sent: see Settings > Timecode*.
 - Red notices no longer run off the bottom bar in a narrow window: they are cut short, and
   pointing at one shows all of its text.
+- Copying cues with an Alt/Option-drag shows only the copies that will be made, and
+  says how many cues were not copied, as pasting does.
 
 ## [0.3.0] - 2026-12-22
 

@@ -92,8 +92,8 @@ test("a locked type protects the OSC and the command of its cues", () => {
 test("copying, pasting and duplicating cues keep the OSC and the command", () => {
   store().setCueOsc("c1", '/go "a b"');
   store().setCueCommand("c1", "go 5");
-  const copies = store().copyCues(["c1"], 10, null);
-  expect(cue(copies[0] ?? "")).toMatchObject({ osc: '/go "a b"', command: "go 5" });
+  const { ids } = store().copyCues(["c1"], 10, null);
+  expect(cue(ids[0] ?? "")).toMatchObject({ osc: '/go "a b"', command: "go 5" });
 
   const clip = store().copyClip(["c1"]) as CueClip;
   expect(clip.cues[0]).toMatchObject({ osc: '/go "a b"', command: "go 5" });
