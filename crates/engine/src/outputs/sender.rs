@@ -203,6 +203,13 @@ fn position_at_break(last: Anchor, then: Anchor, engine_rate: u32) -> i64 {
     last.position + (since * f64::from(engine_rate) / 1e9).round() as i64
 }
 
+/// Where a line whose break is rendered ends: nothing from there on is heard on it.
+fn line_end(ended: Ended, engine_rate: u32) -> Option<i64> {
+    let told = position_at_break(ended.last, ended.then?, engine_rate);
+    // Of more jumps in a buffer than the map keeps, the first kept is rounds after B.
+    Some(ended.loop_end.map_or(told, |b| told.min(b)))
+}
+
 /// Spots the moment the audio side moves on to the next track.
 #[derive(Default)]
 struct SwitchWatch {
@@ -396,13 +403,9 @@ impl<S: Schedule> Run<S> {
                         let mut end = smoother.position_at(now.min(sure));
                         end = stopped_at.map_or(end, |b| end.min(b));
                         // Changed as it paused, before the pause was seen here.
-                        if let Some(Ended {
-                            last,
-                            then: Some(then),
-                            ..
-                        }) = old.map.end_of(seen)
-                        {
-                            end = end.min(position_at_break(last, then, old.engine_rate));
+                        let ended = old.map.end_of(seen);
+                        if let Some(at) = ended.and_then(|ended| line_end(ended, old.engine_rate)) {
+                            end = end.min(at);
                         }
                         owed.heard(schedule, &smoother, end);
                     }
@@ -506,23 +509,13 @@ impl<S: Schedule> Run<S> {
             // is owed, timed by the line before.
             let broken = generation
                 .filter(|seen| *seen != anchor.generation && !loading)
-                .and_then(|seen| feed.map.end_of(seen));
+                .and_then(|seen| feed.map.end_of(seen))
+                .and_then(|ended| Some((ended.then?.at_nanos, line_end(ended, feed.engine_rate)?)));
             loading = false;
-            if let (
-                Some(Ended {
-                    last,
-                    loop_end,
-                    then: Some(then),
-                }),
-                Some(schedule),
-            ) = (
+            if let (Some((break_at, told)), Some(schedule)) = (
                 broken,
                 schedule.as_mut().filter(|_| playing && pending.is_none()),
             ) {
-                let break_at = then.at_nanos;
-                let told = position_at_break(last, then, feed.engine_rate);
-                // Of more jumps in a buffer than the map keeps, the first kept is rounds after B.
-                let told = loop_end.map_or(told, |b| told.min(b));
                 let end = if sure < break_at.saturating_sub(SPARE_NANOS) {
                     told.min(smoother.position_at(sure) + 1)
                 } else {
@@ -593,9 +586,13 @@ impl<S: Schedule> Run<S> {
             }
             let on_line = playing && smoother.generation() == generation;
             let now = self.epoch.elapsed().as_nanos() as u64;
-            // The line jumps once the device renders again: what was heard keeps its time.
+            // A callback late by more than `LOOK` would put what is at the break before it.
+            let ended = generation.and_then(|seen| feed.map.end_of(seen));
+            let end = ended.and_then(|ended| line_end(ended, feed.engine_rate));
+            let end = end.into_iter().chain(loop_end).min();
             let heard_to = smoother.position_at(sure).saturating_add(1);
-            let heard_to = loop_end.map_or(heard_to, |b| heard_to.min(b));
+            let heard_to = end.map_or(heard_to, |end| heard_to.min(end));
+            // The line jumps once the device renders again: what was heard keeps its time.
             if S::PAST_BREAKS && on_line && now > sure.saturating_add(STALL_NANOS) {
                 owed.heard(schedule, &smoother, heard_to);
             }
@@ -608,7 +605,7 @@ impl<S: Schedule> Run<S> {
                         let (position, packet) = schedule.next_packet(end)?;
                         Some((smoother.nanos_at(position), packet, true))
                     };
-                    let next = before(loop_end);
+                    let next = before(end);
                     // Heard already, one waits for its own time only, never for a render.
                     let held = S::PAST_BREAKS && next.as_ref().is_some_and(|(at, ..)| *at > sure);
                     let waiting = held.then(|| before(Some(heard_to))).flatten();

@@ -139,6 +139,8 @@ builds of `main` come from CI.
 - Such a waiting cue also goes out, on time, when the audio device stalls or another one is chosen,
   and when the address or interface of a destination changes. Before, it was held until the device
   ran again, or lost.
+- A cue or a timecode frame right at a pause, a seek or the end of a song is no longer sent when the
+  audio device reports its last buffers more than 4 ms late.
 
 ## [0.3.0] - 2026-12-22
 
