@@ -947,8 +947,8 @@ chưa có thì vẫn nhảy: nhạc im tới khi đọc xong, và thanh dưới 
     MIDI interface hay cổng MIDI vào của bàn điều khiển, chọn thẳng cổng của nó. **Làm mới**
     đọc lại danh sách cổng, và mở lại cổng đã chọn nếu trước đó mở hỏng: bật loopMIDI sau
     Cuebo thì bấm **Làm mới**. Khi không phát gì, nút này luôn mở lại cổng, nên cổng bị xóa
-    rồi tạo lại thì cũng bấm nút này. Cổng đã lưu mà không còn trong danh sách vẫn nằm đó,
-    ghi *tên (chưa kết nối)*.
+    rồi tạo lại thì cũng bấm nút này. Mở **Cài đặt > Timecode** cũng có tác dụng như **Làm
+    mới**. Cổng đã lưu mà không còn trong danh sách vẫn nằm đó, ghi *tên (chưa kết nối)*.
 - **Art-Net:**
   - **Gửi Art-Net timecode** để bật.
   - **Giao diện mạng:** **Tự chọn**, hoặc giao diện để gửi đi, ghi dạng *tên (địa chỉ)*. Ô

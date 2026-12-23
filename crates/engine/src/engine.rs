@@ -3293,8 +3293,11 @@ impl Control {
             return;
         };
         let listed = ports.contains(port);
+        let now = self.epoch.elapsed().as_nanos() as u64;
         let in_use = self.playing()
             || self.plays_on_line()
+            // After a pause, what the output delay holds back is still sent.
+            || self.link.shared.map.in_effect(now).anchor.playing
             // A chase moves the outputs on a track it cannot play too.
             || self.chased_from(Instant::now(), Duration::ZERO).is_some();
         if !in_use || (listed && !sending(self.mtc.as_ref())) {

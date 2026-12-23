@@ -996,8 +996,9 @@ no gap.
     port here. For a MIDI interface or a console's MIDI input, choose its port directly.
     **Refresh** reads the list of ports again, and opens the chosen port if it failed before:
     start loopMIDI after Cuebo, then press **Refresh**. While nothing plays it always opens
-    the port again, so press it too after the port was removed and made again. A saved port
-    that is no longer listed stays in the list as *name (not connected)*.
+    the port again, so press it too after the port was removed and made again. Opening
+    **Settings > Timecode** does the same as **Refresh**. A saved port that is no longer
+    listed stays in the list as *name (not connected)*.
 - **Art-Net:**
   - **Send Art-Net timecode** turns it on.
   - **Network interface:** **Automatic**, or the interface to send from, shown as

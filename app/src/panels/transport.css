@@ -145,6 +145,10 @@
   flex-shrink: 100000;
 }
 
+.region-transport:has(.transport-notice-alert) .transport-level-db {
+  display: none;
+}
+
 /* Narrower, they overlap; in Show Mode an alert needs the room more. */
 .region-transport:not(:has(.show-mode-label)) .transport-levels {
   min-width: 160px;

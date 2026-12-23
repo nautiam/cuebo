@@ -1082,6 +1082,31 @@ fn a_refresh_after_the_track_ended_opens_mtc_again() {
     engine.play(2);
     wait_for(&engine, |state| state.status == Status::Playing);
     wait_for(&engine, |state| state.status != Status::Playing);
+    // What was rendered ahead of the end is still sent.
+    sleep(Duration::from_millis(200));
+    engine.midi_ports_listed(vec![PORT.into()]);
+    let state = wait_for_mtc(&engine, open_failed);
+    assert!(open_failed(&state), "{state:?}");
+}
+
+/// Paused at once, but the output delay still holds half a second of timecode to send.
+#[test]
+fn a_refresh_after_a_pause_opens_mtc_again_only_once_the_output_delay_is_over() {
+    let (engine, _) = start(Some(slow_loader(Duration::ZERO)));
+    engine.set_output_delay(Duration::from_millis(500));
+    let (_, sent) = mtc_on(&engine, Some(PORT));
+    engine.load(1, Some(spec("a", Some("a.wav".into()), 48_000, 5.0)));
+    engine.play(2);
+    wait_for(&engine, |state| state.status == Status::Playing);
+    sleep(Duration::from_millis(1_000));
+    engine.pause(3);
+    wait_for(&engine, |state| state.status == Status::Paused);
+    let before = sent.load(Ordering::SeqCst);
+    engine.midi_ports_listed(vec![PORT.into()]);
+    sleep(Duration::from_millis(200));
+    assert_eq!(engine.status().mtc, OutputState::Running);
+    assert!(sent.load(Ordering::SeqCst) > before, "nothing was due");
+    sleep(Duration::from_millis(600));
     engine.midi_ports_listed(vec![PORT.into()]);
     let state = wait_for_mtc(&engine, open_failed);
     assert!(open_failed(&state), "{state:?}");

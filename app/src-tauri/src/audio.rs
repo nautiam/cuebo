@@ -1481,7 +1481,6 @@ impl AudioHost {
         let _ = self.learn.set(learn);
     }
 
-    /// The engine hears what a refresh lists: a chosen MTC port may have to be opened again.
     pub fn midi_ports(&self) -> Vec<String> {
         let Some(engine) = self.engine_control() else {
             return Vec::new();
