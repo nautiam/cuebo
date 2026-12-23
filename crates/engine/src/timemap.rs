@@ -314,10 +314,19 @@ impl TimeMap {
         })
     }
 
-    /// Where generation `generation` began, while it is the latest.
+    /// Where generation `generation` began: the latest, or one whose first anchor is still kept.
     pub fn began(&self, generation: u64) -> Option<i64> {
         let [began, position] = self.began.read();
-        (began == generation).then_some(position as i64)
+        if began == generation {
+            return Some(position as i64);
+        }
+        self.kept.read_with(|kept| {
+            let count = kept[0].load(Ordering::Relaxed) as usize;
+            let oldest = count.saturating_sub(KEPT);
+            let first = (oldest..count).find(|&index| field(kept, index, 3) == generation)?;
+            // The oldest kept may be a later one of its generation.
+            (first > oldest || oldest == 0).then(|| field(kept, first, 0) as i64)
+        })
     }
 
     /// From the audio thread, once a buffer is rendered.
@@ -806,7 +815,7 @@ mod tests {
     }
 
     #[test]
-    fn began_is_the_first_anchor_of_the_latest_generation() {
+    fn began_is_the_first_anchor_of_a_generation_while_it_is_kept() {
         let map = TimeMap::default();
         assert_eq!(map.began(0), None);
         map.publish(anchor(100, TICK, 1));
@@ -815,6 +824,14 @@ mod tests {
         map.publish(anchor(9_000, 3 * TICK, 2));
         map.publish(anchor(9_480, 4 * TICK, 2));
         assert_eq!(map.began(2), Some(9_000));
-        assert_eq!(map.began(1), None);
+        assert_eq!(map.began(1), Some(100));
+        assert_eq!(map.began(3), None);
+        // Where the first anchor of 2 went, only later ones of it are left.
+        for k in 5..KEPT as u64 + 3 {
+            map.publish(anchor(9_000 + 480 * k as i64, k * TICK, 2));
+        }
+        map.publish(anchor(0, 1_000 * TICK, 3));
+        assert_eq!(map.end_of(2).map(|ended| ended.last.generation), Some(2));
+        assert_eq!((map.began(1), map.began(2)), (None, None));
     }
 }

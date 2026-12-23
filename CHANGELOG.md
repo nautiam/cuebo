@@ -80,6 +80,9 @@ builds of `main` come from CI.
   ask for another track: before, the ones still waiting for their time were lost. One that sends
   earlier no longer gets a cue exactly at the end of a track or at B of the loop. Changing the
   offset in the middle of a song no longer sends a cue again.
+- A cue in the first milliseconds after a jump of the A–B loop, a seek or a play still sends its
+  OSC when the computer is held up for a moment there and the next jump or stop is already on
+  its way to a device with a long delay: before, it could be lost.
 - A cue added or moved inside a playing loop sends its OSC on that pass even when another cue
   stands at or past the end of the loop, and that other cue is no longer sent twice when the
   loop is then turned off.

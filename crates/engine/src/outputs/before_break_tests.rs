@@ -37,6 +37,8 @@ struct Scene<S: Schedule> {
     /// A's last anchor, as in `line`, told with the break, and B of the loop from it on.
     relooped: Option<((i64, u64), Option<i64>)>,
     after: Anchor,
+    /// Rendered with it, `at_nanos` from the break on.
+    then: Vec<Anchor>,
     /// Loaded by the user 20 ms before the break is heard.
     load: Option<S::Track>,
     /// A as edited 50 ms before the break is heard.
@@ -128,6 +130,7 @@ impl<S: Schedule> Scene<S> {
             told_ahead: None,
             relooped: None,
             after,
+            then: Vec::new(),
             load: None,
             edited: None,
             oversleeps: false,
@@ -220,10 +223,12 @@ impl<S: Schedule> Scene<S> {
         if let Some((told, loop_end)) = self.relooped {
             map.publish_in_loop(on_line(told), loop_end);
         }
-        map.publish(Anchor {
-            at_nanos: broken,
-            ..self.after
-        });
+        for anchor in std::iter::once(self.after).chain(self.then.iter().copied()) {
+            map.publish(Anchor {
+                at_nanos: broken + anchor.at_nanos,
+                ..anchor
+            });
+        }
         if let Some(ahead) = self.told_ahead {
             let late = now().saturating_sub(broken - ahead);
             stalls.lock().unwrap().most(Duration::from_nanos(late));
@@ -776,6 +781,41 @@ fn late_cues_heard_before_a_seek_go_out_after_it() {
     }
 }
 
+/// Seen 3 ms after it is heard, in the buffer after its first, with a pause rendered 50 ms on.
+#[test]
+fn a_cue_just_after_a_break_seen_late_is_sent_though_the_next_break_is_rendered() {
+    let seen_late = |cues: &[(i64, u8)], to: i64| {
+        let on = Anchor {
+            at_nanos: 2_000_000,
+            ..after(to + 2 * MS, 1)
+        };
+        let paused = Anchor {
+            at_nanos: 50_000_000,
+            generation: 3,
+            ..standing(to + 50 * MS)
+        };
+        Scene {
+            told_ahead: Some(1_000_000),
+            oversleeps: true,
+            then: vec![on, paused],
+            ..Scene::new(osc("a", cues), END, after(to, 1))
+        }
+    };
+    let far = -1_000 * MS;
+    let cues = [
+        (far - MS, 1),
+        (far, 2),
+        (far + MS, 3),
+        (far + 20 * MS, 4),
+        (far + 50 * MS, 5),
+    ];
+    sends_at(&seen_late(&cues, far), &[(2, 3), (3, 3), (4, 20)]);
+    // A short way back: what went out before the break does not go again.
+    let back = END - 20 * MS;
+    let cues = [(back + MS, 1), (back + 30 * MS, 2)];
+    sends_at(&seen_late(&cues, back), &[(1, -19), (2, 30)]);
+}
+
 /// Told 3 ms early, by the line before it a cue would be heard after what the break begins with.
 #[test]
 fn a_late_cue_before_a_break_goes_before_a_late_cue_after_it() {
@@ -793,6 +833,16 @@ fn a_late_cue_before_a_break_goes_before_a_late_cue_after_it() {
             ..Scene::new(a, END, after(20 * END, 1))
         };
         sends_at(&told_with_its_end(seek), &expected);
+        let start = END - 1_000 * MS;
+        let looped = Scene {
+            loop_end: Some(END),
+            ..Scene::new(
+                osc_off_by(40, &[(start, 2), (END - before, 1)]),
+                END,
+                after(start, 1),
+            )
+        };
+        sends_at(&end_told_off_by(-3, looped), &expected);
     }
 }
 
