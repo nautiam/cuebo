@@ -12,6 +12,7 @@ mod meter;
 mod opened;
 mod osc_in;
 mod settings;
+mod socket;
 mod video;
 
 use std::path::Path;

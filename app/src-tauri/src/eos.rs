@@ -8,6 +8,7 @@ use cuebo_osc::{decode, encode, slip_encode, Arg, Message, SlipDecoder};
 use serde::{Deserialize, Serialize};
 
 use crate::commands::CommandError;
+use crate::socket::nonblocking;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const LIVE_WAIT: Duration = Duration::from_secs(2);
@@ -51,18 +52,6 @@ fn frame(address: &str, arg: Arg, out: &mut Vec<u8>) -> Result<(), CommandError>
         .map_err(|e| CommandError::new("invalid", format!("{address}: {e:?}")))?;
     slip_encode(&packet, out);
     Ok(())
-}
-
-/// Runs `read` on the stream made nonblocking, and makes it blocking again for the writes.
-/// Not a read timeout: on Windows a reply that comes just as that timeout ends can be lost.
-fn nonblocking<T>(
-    stream: &mut TcpStream,
-    read: impl FnOnce(&mut TcpStream) -> std::io::Result<T>,
-) -> std::io::Result<T> {
-    stream.set_nonblocking(true)?;
-    let result = read(stream);
-    stream.set_nonblocking(false)?;
-    result
 }
 
 /// Reads replies into `heard` until `until` says stop or `limit` passes; also, with

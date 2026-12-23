@@ -11,10 +11,15 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::{Reply, VideoTable};
+use crate::socket::nonblocking;
 
 const MAX_HEAD_BYTES: usize = 8 * 1024;
 const MAX_HEAD_LINES: usize = 64;
 const COPY_CHUNK: usize = 64 * 1024;
+/// Ranges asked one after another come within a few ms, so the wait starts with short sleeps.
+const FIRST_POLLS: u32 = 10;
+const FIRST_POLL: Duration = Duration::from_millis(1);
+const POLL: Duration = Duration::from_millis(5);
 
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -230,13 +235,32 @@ fn request_waiting(reader: &mut impl BufRead) -> io::Result<bool> {
     }
 }
 
-trait Waits: Read {
-    fn wait_at_most(&mut self, wait: Duration) -> io::Result<()>;
+trait Waits {
+    fn read_within(&mut self, buf: &mut [u8], wait: Duration) -> io::Result<usize>;
 }
 
 impl Waits for TcpStream {
-    fn wait_at_most(&mut self, wait: Duration) -> io::Result<()> {
-        self.set_read_timeout(Some(wait))
+    fn read_within(&mut self, buf: &mut [u8], wait: Duration) -> io::Result<usize> {
+        let deadline = Instant::now() + wait;
+        let mut polls = 0;
+        nonblocking(self, |stream| loop {
+            match stream.read(buf) {
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return Err(io::ErrorKind::TimedOut.into());
+                    }
+                    let poll = if polls < FIRST_POLLS {
+                        FIRST_POLL
+                    } else {
+                        POLL
+                    };
+                    polls += 1;
+                    thread::sleep(poll.min(left));
+                }
+                result => return result,
+            }
+        })
     }
 }
 
@@ -254,8 +278,7 @@ impl<S: Waits> Read for Timed<S> {
             .checked_duration_since(Instant::now())
             .filter(|left| !left.is_zero())
             .ok_or_else(|| io::Error::from(io::ErrorKind::TimedOut))?;
-        self.stream.wait_at_most(wait)?;
-        self.stream.read(buf)
+        self.stream.read_within(buf, wait)
     }
 }
 
@@ -371,17 +394,11 @@ mod tests {
         waits: Vec<Duration>,
     }
 
-    impl Read for Signalled {
-        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+    impl Waits for Signalled {
+        fn read_within(&mut self, _: &mut [u8], wait: Duration) -> io::Result<usize> {
+            self.waits.push(wait);
             thread::sleep(Duration::from_millis(5));
             Err(io::ErrorKind::Interrupted.into())
-        }
-    }
-
-    impl Waits for Signalled {
-        fn wait_at_most(&mut self, wait: Duration) -> io::Result<()> {
-            self.waits.push(wait);
-            Ok(())
         }
     }
 
@@ -595,6 +612,26 @@ mod tests {
             rest.is_empty(),
             "a HEAD answer has no body, then the connection closes"
         );
+    }
+
+    #[test]
+    fn a_kept_connection_is_answered_after_a_rest_and_when_it_reads_slowly() {
+        let server = Server::start(Limits::default());
+        let content = bytes(32 * 1024 * 1024);
+        let path = server.serve("big.mp4", &content);
+        let host = server.host().to_string();
+        let mut stream = server.connect();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        for _ in 0..2 {
+            // Long enough for the server to be waiting, then for its reply to fill the socket.
+            thread::sleep(Duration::from_millis(200));
+            let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n");
+            stream.write_all(request.as_bytes()).unwrap();
+            thread::sleep(Duration::from_millis(200));
+            let answer = answer(&mut reader, false).unwrap();
+            assert_eq!(answer.body.len(), content.len());
+            assert!(answer.body == content);
+        }
     }
 
     #[test]
