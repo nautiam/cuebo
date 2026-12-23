@@ -35,7 +35,9 @@ The tolerances are the ones in the design (section 6 of the
 On 2026-12-23, parts of this list were tried on one Windows 11 computer. The app was driven mostly
 by script through the web view's developer tools, and the outputs were read on the same computer.
 No console, cable, MIDI interface or second audio device was used, so every box below stays
-empty: each check still needs its run.
+empty: each check still needs its run. The last five rows were tried on the CI build of
+`97fa450b`, except the missing file, which was tried on a local build with the fix
+`fd10db51`.
 
 | Check | What was seen | Still to do |
 |---|---|---|
@@ -44,6 +46,11 @@ empty: each check still needs its run.
 | Timecode in: *Chase* | Cuebo locked to 30 fps MTC sent by a script over loopMIDI for less than a minute, and its clock showed the incoming timecode | A real sender, half an hour, music |
 | OSC: *QLab receives the messages* | A script on the same computer received each cue once, also across a change of track | QLab |
 | Change of track | MTC (loopMIDI), Art-Net (`127.0.0.1`) and LTC (the loopback of the computer's own output) went to the next track's timecode with no wrong frame, also from 25 fps to 29.97 drop-frame; the music had no silence of 1 ms or more | Real receivers, LTC through a cable, tracks longer than 20 seconds |
+| Long run: *30 minutes without drift* | One track of 10 minutes at 30 fps, played twice with MTC, Art-Net, LTC and 600 OSC cues on, read by a recorder on the same computer. MTC and Art-Net had every frame in order. From start to end, LTC moved 0.08 ms against Art-Net. LTC came from the loopback of the computer's own output, and could not be read in the one or two places per run where another program played a sound. OSC: 600 of 600 cues in the second run; 599 in the first, where the recorder most likely lost one (the same recorder also lost packets sent to it without Cuebo). The longest time between two Art-Net packets was 43.4 ms in the first run and 62.4 ms in the second (a frame is 33.3 ms), cause unknown | Real receivers, LTC through a cable, 30 minutes, the longer Art-Net intervals |
+| Art-Net: the two A–B loop checks, on Windows with no load added | A loop of 2 seconds at 30 fps, 104 full rounds: Art-Net and MTC went back to A at every jump with no wrong or repeated frame. Each of the four cues in the loop, one of them on the last frame before B, was sent once in every round, and the cue after B never | A Mac with small buffers, a busy computer, real receivers, LTC over the jump, other loop lengths and frame rates, a cue in the last 4 ms before B |
+| Media Line-Up: *Show Mode* | By script, stopped and playing: dragging the Media 2 bar, its volume and **Mute** did nothing in Show Mode | Media Line-Up turned off and on in Show Mode |
+| Show Mode, other ways to edit | Refused, stopped and playing: **Use this timecode…**, the A–B loop (also over OSC), the OSC and COMMAND cells, and the cue and track edits. Finding a missing file was refused too, seen while stopped only, since choosing that track stops the music. The music played on and the project file did not change | Dropping a file on the window and the question about LTC after a drop, Show Mode coming on while a system file dialog is open |
+| A `.cuebo` file that does not exist, from the command line | Cuebo said that it could not open the file, both at the start and when already running, and the open project stayed. Next to a file that exists, that file opened | A double click in Explorer, unsaved changes, Show Mode |
 
 ## First install
 
