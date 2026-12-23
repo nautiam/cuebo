@@ -2818,6 +2818,9 @@ struct Control {
     transport_sent: u64,
     /// The same for the last seek.
     seek_sent: u64,
+    /// The load that a seek for the track before moved off its start, told there until the core
+    /// has applied these commands: the app is not told of a move with no new seq.
+    put_back: Option<(u64, u64)>,
     /// When the position last reported reaches the ear, while playing.
     reported_heard: Option<Instant>,
     /// Seq of the last transport command sent to the audio side.
@@ -2973,6 +2976,7 @@ impl Control {
             paused_load: None,
             transport_sent: 0,
             seek_sent: 0,
+            put_back: None,
             reported_heard: None,
             sent_seq: 0,
             spec: None,
@@ -5043,6 +5047,7 @@ impl Control {
         self.told_on_line = 0;
         self.transport_sent = 0;
         self.seek_sent = 0;
+        self.put_back = None;
         self.state_commands = 0;
         self.told_records = 0;
         self.backlog.clear();
@@ -6436,19 +6441,23 @@ impl Control {
             if late {
                 self.attach_aux();
             }
-            // Taken in this track all the same, that seek moves it off its start.
-            if let Some(start) = self.view.as_ref().map(|view| view.pre_roll) {
-                let stands = sent.stands()
-                    && applied.loads == number
-                    && applied.snapshot.status == Status::Stopped;
-                let moved = waits || applied.snapshot.position != start.0;
-                if stands && moved && self.driver == Driver::App {
-                    self.jump(start.1, false, None);
-                }
-            }
             if asked.is_some() {
                 let seq = self.sent_seq;
                 self.send(Command::Play { seq });
+            }
+        }
+        // Taken in this track all the same, that seek moves it off its start.
+        if let Some(start) = self.view.as_ref().map(|view| view.pre_roll.0) {
+            let stands = sent.stands()
+                && applied.loads == number
+                && applied.snapshot.status == Status::Stopped;
+            let moved = waits || applied.snapshot.position != start;
+            if stands && moved && self.driver == Driver::App {
+                // Loaded again with its music, it starts there.
+                if self.current == number {
+                    self.pin_and_seek(start, false, None);
+                }
+                self.put_back = Some((number, self.transport_sent));
             }
         }
         if let Some(spec) = retimed {
@@ -7665,6 +7674,11 @@ impl Control {
     }
 
     fn state(&self, view: Option<&View>, applied: Applied, position: i64) -> TransportState {
+        let put_back = self
+            .put_back
+            .is_some_and(|(loads, sent)| applied.loads == loads && applied.commands < sent);
+        let start = view.filter(|_| put_back).map(|view| view.pre_roll.0);
+        let position = start.unwrap_or(position);
         TransportState {
             seq: applied.snapshot.seq,
             status: applied.snapshot.status,

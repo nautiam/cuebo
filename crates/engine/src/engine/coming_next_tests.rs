@@ -390,26 +390,62 @@ fn a_seek_in_a_track_advanced_to_is_kept_when_its_music_comes() {
     }
 }
 
-/// Sent for "a" while the core rendered the block that ended it, and taken in "b".
+/// The states of "b" told in answer to the last command.
+fn told_of_b(control: &mut Control) -> Arc<Mutex<Vec<(Status, i64)>>> {
+    let told: Arc<Mutex<Vec<_>>> = Arc::default();
+    let sink = told.clone();
+    control.events = Box::new(move |event| match event {
+        EngineEvent::Transport(state)
+            if state.seq == 4 && state.track_id.as_deref() == Some("b") =>
+        {
+            sink.lock()
+                .unwrap()
+                .push((state.status, state.position_samples));
+        }
+        _ => {}
+    });
+    told
+}
+
+/// Sent for "a" while the core rendered the block that ended it, and taken in "b": the app, told
+/// of a move only by a new seq or status, is never told of "b" anywhere but at its start.
 #[test]
 fn a_seek_in_the_track_before_leaves_the_track_advanced_to_at_its_start() {
-    for with_music in [true, false] {
+    let mut wrong = Vec::new();
+    for (with_music, decoding) in [(true, false), (false, false), (false, true)] {
         for taken in [true, false] {
             let (mut control, mut renderer) = match with_music {
                 true => switched_into_b(EndAction::Advance, true),
                 false => switched_into_coming_b(EndAction::Advance),
             };
+            if decoding {
+                decoding_b(&mut control);
+            }
+            let told = told_of_b(&mut control);
             control.sent_seq = 4;
             control.seek_to(20_000);
             if taken {
                 render(&control, &mut renderer);
                 assert_eq!(control.link.shared.read().snapshot.position, 20_000);
             }
-            println!("with its music: {with_music}, taken before it is followed: {taken}");
             control.report();
-            assert_is((Status::Stopped, 0, 4), &control, &mut renderer);
+            render(&control, &mut renderer);
+            control.report();
+            if decoding {
+                b_decoded(&mut control);
+                render(&control, &mut renderer);
+                control.report();
+            }
+            let told = told.lock().unwrap().clone();
+            let now = control.link.shared.read().snapshot;
+            assert!(control.music_sent, "b without its music");
+            if told != [(Status::Stopped, 0)] || (now.status, now.position) != (Status::Stopped, 0)
+            {
+                wrong.push((with_music, decoding, taken, told, now.position));
+            }
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]
