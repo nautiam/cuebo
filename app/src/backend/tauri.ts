@@ -170,9 +170,49 @@ function asBuffer(bytes: unknown): ArrayBuffer {
   return new ArrayBuffer(0);
 }
 
+interface Queued {
+  command: string;
+  args: Record<string, unknown>;
+  resolve(answer: unknown): void;
+  reject(reason: unknown): void;
+}
+
+const queued: Queued[] = [];
+let sending = false;
+
+// Each invoke is a request of its own, and nothing keeps two in order: a play that overtakes the
+// pause before it leaves Cuebo paused. So one goes only once the shell has answered the last.
+async function sendQueued(): Promise<void> {
+  if (sending) return;
+  sending = true;
+  for (let next = queued.shift(); next; next = queued.shift()) {
+    try {
+      next.resolve(await invoke(next.command, next.args));
+    } catch (reason) {
+      next.reject(reason);
+    }
+  }
+  sending = false;
+}
+
+function inOrder(command: string, args: Record<string, unknown>): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    queued.push({ command, args, resolve, reject });
+    void sendQueued();
+  });
+}
+
 // Not awaited: a late or failed transport command must not hold up or break the interface.
 function send(command: string, args: Record<string, unknown>): void {
-  invoke(command, args).catch((reason) => console.error(command, reason));
+  inOrder(command, args).catch((reason) => console.error(command, reason));
+}
+
+async function callInOrder(command: string, args: Record<string, unknown>): Promise<void> {
+  try {
+    await inOrder(command, args);
+  } catch (reason) {
+    throw toBackendError(reason);
+  }
 }
 
 function ask<T>(command: string): Promise<T> {
@@ -219,14 +259,14 @@ const engine: AudioPort = {
     call<{ refused: number }>("osc_set_events", { trackId, events }),
   onOscCommand: (handler) => subscribe("osc://command", handler),
   setTracks: (tracks) => send("engine_set_tracks", { tracks }),
-  setLoop: (range) => call<void>("engine_set_loop", { range }),
+  setLoop: (range) => callInOrder("engine_set_loop", { range }),
   sendLoopState: (state) => call<void>("osc_send_loop_state", { state }),
   sendStatus: (status) => call<void>("osc_send_status", { status }),
   watchMeters: (on) => call<void>("meter_watch", { on }),
   onMeters: (handler) =>
     subscribe<{ slots: SlotLevels[] }>("meter://levels", ({ slots }) => handler(slots)),
   clearCache: () => call<CacheCleared>("engine_clear_cache", {}),
-  setSlotMix: (trackId, mix) => call<void>("engine_set_slot_mix", { trackId, mix }),
+  setSlotMix: (trackId, mix) => callInOrder("engine_set_slot_mix", { trackId, mix }),
 };
 
 const projectFilter = () => [{ name: i18n.t("dialogs.projectFilter"), extensions: ["cuebo"] }];
