@@ -30,6 +30,21 @@ The tolerances are the ones in the design (section 6 of the
   drop-frame).
 - Note the receivers' frame rate settings: they must match the track.
 
+## Tried on Windows without equipment
+
+On 2026-12-23, parts of this list were tried on one Windows 11 computer. The app was driven mostly
+by script through the web view's developer tools, and the outputs were read on the same computer.
+No console, cable, MIDI interface or second audio device was used, so every box below stays
+empty: each check still needs its run.
+
+| Check | What was seen | Still to do |
+|---|---|---|
+| MTC: *MTC into software* | A script read the MTC from loopMIDI in tracks of 20 seconds, with every frame in order | Receiving software or a console, the pre-roll |
+| MTC: *A port that goes away* | A loopMIDI port removed while playing: *Failed* with a reason, the bottom bar said so, and the playhead ran on. With the port back, **Refresh** brought MTC back | A real MIDI interface; the music and the other outputs meanwhile |
+| Timecode in: *Chase* | Cuebo locked to 30 fps MTC sent by a script over loopMIDI for less than a minute, and its clock showed the incoming timecode | A real sender, half an hour, music |
+| OSC: *QLab receives the messages* | A script on the same computer received each cue once, also across a change of track | QLab |
+| Change of track | MTC (loopMIDI), Art-Net (`127.0.0.1`) and LTC (the loopback of the computer's own output) went to the next track's timecode with no wrong frame, also from 25 fps to 29.97 drop-frame; the music had no silence of 1 ms or more | Real receivers, LTC through a cable, tracks longer than 20 seconds |
+
 ## First install
 
 - [ ] **macOS on Apple silicon.** Install the `.dmg` on a Mac with an Apple chip and open
