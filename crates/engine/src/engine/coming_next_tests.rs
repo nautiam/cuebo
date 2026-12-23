@@ -29,7 +29,7 @@ fn media(frames: u64) -> Music {
 
 /// "a" plays into "b", sent as a Next whose music comes, with `end`; the core switches into "b"
 /// before its music is sent again.
-fn switched_into_coming_b(end: EndAction) -> (Control, Renderer) {
+pub(super) fn switched_into_coming_b(end: EndAction) -> (Control, Renderer) {
     let (mut control, renderer) = switched_into_b(end, false);
     let number = control.nexts.back().unwrap().number;
     // As the decode's end does: the Next goes again, now with its music.
@@ -53,7 +53,7 @@ fn cached(control: &Control, spec: &TrackSpec) -> Option<Cached> {
 }
 
 /// "a" plays into "b", sent with its music or, without, as coming; that switch is not followed yet.
-fn switched_into_b(end: EndAction, with_music: bool) -> (Control, Renderer) {
+pub(super) fn switched_into_b(end: EndAction, with_music: bool) -> (Control, Renderer) {
     switched_into(spec("b", 96_000), end, with_music)
 }
 
@@ -163,7 +163,7 @@ fn music_ready_before_a_coming_next_that_stands_is_followed_is_loaded_without_a_
     assert_eq!((got.loads, got.plays, got.attaches), (1, 0, 0), "{got:?}");
 }
 
-fn render(control: &Control, renderer: &mut Renderer) {
+pub(super) fn render(control: &Control, renderer: &mut Renderer) {
     renderer.render(
         &mut [0.0; 2 * 480],
         control.epoch.elapsed().as_nanos() as u64,
