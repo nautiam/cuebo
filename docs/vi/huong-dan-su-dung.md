@@ -1260,7 +1260,9 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
 - **Máy được phép gửi**: các địa chỉ IPv4, cách nhau bằng dấu phẩy. Để trống là mọi máy tới
   được giao diện đã chọn ở trên. Danh sách không có mục nào là địa chỉ, ví dụ một tên máy gõ tay
   vào settings.json, không phải danh sách trống: Cuebo không nghe, và nhóm này báo *Không mục
-  nào trong Máy được phép gửi là địa chỉ IPv4, nên OSC vào vẫn đóng*.
+  nào trong Máy được phép gửi là địa chỉ IPv4, nên OSC vào vẫn đóng*. Nếu chỉ vài mục không
+  phải địa chỉ thì các máy còn lại vẫn được nghe, và dòng dưới danh sách nhắc rằng mỗi máy
+  gửi phải là địa chỉ IPv4.
 - Nhóm này hiện *Tắt*, *Đang nghe* hay *Lỗi*, số lệnh đã nhận và đã bỏ, và lệnh cuối.
 
 **Tắt OSC** ở thanh dưới cùng, cạnh Tắt LTC, dừng thông điệp của các cue ngay. Nó dùng được

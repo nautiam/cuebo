@@ -144,17 +144,20 @@ function CommitField(props: {
   check(text: string): string | null;
   onCommit(text: string): void;
   className?: string;
+  /** What is wrong with the saved value, shown before anything is typed. */
+  saved?: string | null;
 }) {
   const { label, value, disabled, check, onCommit } = props;
   const [text, setText] = useState(value);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
+  const problem = refused ?? props.saved;
   useEffect(() => {
     setText(value);
-    setProblem(null);
+    setRefused(null);
   }, [value]);
   const commit = () => {
     const found = check(text);
-    setProblem(found);
+    setRefused(found);
     if (!found && text !== value) onCommit(text);
   };
   return (
@@ -395,6 +398,7 @@ function Listen(props: { off: boolean; interfaces: NetworkInterface[]; address: 
         value={listen.allowed.join(", ")}
         disabled={off}
         check={checkSenders}
+        saved={listen.allowed.every((one) => isIpv4(one.trim())) ? null : t("osc.allowedError")}
         onCommit={(text) => set({ allowed: [...new Set(parseSenders(text))] })}
       />
       <p className="settings-hint">{t("osc.allowedHint")}</p>

@@ -306,6 +306,22 @@ test("the allowed senders are a list of IPv4 addresses, and empty is everyone", 
   expect(osc().listen.allowed).toEqual([]);
 });
 
+test("an allowed sender in the file that is no address is shown with the reason", async () => {
+  const error = "Each sender must be an IPv4 address, for example 192.168.1.50";
+  const { dialog, user } = await openSettings({
+    listen: { enabled: true, interface: null, port: 8000, allowed: ["10.0.0.7", "console.local"] },
+  });
+  const allowed = field(dialog, "Allowed senders");
+  expect(allowed.value).toBe("10.0.0.7, console.local");
+  expect(dialog.getByText(error)).toBeTruthy();
+  expect(allowed.getAttribute("aria-invalid")).toBe("true");
+  await user.clear(allowed);
+  await user.type(allowed, "10.0.0.7");
+  await user.tab();
+  expect(dialog.queryByText(error)).toBeNull();
+  expect(osc().listen.allowed).toEqual(["10.0.0.7"]);
+});
+
 test("what the engine says is shown beside each destination and the listener", async () => {
   const { dialog, backend } = await openSettings({
     destinations: [destination("QLab"), destination("Eos")],
