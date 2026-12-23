@@ -2326,3 +2326,37 @@ fn an_edit_whose_music_reads_for_120_ms_plays_on_the_timecode() {
 fn an_edit_whose_music_reads_for_400_ms_plays_on_the_timecode() {
     on_time(|| edited_while_chased(400));
 }
+
+#[test]
+fn an_edit_whose_music_is_read_at_once_plays_on_the_timecode() {
+    on_time(|| edited_while_chased(0));
+}
+
+#[test]
+fn an_edit_just_as_a_chase_plays_does_not_wait_for_the_lead() {
+    on_time(|| {
+        let open = Arc::new(AtomicBool::new(true));
+        let (engine, _events, late) = start_late(Duration::from_millis(40), gated(open));
+        // The music is read before the device takes the load without it.
+        late.bursts.store(40, Ordering::SeqCst);
+        let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+        chase(&engine, &sender, ChaseMode::Chase);
+        wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+        let edited = TrackSpec {
+            ltc_channels: vec![1],
+            ..track("a", START)
+        };
+        let at = Instant::now();
+        engine.edit(2, edited, None, None);
+        wait_until("playing again", 5.0, || {
+            let state = engine.state();
+            state.seq >= 2 && state.status == Status::Playing
+        });
+        let took = at.elapsed();
+        sleep(Duration::from_millis(100));
+        let lag = lag(&engine, &sender);
+        assert!(lag.abs() < 0.5, "{lag} frames off");
+        // A tick, a wake of the device and its latency; a seek in between would add 190 ms.
+        assert!(took < Duration::from_millis(150), "silent for {took:?}");
+    });
+}
