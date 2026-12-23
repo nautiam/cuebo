@@ -632,12 +632,12 @@ mod tests {
 
     /// The marks sent of a line from `from` on, with mark k at k * 10 ms, on a device that stops
     /// calling back 150 ms in, until 100 ms after `then` came 200 ms later. With them, the last
-    /// mark that may have been rendered.
+    /// mark rendered, and the last that may have gone out by the time it was known to stall.
     fn marks_across_a_stall(
         from: i64,
         offset_ms: i32,
         then: impl Fn(&TimecodeSender<OscTrack>, Feed<OscTrack>, i64, u64),
-    ) -> (Vec<u8>, u8) {
+    ) -> (Vec<u8>, u8, u8) {
         let epoch = Instant::now();
         let nanos = || epoch.elapsed().as_nanos() as u64;
         let times: Times = Arc::default();
@@ -684,13 +684,14 @@ mod tests {
         let times = times.lock().unwrap();
         (
             times.iter().map(|(_, mark, _)| *mark).collect(),
+            ((played_to - from - 1) / 480) as u8,
             rendered as u8,
         )
     }
 
     #[test]
     fn a_load_while_the_device_stalls_sends_nothing_it_did_not_render() {
-        let (sent, rendered) = marks_across_a_stall(0, 0, |sender, feed, _, _| {
+        let (sent, _, rendered) = marks_across_a_stall(0, 0, |sender, feed, _, _| {
             sender.feed(Feed {
                 track: Some(OscTrack {
                     id: "b".into(),
@@ -711,42 +712,43 @@ mod tests {
     #[test]
     fn a_seek_after_the_device_stalled_sends_nothing_it_did_not_render() {
         for offset_ms in [0, 100] {
-            let (sent, rendered) = marks_across_a_stall(0, offset_ms, |_, feed, played_to, now| {
-                for (position, generation) in [(played_to, 1), (480_000, 2)] {
-                    feed.map.publish(Anchor {
-                        position,
-                        at_nanos: now,
-                        playing: true,
-                        generation,
-                        loads: 0,
-                    });
-                }
-                feed.map.rendered_until(now + 5_000_000);
-            });
+            let (sent, last, rendered) =
+                marks_across_a_stall(0, offset_ms, |_, feed, played_to, now| {
+                    for (position, generation) in [(played_to, 1), (480_000, 2)] {
+                        feed.map.publish(Anchor {
+                            position,
+                            at_nanos: now,
+                            playing: true,
+                            generation,
+                            loads: 0,
+                        });
+                    }
+                    feed.map.rendered_until(now + 5_000_000);
+                });
             assert!(
                 each_once(&sent) && sent.last() <= Some(&rendered),
                 "{sent:?}"
             );
             // The last of them waited for its time when the device stalled.
-            assert!(sent.last() >= Some(&13), "{sent:?}");
+            assert!(sent.last() >= Some(&last), "{sent:?}");
         }
     }
 
     /// Heard before the stall, the last 10 of them wait for their 100 ms when it comes.
     #[test]
     fn cues_waiting_for_their_offset_go_out_while_the_device_stalls() {
-        let (sent, rendered) = marks_across_a_stall(0, 100, |_, _, _, _| {});
+        let (sent, last, rendered) = marks_across_a_stall(0, 100, |_, _, _, _| {});
         assert!(
             each_once(&sent) && sent.last() <= Some(&rendered),
             "{sent:?}"
         );
-        assert!(sent.last() >= Some(&13), "{sent:?}");
+        assert!(sent.last() >= Some(&last), "{sent:?}");
     }
 
     /// The line jumps by the stall as the device calls back: what was heard before keeps its time.
     #[test]
     fn cues_waiting_for_their_offset_are_not_put_off_by_a_stall() {
-        let (sent, _) = marks_across_a_stall(0, 250, |_, feed, played_to, now| {
+        let (sent, last, _) = marks_across_a_stall(0, 250, |_, feed, played_to, now| {
             feed.map.publish(Anchor {
                 position: played_to,
                 at_nanos: now,
@@ -756,7 +758,7 @@ mod tests {
             });
             feed.map.rendered_until(now + 5_000_000);
         });
-        assert!(each_once(&sent) && sent.last() >= Some(&13), "{sent:?}");
+        assert!(each_once(&sent) && sent.last() >= Some(&last), "{sent:?}");
     }
 
     const STALLED_AT: i64 = 7_680;
@@ -953,7 +955,7 @@ mod tests {
 
     #[test]
     fn another_clock_in_the_pre_roll_sends_nothing_of_the_line_before() {
-        let (sent, rendered) = marks_across_a_stall(-96_000, 0, |sender, feed, _, _| {
+        let (sent, _, rendered) = marks_across_a_stall(-96_000, 0, |sender, feed, _, _| {
             sender.feed(Feed {
                 map: Arc::default(),
                 ..feed

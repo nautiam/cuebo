@@ -150,6 +150,8 @@ builds of `main` come from CI.
 - On Windows an OSC command sent to Cuebo is no longer lost when it comes at an unlucky moment.
   Before, one now and then did nothing (6 of 2,000 in a trial), and the *dropped* count did not
   show it. An Art-Net timecode packet could be lost the same way.
+- When a stalled audio device plays on, the cues and the timecode of the time it stood still no
+  longer go out all at once: each waits until its sound is heard.
 - A cue or a timecode frame right at a pause, a seek or the end of a song is no longer sent when the
   audio device reports its last buffers more than 4 ms late.
 - Changing a track's music or LTC channel during a chase brings it back right on the timecode.
