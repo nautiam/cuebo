@@ -1,6 +1,6 @@
 import { fitsCell } from "../osc/syntax";
 import { hiddenTypeIds } from "./cueQueries";
-import { numberSeries } from "./cueText";
+import { numberSeries, parseCueNumber } from "./cueText";
 import { checkCueTypeName, findCueTypeByName } from "./cueTypes";
 import { followerGaps, MAX_TRIGGER_DELAY_SECONDS, resolveFollowers } from "./followers";
 import type { Cue, CueType, FrameRate, ProjectDocument, Trigger, TriggerKind } from "./model";
@@ -169,23 +169,39 @@ export function moveCues(
   return shifted(doc, new Set(editableCueIds(doc, ids)), delta);
 }
 
+/** Where `copyCues` puts its copies: the delta it takes, and the cues whose copy lands. */
+export function copyLanding(
+  doc: ProjectDocument,
+  ids: readonly string[],
+  deltaFrames: number,
+  maxFrame: number | null,
+): { delta: number; landing: Cue[]; skipped: number } {
+  const copying = new Set(editableCueIds(doc, ids));
+  const originals = doc.cues.filter((cue) => copying.has(cue.id));
+  const delta = groupDelta(originals, deltaFrames, maxFrame);
+  if (delta === 0) return { delta, landing: [], skipped: 0 };
+  const taken = new Set(doc.cues.map((cue) => `${cue.trackId}@${cue.typeId}@${cue.frame}`));
+  const landing = originals.filter(
+    (cue) => !taken.has(`${cue.trackId}@${cue.typeId}@${cue.frame + delta}`),
+  );
+  return { delta, landing, skipped: ids.length - landing.length };
+}
+
 export function copyCues(
   doc: ProjectDocument,
   ids: readonly string[],
   deltaFrames: number,
   maxFrame: number | null,
   newId: () => string,
-): { doc: ProjectDocument; ids: string[] } {
-  const copying = new Set(editableCueIds(doc, ids));
-  const originals = doc.cues.filter((cue) => copying.has(cue.id));
-  const delta = groupDelta(originals, deltaFrames, maxFrame);
-  if (delta === 0) return { doc, ids: [] };
-  const taken = new Set(doc.cues.map((cue) => `${cue.trackId}@${cue.typeId}@${cue.frame}`));
-  const copies = originals
-    .filter((cue) => !taken.has(`${cue.trackId}@${cue.typeId}@${cue.frame + delta}`))
-    .map((cue) => ({ ...cue, id: newId(), frame: cue.frame + delta }));
-  if (copies.length === 0) return { doc, ids: [] };
-  return { doc: { ...doc, cues: [...doc.cues, ...copies] }, ids: copies.map((cue) => cue.id) };
+): { doc: ProjectDocument; ids: string[]; skipped: number } {
+  const { delta, landing, skipped } = copyLanding(doc, ids, deltaFrames, maxFrame);
+  if (landing.length === 0) return { doc, ids: [], skipped };
+  const copies = landing.map((cue) => ({ ...cue, id: newId(), frame: cue.frame + delta }));
+  return {
+    doc: { ...doc, cues: [...doc.cues, ...copies] },
+    ids: copies.map((cue) => cue.id),
+    skipped,
+  };
 }
 
 export function removeCues(doc: ProjectDocument, ids: readonly string[]): ProjectDocument {
@@ -328,23 +344,25 @@ export function setCueTriggerDelay(
   };
 }
 
-/** Writes start, start + step, … onto the cues in the order given; locked cues take no number. */
+/**
+ * Writes start, start + step, … onto the cues in the order given; locked cues take no number.
+ * A series that runs past the largest cue number is not written, and `fits` is false.
+ */
 export function renumberCues(
   doc: ProjectDocument,
   idsInOrder: readonly string[],
   start: string,
   step: string,
-): ProjectDocument {
+): { doc: ProjectDocument; fits: boolean } {
   const order = editableCueIds(doc, idsInOrder);
-  if (order.length === 0) return doc;
+  if (order.length === 0) return { doc, fits: true };
   const numbers = numberSeries(start, step, order.length);
+  if (!parseCueNumber(numbers.at(-1) ?? start).ok) return { doc, fits: false };
   const numberOf = new Map(order.map((id, index) => [id, numbers[index] ?? null]));
-  return {
-    ...doc,
-    cues: doc.cues.map((cue) =>
-      numberOf.has(cue.id) ? { ...cue, number: numberOf.get(cue.id) ?? null } : cue,
-    ),
-  };
+  const cues = doc.cues.map((cue) =>
+    numberOf.has(cue.id) ? { ...cue, number: numberOf.get(cue.id) ?? null } : cue,
+  );
+  return { doc: { ...doc, cues }, fits: true };
 }
 
 export function clipFromCues(doc: ProjectDocument, ids: readonly string[]): CueClip | null {

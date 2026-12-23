@@ -11,9 +11,10 @@ import {
   useState,
 } from "react";
 import type { Cue, Track } from "../backend/port";
+import { tellSkipped } from "../cues/clipboard";
 import { useCueSession } from "../cues/session";
 import { trackCues } from "../document/cueQueries";
-import { editableCueIds, groupDelta, moveDelta } from "../document/cues";
+import { copyLanding, editableCueIds, moveDelta } from "../document/cues";
 import { followerOrder } from "../document/followers";
 import { useDocument } from "../document/store";
 import { useSettings } from "../settings/store";
@@ -179,7 +180,6 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
     const group = wasSelected ? store.selectedCueIds : [id];
     const editable = locked || editsLocked() ? [] : editableCueIds(store.document, group);
     const moving = new Set(editable);
-    const movingCues = store.document.cues.filter((other) => moving.has(other.id));
     const copy = event.altKey;
     const startX = event.clientX;
     const startSample = now.playhead();
@@ -191,12 +191,12 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
         if (moving.size === 0) return;
         const wanted = frameDelta(view, sampleRate, track.frameRate, startX, move.clientX);
         // A move also stops where a follow-on cue it pushes meets the end; a copy pushes none.
-        const next = copy
-          ? groupDelta(movingCues, wanted, maxFrame)
-          : moveDelta(store.document, editable, wanted, maxFrame);
+        const copies = copy ? copyLanding(store.document, group, wanted, maxFrame) : null;
+        const next = copies?.delta ?? moveDelta(store.document, editable, wanted, maxFrame);
         if (next === delta) return;
         delta = next;
-        setDrag({ ids: moving, delta, copy });
+        const ids = copies ? new Set(copies.landing.map((one) => one.id)) : moving;
+        setDrag({ ids, delta, copy });
         if (following !== move.ctrlKey) {
           seeked = true;
           onSeek(sampleAtFrame(cue.frame + delta, sampleRate, track.frameRate));
@@ -210,8 +210,9 @@ export const CueLayer = memo(function CueLayer(props: CueLayerProps) {
         }
         const after = useDocument.getState();
         if (delta !== 0 && copy) {
-          const ids = after.copyCues(editable, delta, maxFrame);
+          const { ids, skipped } = after.copyCues(group, delta, maxFrame);
           if (ids.length > 0) after.selectCues(ids);
+          tellSkipped(skipped);
         } else if (delta !== 0) {
           after.moveCues(editable, delta, maxFrame);
         } else if (mod) {

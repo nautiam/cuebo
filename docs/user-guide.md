@@ -1913,7 +1913,8 @@ the end of the fade.
   A drag the system cancels (another window takes the pointer, say) puts the cues and the
   playhead back where they were.
 - **Copy:** hold Alt/Option when you start the drag. The cues stay and the copies are
-  selected.
+  selected. A copy that would land on a cue of its type is not made, nor is one of a
+  locked cue, and Cuebo says how many were left out.
 - **Edit:** double-click a pin to open that cue's LABEL in the cue list.
 - Cues of a locked type do not move. A whole drag is one undo step.
 

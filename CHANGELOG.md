@@ -72,6 +72,8 @@ builds of `main` come from CI.
   says so instead of doing nothing.
 - Pause pressed just as the next track begins, while its music is still being prepared, holds
   there: before, the track could start again from its beginning and play once the music came.
+- Copying cues with an Alt/Option-drag shows only the copies that will be made, and
+  says how many cues were not copied, as pasting does.
 
 ## [0.3.0] - 2026-12-22
 

@@ -1810,6 +1810,8 @@ cue. Cue có fade kèm một tam giác mờ chạy từ cue tới hết fade.
   trong lúc kéo để làm ngược lại. Lần kéo bị hệ thống hủy (chẳng hạn cửa sổ khác giành con
   trỏ) thì cue và kim phát về chỗ cũ.
 - **Sao chép:** giữ Alt/Option khi bắt đầu kéo. Cue cũ ở yên, các bản sao được chọn.
+  Bản sao rơi trúng một cue cùng loại thì không được tạo, cue đang khóa cũng không
+  được sao, và Cuebo báo có bao nhiêu cue bị bỏ.
 - **Sửa:** bấm đúp vào ghim để mở ô NHÃN của cue đó trong bảng cue.
 - Cue của loại đã khóa không dời được. Cả một lần kéo là một bước undo.
 
