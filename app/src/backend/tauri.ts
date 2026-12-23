@@ -173,11 +173,16 @@ function asBuffer(bytes: unknown): ArrayBuffer {
 interface Queued {
   command: string;
   args: Record<string, unknown>;
+  after?: Promise<unknown> | undefined;
   resolve(answer: unknown): void;
   reject(reason: unknown): void;
 }
 
-type Queue = (command: string, args: Record<string, unknown>) => Promise<unknown>;
+type Queue = (
+  command: string,
+  args: Record<string, unknown>,
+  after?: Promise<unknown>,
+) => Promise<unknown>;
 
 // Each invoke is a request of its own, and nothing keeps two in order: a play that overtakes the
 // pause before it leaves Cuebo paused. So one goes only once the shell has answered the last.
@@ -188,6 +193,7 @@ function createQueue(): Queue {
     if (sending) return;
     sending = true;
     for (let next = queued.shift(); next; next = queued.shift()) {
+      if (next.after) await next.after.catch(() => {});
       try {
         next.resolve(await invoke(next.command, next.args));
       } catch (reason) {
@@ -196,20 +202,23 @@ function createQueue(): Queue {
     }
     sending = false;
   };
-  return (command, args) =>
+  return (command, args, after) =>
     new Promise((resolve, reject) => {
-      queued.push({ command, args, resolve, reject });
+      queued.push({ command, args, after, resolve, reject });
       void sendQueued();
     });
 }
 
 const inOrder = createQueue();
-// Its own: a pause must not wait for the messages of a long track.
-const oscInOrder = createQueue();
+// Apart: a pause must not wait for the messages of a long track, nor those for a state.
+const messagesInOrder = createQueue();
+const statesInOrder = createQueue();
+// A cue at the start of a track can be lost when its message reaches the shell after the play.
+let lastMessages: Promise<unknown> | undefined;
 
 // Not awaited: a late or failed transport command must not hold up or break the interface.
-function send(command: string, args: Record<string, unknown>): void {
-  inOrder(command, args).catch((reason) => console.error(command, reason));
+function send(command: string, args: Record<string, unknown>, after?: Promise<unknown>): void {
+  inOrder(command, args, after).catch((reason) => console.error(command, reason));
 }
 
 async function callIn<T>(queue: Queue, command: string, args: Record<string, unknown>): Promise<T> {
@@ -223,8 +232,14 @@ async function callIn<T>(queue: Queue, command: string, args: Record<string, unk
 const callInOrder = (command: string, args: Record<string, unknown>) =>
   callIn<void>(inOrder, command, args);
 
-const callOsc = <T>(command: string, args: Record<string, unknown>) =>
-  callIn<T>(oscInOrder, command, args);
+const callState = (command: string, args: Record<string, unknown>) =>
+  callIn<void>(statesInOrder, command, args);
+
+function callMessages<T>(command: string, args: Record<string, unknown>): Promise<T> {
+  const told = callIn<T>(messagesInOrder, command, args);
+  lastMessages = told;
+  return told;
+}
 
 function ask<T>(command: string): Promise<T> {
   return call<T>(command);
@@ -259,7 +274,7 @@ const engine: AudioPort = {
       next: next?.next ?? null,
       endAction: next?.endAction ?? null,
     }),
-  play: (seq) => send("transport_play", { seq }),
+  play: (seq) => send("transport_play", { seq }, lastMessages),
   pause: (seq) => send("transport_pause", { seq }),
   seek: (seq, positionSamples) => send("transport_seek", { seq, positionSamples }),
   setReturnToStart: (seq, enabled) => send("transport_return_to_start", { seq, enabled }),
@@ -267,12 +282,12 @@ const engine: AudioPort = {
   setNext: (next, endAction) => send("transport_set_next", { next, endAction }),
   stopChasing: () => send("engine_stop_chasing", {}),
   setOscEvents: (trackId, events) =>
-    callOsc<{ refused: number }>("osc_set_events", { trackId, events }),
+    callMessages<{ refused: number }>("osc_set_events", { trackId, events }),
   onOscCommand: (handler) => subscribe("osc://command", handler),
   setTracks: (tracks) => send("engine_set_tracks", { tracks }),
   setLoop: (range) => callInOrder("engine_set_loop", { range }),
-  sendLoopState: (state) => callOsc<void>("osc_send_loop_state", { state }),
-  sendStatus: (status) => callOsc<void>("osc_send_status", { status }),
+  sendLoopState: (state) => callState("osc_send_loop_state", { state }),
+  sendStatus: (status) => callState("osc_send_status", { status }),
   watchMeters: (on) => call<void>("meter_watch", { on }),
   onMeters: (handler) =>
     subscribe<{ slots: SlotLevels[] }>("meter://levels", ({ slots }) => handler(slots)),

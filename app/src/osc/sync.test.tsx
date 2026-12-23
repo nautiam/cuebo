@@ -100,6 +100,24 @@ test("a change of a cue, a type or the track sends the new events, once", async 
   await waitFor(() => expect(audio.oscEvents.get(first)?.[0]?.sample).toBe(29 * 1920));
 });
 
+test("a play right after a track is selected comes after that track's messages", async () => {
+  const { audio, second } = await open();
+  const order: string[] = [];
+  const setOscEvents = audio.setOscEvents.bind(audio);
+  vi.spyOn(audio, "setOscEvents").mockImplementation((id, events) => {
+    order.push(`events ${id}`);
+    return setOscEvents(id, events);
+  });
+  vi.spyOn(audio, "play").mockImplementation(() => {
+    order.push("play");
+  });
+  // Two commands of a desk, one right after the other, outside act as they come in.
+  audio.emitOscCommand({ command: "trackSelect", track: 2 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  audio.emitOscCommand({ command: "play" });
+  expect(order).toEqual([`events ${second}`, "play"]);
+});
+
 test("undo sends the events as they were", async () => {
   const { audio, first } = await open();
   act(() => store().setCueOsc("a1", "/a/changed"));
