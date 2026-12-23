@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use cuebo_engine::chase::{ChaseConfig, InputProblem, TimecodeSample, TimecodeSource};
 use cuebo_engine::{
-    ArtnetConfig, ArtnetTarget, ChaseMode, EndAction, Engine, EngineEvent, Loader, Media,
-    MediaError, MediaInfo, MidiSink, MtcConfig, OutputState, PacketSink, Problem, Status,
+    ArtnetConfig, ArtnetTarget, ChaseMode, EndAction, Engine, EngineEvent, EngineStatus, Loader,
+    Media, MediaError, MediaInfo, MidiSink, MtcConfig, OutputState, PacketSink, Problem, Status,
     StreamConfig, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
@@ -649,7 +649,8 @@ fn a_missing_port_is_reported_not_fatal() {
 }
 
 fn wait_for_artnet(engine: &Engine, done: impl Fn(&OutputState) -> bool) -> OutputState {
-    let until = Instant::now() + Duration::from_secs(1);
+    // Longer than a failed output takes to show running.
+    let until = Instant::now() + Duration::from_secs(8);
     while !done(&engine.status().artnet) && Instant::now() < until {
         sleep(Duration::from_millis(5));
     }
@@ -733,6 +734,71 @@ fn art_net_shows_failed_while_its_network_is_gone_and_runs_again_once_it_is_back
         sent.load(Ordering::SeqCst) >= 5,
         "{} sent",
         sent.load(Ordering::SeqCst)
+    );
+}
+
+/// Down for 200 ms in every 300, by its own clock.
+struct Flapping(Instant);
+
+impl Flapping {
+    fn send(&self) -> Result<(), String> {
+        if self.0.elapsed().as_millis() % 300 < 200 {
+            return Err("network is unreachable".into());
+        }
+        Ok(())
+    }
+}
+
+impl PacketSink for Flapping {
+    fn send(&mut self, _packet: &[u8; 19]) -> Result<(), String> {
+        Flapping::send(self)
+    }
+}
+
+impl MidiSink for Flapping {
+    fn send(&mut self, _bytes: &[u8]) -> Result<(), String> {
+        Flapping::send(self)
+    }
+}
+
+/// How many times an output went from not failed to failed, in what was told to the window.
+fn times_failed(events: &Events, output: impl Fn(&EngineStatus) -> &OutputState) -> usize {
+    let failed: Vec<bool> = (events.lock().unwrap().iter())
+        .filter_map(|(_, event)| match event {
+            EngineEvent::Status(status) => Some(matches!(output(status), OutputState::Failed(_))),
+            EngineEvent::Transport(_) => None,
+        })
+        .collect();
+    failed.windows(2).filter(|pair| !pair[0] && pair[1]).count()
+}
+
+#[test]
+fn an_output_that_fails_on_and_off_stays_failed() {
+    let (engine, events) = playing_five_seconds();
+    engine.set_artnet_with(
+        ArtnetConfig {
+            enabled: true,
+            interface: None,
+            target: ArtnetTarget::Unicast(Ipv4Addr::LOCALHOST),
+            offset_frames: 0,
+        },
+        Box::new(Flapping(Instant::now())),
+    );
+    engine.set_mtc_with(
+        MtcConfig {
+            enabled: true,
+            port: Some(PORT.into()),
+            offset_frames: 0,
+        },
+        Box::new(Flapping(Instant::now())),
+    );
+    sleep(Duration::from_secs(3));
+    let artnet = times_failed(&events, |status| &status.artnet);
+    let mtc = times_failed(&events, |status| &status.mtc);
+    assert_eq!(
+        (artnet, mtc),
+        (1, 1),
+        "times Art-Net and MTC went to failed"
     );
 }
 

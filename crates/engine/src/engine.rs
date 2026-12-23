@@ -466,6 +466,9 @@ const SEEK_WAIT: Duration = Duration::from_millis(250);
 const SHARE_WAIT: Duration = Duration::from_millis(250);
 /// A block of the current track that failed this many times in a row is told to the user.
 const FAULT_TRIES: u32 = 3;
+/// How long a failed output sends without a failure before it shows running: one that fails on and
+/// off would flash its alert.
+const SENDS_WELL: Duration = Duration::from_secs(5);
 const PLAYING_REPORT: Duration = Duration::from_millis(50);
 const COMMAND_QUEUE: usize = 1024;
 /// Tracks the audio side may hand back at once; loads beyond it wait on the control thread.
@@ -1146,10 +1149,23 @@ fn chase_heard(now: Instant, lead: f64) -> Instant {
     now + Duration::from_secs_f64(lead.max(0.0))
 }
 
-fn sending_state<T: Send + 'static>(sender: &TimecodeSender<T>) -> OutputState {
-    sender
-        .failed()
-        .map_or(OutputState::Running, OutputState::Failed)
+/// What to show next, when it is not what is `shown`. `well_since`: since when a sender shown
+/// failed has not failed.
+fn next_shown<T: Send + 'static>(
+    sender: Option<&TimecodeSender<T>>,
+    shown: &OutputState,
+    well_since: &mut Option<Instant>,
+) -> Option<OutputState> {
+    let state = match sender?.failed() {
+        Some(why) => {
+            *well_since = None;
+            OutputState::Failed(why)
+        }
+        None if *shown == OutputState::Running => return None,
+        None if well_since.get_or_insert_with(Instant::now).elapsed() < SENDS_WELL => return None,
+        None => OutputState::Running,
+    };
+    (state != *shown).then_some(state)
 }
 
 /// A failing sender is kept to come back on its own: the same settings saved again reopen it.
@@ -2884,9 +2900,11 @@ struct Control {
     mtc: Option<TimecodeSender>,
     mtc_config: Option<MtcConfig>,
     mtc_state: OutputState,
+    mtc_well_since: Option<Instant>,
     artnet: Option<TimecodeSender>,
     artnet_config: Option<ArtnetConfig>,
     artnet_state: OutputState,
+    artnet_well_since: Option<Instant>,
     osc: Option<OscOut>,
     osc_enabled: bool,
     osc_muted: Arc<AtomicBool>,
@@ -3026,7 +3044,9 @@ impl Control {
             artnet: None,
             artnet_config: None,
             artnet_state: OutputState::Off,
+            artnet_well_since: None,
             mtc_state: OutputState::Off,
+            mtc_well_since: None,
             osc: None,
             osc_enabled: false,
             osc_muted: Arc::default(),
@@ -6779,17 +6799,19 @@ impl Control {
         self.retired_maps.retain(|map| Arc::strong_count(map) > 1);
         self.flush();
         // A sender that fails keeps sending: shown failed while it does, running once it is back.
-        if let Some(state) = self.mtc.as_ref().map(sending_state) {
-            if state != self.mtc_state {
-                self.mtc_state = state;
-                self.publish_status();
-            }
+        let mtc = next_shown(self.mtc.as_ref(), &self.mtc_state, &mut self.mtc_well_since);
+        if let Some(state) = mtc {
+            self.mtc_state = state;
+            self.publish_status();
         }
-        if let Some(state) = self.artnet.as_ref().map(sending_state) {
-            if state != self.artnet_state {
-                self.artnet_state = state;
-                self.publish_status();
-            }
+        let artnet = next_shown(
+            self.artnet.as_ref(),
+            &self.artnet_state,
+            &mut self.artnet_well_since,
+        );
+        if let Some(state) = artnet {
+            self.artnet_state = state;
+            self.publish_status();
         }
         let counted = self.osc_counted();
         if counted != self.osc_counted {

@@ -59,6 +59,11 @@ builds of `main` come from CI.
   While MTC sends during playback, neither touches it.
 - MTC or Art-Net that fails is told on the bottom bar, not only in the Timecode settings:
   *MTC not sent: see Settings > Timecode*. When both fail, one line names both.
+- MTC or Art-Net that fails on and off stays *Failed*, and its alert on the bottom bar stays,
+  until sending has gone well for 5 seconds: before, the alert flashed with each failure.
+- A settings file from a newer Cuebo with an Art-Net mode this version does not know turns
+  Art-Net off, and keeps its other settings: before, Art-Net broadcast to the whole network,
+  which nobody had chosen.
 - Red notices no longer run off the bottom bar in a narrow window: they are cut short, and
   pointing at one shows all of its text.
 - A cue in the last 4 ms of a track sends its OSC when the next track follows by itself:
