@@ -507,6 +507,17 @@ fn a_pause_sends_what_is_before_it_and_nothing_from_it_on() {
     }
 }
 
+/// As on a device with almost no delay, 3 ms early: the sender may see it only once it is heard.
+#[test]
+fn a_cue_just_before_a_pause_told_as_it_is_heard_is_sent() {
+    let scene = Scene {
+        broken_at: nanos(END - 3 * MS),
+        told_ahead: Some(0),
+        ..Scene::new(osc("a", &[(END - MS / 2, 1), (END, 2)]), END, standing(END))
+    };
+    sends_at(&told_with_its_end(scene), &[(1, 1)]);
+}
+
 /// Told 1 ms late, 1 ms before B, with the jump: the sender never saw the loop before it.
 #[test]
 fn a_cue_at_b_is_not_sent_when_the_loop_came_with_its_jump() {

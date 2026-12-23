@@ -1226,8 +1226,10 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
   không gửi bù những cue đã lỡ.
 - Khi một thông điệp không gửi được, các thông điệp khác vẫn đi. Đích đếm số thông điệp chưa
   gửi được.
-- Đổi offset của một đích giữa bài có thể gửi lại một lần một cue đã đi. Bật Gửi OSC, hay đổi
-  địa chỉ của một đích, giữa bài thì chỉ gửi các cue còn ở phía trước.
+- Đích có offset nhận cùng các cue đó, chỉ muộn hơn hay sớm hơn. Đích gửi muộn vẫn nhận cue
+  nghe thấy ngay trước khi bạn tạm dừng, dừng, dời kim phát hay nạp track khác, sau lúc đó.
+- Đổi offset của một đích giữa bài không gửi lại gì. Bật Gửi OSC, hay đổi địa chỉ của một
+  đích, giữa bài thì chỉ gửi các cue còn ở phía trước.
 
 ### Cài đặt > OSC
 
