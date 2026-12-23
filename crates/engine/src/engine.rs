@@ -5479,6 +5479,8 @@ impl Control {
         self.waiting_play = None;
         if let Some(chase) = &mut self.chase {
             chase.held = None;
+            // What it moved was the track before: there is nothing to settle.
+            chase.moved = None;
         }
         self.media_problem = None;
         self.fault_told = None;
@@ -7192,7 +7194,11 @@ impl Control {
                     return;
                 }
                 let seek = heard_by_seek.round() as i64;
-                if !self.playing() && !self.plays_on_line() {
+                // What plays on until the core takes the load sent last is not this track. A new
+                // core has taken none yet: it runs on.
+                let applied = self.link.shared.read();
+                let stale = !self.attaching(&applied) && applied.loads < self.current;
+                if (stale || !self.playing()) && !self.plays_on_line() {
                     // Play does nothing there, but the outputs still follow: a console reads them.
                     if !self.music_sent && self.loading.is_none() {
                         let heard = heard_after_seek(self.music_sent, heard_in);

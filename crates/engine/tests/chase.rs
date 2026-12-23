@@ -2326,3 +2326,89 @@ fn an_edit_whose_music_reads_for_120_ms_plays_on_the_timecode() {
 fn an_edit_whose_music_reads_for_400_ms_plays_on_the_timecode() {
     on_time(|| edited_while_chased(400));
 }
+
+#[test]
+fn an_edit_whose_music_is_read_at_once_plays_on_the_timecode() {
+    on_time(|| edited_while_chased(0));
+}
+
+fn edited_just_as_it_plays(edited: TrackSpec) {
+    let open = Arc::new(AtomicBool::new(true));
+    let (engine, _events, late) = start_late(Duration::from_millis(40), gated(open));
+    // The music is read before the device takes the load without it.
+    late.bursts.store(40, Ordering::SeqCst);
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+    let at = Instant::now();
+    engine.edit(2, edited, None, None);
+    wait_until("playing again", 5.0, || {
+        let state = engine.state();
+        state.seq >= 2 && state.status == Status::Playing
+    });
+    let took = at.elapsed();
+    sleep(Duration::from_millis(100));
+    let lag = lag(&engine, &sender);
+    assert!(lag.abs() < 0.5, "{lag} frames off");
+    // A tick, a wake of the device and its latency; waiting for the play before to settle adds
+    // over 100 ms.
+    assert!(took < Duration::from_millis(120), "silent for {took:?}");
+}
+
+#[test]
+fn an_edit_just_as_a_chase_plays_does_not_wait_for_the_lead() {
+    on_time(|| {
+        edited_just_as_it_plays(TrackSpec {
+            ltc_channels: vec![1],
+            ..track("a", START)
+        });
+    });
+}
+
+#[test]
+fn an_edit_of_the_gain_just_as_a_chase_plays_does_not_wait_either() {
+    on_time(|| {
+        edited_just_as_it_plays(TrackSpec {
+            main_gain_db: -6.0,
+            ..track("a", START)
+        });
+    });
+}
+
+/// The core takes the load and all the chase sent since at once, when the device calls back.
+#[test]
+fn an_edit_on_a_device_that_stands_plays_on_the_timecode_once_it_calls_back() {
+    on_time(|| {
+        let open = Arc::new(AtomicBool::new(true));
+        let (engine, events, late) = start_late(Duration::from_millis(40), gated(open));
+        let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+        chase(&engine, &sender, ChaseMode::Chase);
+        wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(1));
+        late.stalled.store(true, Ordering::SeqCst);
+        // Past a block it was still to render.
+        sleep(Duration::from_millis(15));
+        let edited = TrackSpec {
+            ltc_channels: vec![1],
+            ..track("a", START)
+        };
+        engine.edit(2, edited, None, None);
+        sleep(Duration::from_millis(1_500));
+        late.stalled.store(false, Ordering::SeqCst);
+        let back = Instant::now();
+        wait_until("playing again", 5.0, || {
+            let state = engine.state();
+            state.seq >= 2 && state.status == Status::Playing
+        });
+        let took = back.elapsed();
+        assert!(took < Duration::from_millis(100), "silent for {took:?}");
+        sleep(Duration::from_millis(100));
+        let from = Instant::now();
+        for _ in 0..10 {
+            let lag = lag(&engine, &sender);
+            assert!(lag.abs() < 0.5, "{lag} frames off");
+            sleep(Duration::from_millis(100));
+        }
+        assert_eq!(seeks(&events, from), 0);
+    });
+}
