@@ -8,7 +8,7 @@ use mio::{Events, Interest, Poll, Token};
 
 const SEND_TRIES: usize = 20;
 
-/// Not `set_read_timeout`: on Windows a packet that comes just as that timeout ends is lost.
+/// Not `set_read_timeout`: on Windows a packet that comes just as that timeout ends can be lost.
 pub struct UdpReader {
     socket: mio::net::UdpSocket,
     poll: Poll,
@@ -46,7 +46,7 @@ impl UdpReader {
         }
     }
 
-    /// Waits a little for a full send buffer, as a blocking socket would.
+    /// A full send buffer is tried again for about 20 ms, and then the packet is given up.
     pub fn send_to(&self, bytes: &[u8], to: SocketAddr) -> io::Result<usize> {
         for _ in 0..SEND_TRIES {
             match self.socket.send_to(bytes, to) {
