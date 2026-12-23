@@ -72,6 +72,8 @@ builds of `main` come from CI.
   says so instead of doing nothing.
 - Pause pressed just as the next track begins, while its music is still being prepared, holds
   there: before, the track could start again from its beginning and play once the music came.
+- When a next track begins before its music is prepared, Media 2 and 3 come in with Media 1
+  where the track is, not a moment later.
 
 ## [0.3.0] - 2026-12-22
 

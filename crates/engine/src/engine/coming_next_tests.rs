@@ -260,3 +260,51 @@ fn a_play_after_a_pause_the_core_has_not_taken_is_sent_when_a_coming_next_is_fol
     control.report();
     assert_plays_on_from(at, &control, &mut renderer);
 }
+
+/// Slot 2 of "b" is read from the start of "b" until the core takes its music, which comes in
+/// far past there: its blocks there come first, as those of slot 1.
+#[test]
+fn slot_2_of_a_coming_next_is_read_where_its_music_joins() {
+    let (mut control, mut renderer) = switched_into_coming_b(EndAction::PlayNext);
+    let source = Media {
+        sample_rate: 48_000,
+        left: vec![0.0; 96_000].into_boxed_slice(),
+        right: vec![0.0; 96_000].into_boxed_slice(),
+    };
+    let window = Window {
+        block_frames: 4_800,
+        ahead: 9_600,
+        ahead_while_building: 9_600,
+        behind: 0,
+    };
+    let streams = control.public.streams.clone();
+    let stream = Arc::new(BlockStream::start(Arc::new(source), window, streams).unwrap());
+    stream.pin(Some(0));
+    let with_aux = |spec: &mut TrackSpec| {
+        spec.aux[0] = Some(AuxSpec {
+            path: "aux.wav".into(),
+            mix: SlotMix::default(),
+        });
+    };
+    for sent in &mut control.nexts {
+        with_aux(&mut sent.spec);
+        sent.aux[0] = true;
+    }
+    let next = control.next.as_mut().unwrap();
+    with_aux(&mut next.spec);
+    let mut aux = Aux::new("aux.wav".into(), 48_000);
+    aux.music = Some(Music::Stream(stream.clone()));
+    aux.state = AuxState::Ready;
+    next.aux[0] = Some(aux);
+    for _ in 0..140 {
+        render(&control, &mut renderer);
+    }
+    let at = control.link.shared.read().snapshot.position;
+    assert!(at > 60_000 && !stream.holds(at));
+    control.report();
+    let until = Instant::now() + Duration::from_secs(2);
+    while !stream.holds(at) && Instant::now() < until {
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(stream.holds(at), "slot 2 not read at {at}");
+}

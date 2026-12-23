@@ -5739,18 +5739,22 @@ impl Control {
         let loads = self.current;
         let applied = self.link.shared.read();
         if applied.loads == loads {
-            // Built from its start: its blocks where the track is now come first.
-            for (stream, offset) in self.aux_streams() {
-                let at = applied.snapshot.position - offset;
-                stream.pin(Some(at));
-                stream.set_playhead(at);
-            }
+            self.read_aux_from(applied.snapshot.position);
         }
         self.send(Command::Attach {
             loads,
             track: Arc::new(track),
         });
         self.aux_loop();
+    }
+
+    /// Built from their start, the slots' blocks where the track is now come first.
+    fn read_aux_from(&self, position: i64) {
+        for (stream, offset) in self.aux_streams() {
+            let at = position - offset;
+            stream.pin(Some(at));
+            stream.set_playhead(at);
+        }
     }
 
     fn runs_current(&self, applied: &Applied) -> bool {
@@ -5773,6 +5777,7 @@ impl Control {
             stream.pin(Some(at));
             stream.set_playhead(at);
         }
+        self.read_aux_from(at);
         self.music_sent = plays(true, Some(&view));
         let track = self.loaded_track(&spec, &view, Some(media), aux_music(&self.aux));
         self.send(Command::Attach {
