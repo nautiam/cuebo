@@ -120,6 +120,9 @@ builds of `main` come from CI.
 - Chase turned off and on again goes back to the timecode even when that has not moved since, and
   so does another track loaded while chasing. Before, the track stayed where it was until the
   timecode moved.
+- Moving the playhead while chasing (a click on the timeline, a jump to a cue, an OSC goto) only
+  stops the chase, as the guide says. Before, the playhead in the window jumped for a moment, and
+  the music could jump there too.
 
 ## [0.3.0] - 2026-12-22
 

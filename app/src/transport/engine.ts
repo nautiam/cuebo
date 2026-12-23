@@ -336,7 +336,10 @@ export function createEngineTransport(
     },
     seek(positionSamples) {
       if (Number.isNaN(positionSamples)) return;
-      if (state.driver === "chase") saveFollow();
+      if (state.driver === "chase") {
+        stopChasing();
+        return;
+      }
       const position = Math.min(Math.max(Math.round(positionSamples), first()), last());
       startedFrom = position;
       heard = null;

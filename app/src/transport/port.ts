@@ -77,6 +77,6 @@ export interface Transport {
    * carries one. When the transport moves on by itself, its state's trackId becomes `next.id`.
    */
   setNext(next: LoadedTrack | null, endAction: EndOfTrack): void;
-  /** Back to Follow. Play and pause do the same while the driver is "chase". */
+  /** Back to Follow. Play, pause and seek do only this while the driver is "chase". */
   stopChasing(): void;
 }
