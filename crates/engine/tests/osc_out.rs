@@ -1730,7 +1730,7 @@ fn turning_osc_on_while_playing_sends_nothing_from_before() {
     show.play();
     show.played_past(0.9);
     show.send_to(true);
-    show.wait_sent(2);
+    show.wait(|_| show.marks().contains(&6));
     show.played_past(1.3);
     // 1.0 s may or may not have been heard yet when it turned on.
     let marks = show.marks();
