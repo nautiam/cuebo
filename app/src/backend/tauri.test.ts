@@ -783,13 +783,111 @@ test("commands to the engine go one at a time, in the order they were given", as
   await Promise.all([loop, mix]);
 });
 
+test("a seek or a level not sent yet gives way to a newer one", async () => {
+  const audio = audioPort();
+  const shell = heldShell();
+  const levels = { volumeDb: -3, ltcLevelDb: -12, ltcMuted: false };
+  audio.setReturnToStart(1, true);
+  audio.seek(2, 480);
+  audio.setLevels({ ...levels, volumeDb: -9 });
+  audio.seek(3, 960);
+  audio.setLevels(levels);
+  audio.seek(4, 1440);
+  audio.pause(5);
+  for (let left = 4; left > 0; left--) await shell.answer();
+  expect(vi.mocked(invoke).mock.calls.slice(1)).toEqual([
+    ["engine_levels", { levels }],
+    ["transport_seek", { seq: 4, positionSamples: 1440 }],
+    ["transport_pause", { seq: 5 }],
+  ]);
+});
+
+test("a seek stays when another command stands between it and the newer one", async () => {
+  const audio = audioPort();
+  const shell = heldShell();
+  audio.pause(1);
+  audio.seek(2, 480);
+  audio.play(3);
+  audio.seek(4, 960);
+  audio.load(5, engineTrack);
+  audio.seek(6, 1440);
+  for (let left = 6; left > 0; left--) await shell.answer();
+  expect(shell.sent()).toEqual([
+    "transport_pause",
+    "transport_seek",
+    "transport_play",
+    "transport_seek",
+    "transport_load",
+    "transport_seek",
+  ]);
+});
+
+test("a slot mix not sent yet gives way to a newer one of its track, and still settles", async () => {
+  const audio = audioPort();
+  const shell = heldShell();
+  const slot: SlotMix = { offsetSeconds: 0, gainDb: 0, muted: false };
+  const mix = (gainDb: number): [SlotMix, SlotMix, SlotMix] => [{ ...slot, gainDb }, slot, slot];
+  audio.setReturnToStart(1, true);
+  const given = [
+    audio.setSlotMix("a", mix(-1)),
+    audio.setSlotMix("b", mix(-2)),
+    audio.setSlotMix("a", mix(-3)),
+  ];
+  for (let left = 3; left > 0; left--) await shell.answer();
+  expect(vi.mocked(invoke).mock.calls.slice(1)).toEqual([
+    ["engine_set_slot_mix", { trackId: "b", mix: mix(-2) }],
+    ["engine_set_slot_mix", { trackId: "a", mix: mix(-3) }],
+  ]);
+  await Promise.all(given);
+});
+
+const CHASING = {
+  ...DEFAULT_SETTINGS,
+  timecodeIn: { ...DEFAULT_SETTINGS.timecodeIn, mode: "chase" as const },
+};
+
+test.each([
+  ["transport_play", (audio: AudioPort) => audio.play(2)],
+  ["transport_pause", (audio: AudioPort) => audio.pause(2)],
+  ["transport_seek", (audio: AudioPort) => audio.seek(2, 480)],
+])(
+  "a save that turns Chase on waits for the %s before it, which would end the chase",
+  async (command, move) => {
+    const audio = audioPort();
+    const backend = new TauriBackend();
+    const shell = heldShell();
+    audio.setReturnToStart(1, true);
+    move(audio);
+    const saved = backend.saveSettings(CHASING);
+    await settle();
+    for (let left = 3; left > 0; left--) await shell.answer();
+    expect(shell.sent()).toEqual(["transport_return_to_start", command, "settings_save"]);
+    await saved;
+  },
+);
+
+test("a save without Chase does not wait for a play held by its messages", async () => {
+  const audio = audioPort();
+  const backend = new TauriBackend();
+  const shell = heldShell();
+  const events = audio.setOscEvents("t1", []);
+  audio.play(1);
+  audio.stopChasing();
+  const saved = backend.saveSettings(DEFAULT_SETTINGS);
+  await settle();
+  const sent = shell.sent();
+  for (let left = 4; left > 0; left--) await shell.answer();
+  await Promise.all([events, saved]);
+  expect(sent).toEqual(["osc_set_events", "settings_save"]);
+});
+
 test("a save waits for the stop of the chase before it, so Chase turned on again stays on", async () => {
   const audio = audioPort();
   const backend = new TauriBackend();
   const shell = heldShell();
   audio.load(1, engineTrack);
   audio.stopChasing();
-  const saved = backend.saveSettings(DEFAULT_SETTINGS);
+  const saved = backend.saveSettings(CHASING);
   await settle();
   expect(shell.sent()).toEqual(["transport_load"]);
   await shell.answer();
@@ -807,10 +905,10 @@ test("a save waits for no other command to the engine, nor for a stop that faile
   const shell = heldShell();
   audio.stopChasing();
   await shell.answer("no engine");
-  audio.pause(1);
-  const saved = backend.saveSettings(DEFAULT_SETTINGS);
+  audio.setNext(null, "stop");
+  const saved = backend.saveSettings(CHASING);
   await settle();
-  expect(shell.sent()).toEqual(["engine_stop_chasing", "transport_pause", "settings_save"]);
+  expect(shell.sent()).toEqual(["engine_stop_chasing", "transport_set_next", "settings_save"]);
   await shell.answer();
   await shell.answer();
   await saved;

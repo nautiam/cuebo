@@ -5921,6 +5921,10 @@ impl Control {
         };
         let loads = self.current;
         let at = match self.seek {
+            // On its way still: the snapshot is from before it.
+            Some((number, engine, _)) if number == loads && applied.commands < self.seek_sent => {
+                engine
+            }
             _ if applied.loads == loads => applied.snapshot.position,
             Some((number, engine, _)) if number == loads => engine,
             _ => 0,
