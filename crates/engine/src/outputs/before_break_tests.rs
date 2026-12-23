@@ -19,7 +19,7 @@ const MS: i64 = 48;
 /// Where A is broken off: 100 ms in.
 const END: i64 = 100 * MS;
 /// A sleep woken later than this may have dropped what was due.
-const LATE: Duration = Duration::from_millis(1);
+const LATE: Duration = Duration::from_micros(500);
 
 /// One track played from 0 on a clock that rendered up to the break and past it.
 struct Scene<S: Schedule> {
@@ -32,6 +32,8 @@ struct Scene<S: Schedule> {
     loop_end: Option<i64>,
     /// When the break is heard, in ns from A's start, and what plays from then on.
     broken_at: u64,
+    /// How long before it is heard the break is told, in ns; `None`: before A starts.
+    told_ahead: Option<u64>,
     after: Anchor,
     /// Loaded by the user 20 ms before the break is heard.
     load: Option<S::Track>,
@@ -48,7 +50,8 @@ struct Stalls {
 impl Stalls {
     fn new(broken: u64) -> Self {
         Stalls {
-            near: Duration::from_nanos(broken - 10_000_000)..Duration::from_nanos(broken),
+            near: Duration::from_nanos(broken - 10_000_000)
+                ..Duration::from_nanos(broken + 5_000_000),
             seen: None,
             worst: Duration::ZERO,
         }
@@ -116,6 +119,7 @@ impl<S: Schedule> Scene<S> {
             line: vec![(0, 0)],
             loop_end: None,
             broken_at: nanos(end),
+            told_ahead: None,
             after,
             load: None,
         }
@@ -188,6 +192,9 @@ impl<S: Schedule> Scene<S> {
             let fed = now().saturating_sub(broken - 12_000_000);
             stalls.lock().unwrap().most(Duration::from_nanos(fed));
         }
+        if let Some(ahead) = self.told_ahead {
+            thread::sleep(Duration::from_nanos((broken - ahead).saturating_sub(now())));
+        }
         map.publish(Anchor {
             at_nanos: broken,
             ..self.after
@@ -250,7 +257,61 @@ fn sends(scene: &Scene<OscSchedule>, before: usize, marks: &[u8]) {
 fn a_cue_just_before_the_end_goes_out_before_the_next_track() {
     let a = osc("a", &[(0, 1), (END - 2 * MS, 2)]);
     let b = osc("b", &[(0, 3)]);
-    sends(&Scene::into_next(a, b, END), 2, &[1, 2, 3]);
+    Scene::<OscSchedule>::into_next(a, b, END).check(mark, |ran| {
+        ran.bytes().concat() == [1, 2, 3] && (-2_000_000..0).contains(&ran.sent[1].0)
+    });
+}
+
+/// On a device of low latency the break is told when the sender already reads past it.
+#[test]
+fn a_break_told_just_before_it_is_heard_keeps_what_is_due_before_it() {
+    let a = osc("a", &[(0, 1), (END - 3 * MS / 2, 2), (END + 5 * MS, 3)]);
+    let b = osc("b", &[(0, 4)]);
+    let paused = Anchor {
+        playing: false,
+        ..after(END, 1)
+    };
+    for ahead in [2_000_000, 4_000_000, 6_000_000] {
+        let told = |scene: Scene<OscSchedule>| Scene {
+            told_ahead: Some(ahead),
+            ..scene
+        };
+        let next = Scene::into_next(a.clone(), b.clone(), END);
+        sends(&told(next), 2, &[1, 2, 4]);
+        sends(&told(Scene::new(a.clone(), END, paused)), 2, &[1, 2]);
+    }
+}
+
+/// The last buffer of A told 3 ms early: the smoothed line puts what is just before A's end, or
+/// B of its loop, after the break.
+#[test]
+fn a_cue_just_before_a_switch_or_a_jump_told_early_is_sent() {
+    let a = osc("a", &[(END - MS / 2, 1), (END, 2)]);
+    let b = osc("b", &[(0, 3)]);
+    let early = |scene: Scene<OscSchedule>| Scene {
+        line: vec![(0, 0), (END / 2, nanos(END / 2) - 3_000_000)],
+        broken_at: nanos(END) - 3_000_000,
+        ..scene
+    };
+    sends(&early(Scene::into_next(a.clone(), b, END)), 1, &[1, 3]);
+    let looped = Scene {
+        loop_end: Some(END),
+        ..Scene::new(a, END, after(0, 1))
+    };
+    sends(&early(looped), 1, &[1]);
+}
+
+/// A seek landed past A's end goes on into B: told by the next callback, not with A's last
+/// anchor as a switch played into is.
+#[test]
+fn a_cue_before_a_seek_that_lands_in_the_next_track_is_sent() {
+    let a = osc("a", &[(END - 2 * MS, 1), (END + MS, 2)]);
+    let b = osc("b", &[(10 * MS, 3)]);
+    let landed = Scene {
+        after: after(5 * MS, 2),
+        ..Scene::into_next(a, b, END)
+    };
+    sends(&late_callback_before(landed), 1, &[1, 3]);
 }
 
 #[test]
@@ -320,13 +381,23 @@ fn a_seek_sends_what_is_heard_before_it_and_nothing_past_it() {
         &[
             (END - 3 * MS, 1),
             (END - 2 * MS, 2),
-            (END + MS, 3),
+            (END + 40 * MS, 3),
             (20 * END + MS, 4),
         ],
     );
     let scene = Scene::new(a, END, after(20 * END, 1));
     sends(&scene, 2, &[1, 2, 4]);
+    // What the old line had due later does not hold the sender.
+    scene.check(mark, |ran| {
+        ran.sent.get(2).is_some_and(|(at, _)| *at < 20_000_000)
+    });
     sends(&late_callback_before(scene), 2, &[1, 2, 4]);
+}
+
+#[test]
+fn cues_sent_just_before_a_short_seek_back_are_not_sent_again() {
+    let a = osc("a", &[(END - 3 * MS, 1), (END - 2 * MS, 2)]);
+    sends(&Scene::new(a, END, after(END - 20 * MS, 1)), 2, &[1, 2]);
 }
 
 #[test]
@@ -336,6 +407,11 @@ fn a_pause_sends_what_is_heard_before_it_and_nothing_past_it() {
         playing: false,
         ..after(END, 1)
     };
+    let in_a_loop = Scene {
+        loop_end: Some(END + 50 * MS),
+        ..Scene::new(a.clone(), END, paused)
+    };
+    sends(&in_a_loop, 2, &[1, 2]);
     let scene = Scene::new(a, END, paused);
     sends(&scene, 2, &[1, 2]);
     sends(&late_callback_before(scene), 2, &[1, 2]);
