@@ -70,6 +70,8 @@ builds of `main` come from CI.
   loop is then turned off.
 - Opening a `.cuebo` file that no longer exists, from the command line or the system, now
   says so instead of doing nothing.
+- Pause pressed just as the next track begins, while its music is still being prepared, holds
+  there: before, the track could start again from its beginning and play once the music came.
 
 ## [0.3.0] - 2026-12-22
 

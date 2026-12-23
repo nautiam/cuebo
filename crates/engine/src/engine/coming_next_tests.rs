@@ -31,6 +31,8 @@ fn media(frames: u64) -> Music {
 /// the Next went, and the core switches into "b" before its music is sent again.
 fn switched_into_coming_b(end: EndAction) -> (Control, Renderer) {
     let (mut control, mut renderer, _) = control_on_hand();
+    // This core counts from its own first command, not from those the silent clock got.
+    control.commands_sent = 0;
     let mut out = vec![0.0; 2 * 480];
     let a = spec("a", 24_000);
     let view = control.view_for(&a);
@@ -142,4 +144,58 @@ fn music_ready_before_a_coming_next_that_stands_is_followed_is_loaded_without_a_
     control.report();
     let got = sent(&mut renderer);
     assert_eq!((got.loads, got.plays, got.attaches), (1, 0, 0), "{got:?}");
+}
+
+fn render(control: &Control, renderer: &mut Renderer) {
+    renderer.render(
+        &mut [0.0; 2 * 480],
+        control.epoch.elapsed().as_nanos() as u64,
+    );
+}
+
+/// Paused in "b" before that switch is followed: where, once the core has taken it.
+fn paused_in_b(control: &mut Control, renderer: &mut Renderer) -> i64 {
+    control.handle(Message::Pause(3, Instant::now()));
+    render(control, renderer);
+    let paused = control.link.shared.read().snapshot;
+    assert_eq!(paused.status, Status::Paused);
+    assert!(paused.position > 0, "b at its start");
+    paused.position
+}
+
+fn assert_stands_at(at: i64, control: &Control, renderer: &mut Renderer) {
+    render(control, renderer);
+    let now = control.link.shared.read().snapshot;
+    assert_eq!((now.status, now.position), (Status::Paused, at));
+    assert!(control.music_sent, "b without its music");
+}
+
+#[test]
+fn a_pause_before_a_coming_next_is_followed_holds_when_its_music_is_ready() {
+    let (mut control, mut renderer) = switched_into_coming_b(EndAction::PlayNext);
+    let at = paused_in_b(&mut control, &mut renderer);
+    control.report();
+    assert_stands_at(at, &control, &mut renderer);
+}
+
+#[test]
+fn a_pause_before_a_coming_next_is_followed_holds_when_its_music_comes_later() {
+    let (mut control, mut renderer) = switched_into_coming_b(EndAction::PlayNext);
+    let next = control.next.as_mut().unwrap();
+    next.cached = None;
+    next.loading = Some(Loading {
+        id: 7,
+        source: next.spec.source().unwrap(),
+        engine_rate: 48_000,
+        cancel: Arc::default(),
+    });
+    let at = paused_in_b(&mut control, &mut renderer);
+    control.report();
+    let info = MediaInfo {
+        sample_rate: 48_000,
+        channels: 2,
+        frames: 96_000,
+    };
+    control.current_loaded(7, Ok((media(96_000), info)));
+    assert_stands_at(at, &control, &mut renderer);
 }
