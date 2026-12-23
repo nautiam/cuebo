@@ -38,7 +38,8 @@ No console, cable, MIDI interface or second audio device was used, so every box 
 empty: each check still needs its run. The rows from *Long run* to the missing file were tried
 on the CI build of `97fa450b`, except the missing file, which was tried on a local build with
 the fix `fd10db51`. The last rows were tried on the CI build of `f73e29d9`; where they name a
-control, the same script also ran on `97fa450b`, from before the fix.
+control, the same script also ran on `97fa450b`, from before the fix. Pause and then Play was
+tried again on a local build with the fix `9d428e1c`.
 
 | Check | What was seen | Still to do |
 |---|---|---|
@@ -57,7 +58,7 @@ control, the same script also ran on `97fa450b`, from before the fix.
 | Cues 1 to 10 ms before a stop at the end of a track | 18 tracks: all 54 cues once, but the control lost none either, so this settles nothing | A trial that shows the fault on the control |
 | Pause just after a cue | 120 pauses in a track with three cues on every frame, about 19 of them within 4 ms after a cue: all 9,534 cues once. The control lost 24, never the first of a frame | Pause by key and by click |
 | Cues 1 to 10 ms before B | A loop of about 2 seconds, some 30 rounds at each distance, three cues on the last frame: each once in every round, and none when B stands on the cue. At 1 to 4 ms the control lost cues, never the first of the frame | LTC over the jump, other lengths and frame rates |
-| Pause, then Play within 40 ms, up to 70 ms before or after a track change | 141 times: once, Play did nothing and Cuebo stayed paused at the start of the next track. **Seen once in the 141; most likely the two commands changed places, being fixed.** Once, a cue 3 ms before the end was not sent when Pause fell on its frame, a known limit. At one change, in all three rounds, Art-Net did not send the label of a last frame that lasts 1 ms; its cue was sent. The control ran 47 times and lost cues in the last 4 ms, but no Play, so it is no control for that fault | Many more rounds on a build with the fix |
+| Pause, then Play within 40 ms, up to 70 ms before or after a track change | On `f73e29d9`, 141 times: once, Play did nothing and Cuebo stayed paused at the start of the next track, most likely because the two commands changed places. **With the fix `9d428e1c`, 470 times: Play was never lost**, and the play state sent over OSC agreed with the timecode each time. Once on each build, a cue 1 or 3 ms before the end was not sent when Pause fell on it or just after, a known limit. At one change, in 12 of the 13 rounds, Art-Net did not send the label of a last frame that lasts 1 ms; its cue was sent in all but one of them. The control ran 47 times and lost cues in the last 4 ms, but no Play, so it is no control for that fault | Pause and Play by key and by click, a busy computer |
 | Long run, again | The same track of 10 minutes, played once, LTC not read: 600 of 600 cues once, 18,001 Art-Net packets and 72,000 MTC quarter frames in order, no underrun. The longest time between two Art-Net packets was 34.8 ms, with the computer at 35 % CPU in the median. The longer intervals of the earlier run did not come back; their cause is still not known | The same as for *Long run* |
 
 ## First install
