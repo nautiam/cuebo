@@ -23,6 +23,7 @@ mod silent;
 mod slot_follow;
 mod stream;
 mod timemap;
+mod udp;
 mod units;
 
 pub use core::{
@@ -58,4 +59,5 @@ pub use route::{default_routing, ChannelSource, MAX_CHANNELS};
 pub use slot_follow::{follow, FollowConfig, FollowReading, FollowStats, FollowTap, Follower};
 pub use stream::{Preparing, StreamConfig};
 pub use timemap::{Anchor, InEffect, Smoother, TimeMap};
+pub use udp::UdpReader;
 pub use units::{to_engine, to_track};

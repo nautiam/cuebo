@@ -144,6 +144,9 @@ builds of `main` come from CI.
 - While an audio device stands or is slow to begin, the playhead and a video wait for the music.
   Before, the playhead ran on and jumped back at each report, in a chase above all, and a video
   could go back a little when the music began.
+- On Windows an OSC command sent to Cuebo is no longer lost when it comes at an unlucky moment.
+  Before, one now and then did nothing (6 of 2,000 in a trial), and the *dropped* count did not
+  show it. An Art-Net timecode packet could be lost the same way.
 
 ## [0.3.0] - 2026-12-22
 

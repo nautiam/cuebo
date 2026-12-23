@@ -578,6 +578,9 @@ OSC in is the shell's (`src-tauri/src/osc_in.rs`): a UDP socket on the interface
 buffer of 1024 bytes. A command that passes the checks leaves the shell as the event
 `osc://command` (`app/src/osc/commands.ts` listens), and the interface runs it as it runs a
 key, with its own sequence numbers. The engine takes no transport command from the network.
+The socket is read through `UdpReader` (`crates/engine/src/udp.rs`), as Art-Net timecode in is:
+it waits with mio until a packet is there, because on Windows a packet that comes just as a read
+timeout (`set_read_timeout`) ends can be lost, and nothing counts it.
 `/cuebo/system/ping` and `/cuebo/system/version` never reach the interface: the shell answers
 them from the listening socket, to the source address and port, once they pass the checks,
 and neither Send OSC nor Mute OSC applies (`reply_of` in `osc_in.rs`). A packet gets one answer

@@ -205,10 +205,11 @@ Things that need the project owner or real hardware before they can be settled:
 - Cues in the last 10 ms before a track change, a stop, a Pause or B were tried by script on the
   CI build of `f73e29d9`, with the build of `97fa450b`, from before the fix, as the control. On
   the control, cues in the last 4 ms were lost before a change to the next track (30 of 144)
-  and before a track that waits (10 of 54); before a Pause (24 in 120 pauses) and before B, cues
+  and before a track that waits (10 of 54); before a Pause (24 in 119 pauses) and before B, cues
   were lost too, but never the first of those on one frame. On `f73e29d9` none was lost in
-  these. Before a stop at the end of a track neither build lost a cue, so that trial settles
-  nothing.
+  these. Of the 120 pauses sent over OSC to each build, one never reached Cuebo, most likely a
+  fault on Windows fixed since. Before a stop at the end of a track neither build lost a cue, so
+  that trial settles nothing.
 - Pause and then Play within 40 ms, around a track change, was tried 141 times on `f73e29d9`.
   Once in the 141, Play did nothing and Cuebo stayed paused at the start of the next track: most
   likely the two commands changed places on their way to the engine. The same trial on a local
