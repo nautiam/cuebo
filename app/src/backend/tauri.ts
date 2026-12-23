@@ -177,43 +177,54 @@ interface Queued {
   reject(reason: unknown): void;
 }
 
-const queued: Queued[] = [];
-let sending = false;
+type Queue = (command: string, args: Record<string, unknown>) => Promise<unknown>;
 
 // Each invoke is a request of its own, and nothing keeps two in order: a play that overtakes the
 // pause before it leaves Cuebo paused. So one goes only once the shell has answered the last.
-async function sendQueued(): Promise<void> {
-  if (sending) return;
-  sending = true;
-  for (let next = queued.shift(); next; next = queued.shift()) {
-    try {
-      next.resolve(await invoke(next.command, next.args));
-    } catch (reason) {
-      next.reject(reason);
+function createQueue(): Queue {
+  const queued: Queued[] = [];
+  let sending = false;
+  const sendQueued = async () => {
+    if (sending) return;
+    sending = true;
+    for (let next = queued.shift(); next; next = queued.shift()) {
+      try {
+        next.resolve(await invoke(next.command, next.args));
+      } catch (reason) {
+        next.reject(reason);
+      }
     }
-  }
-  sending = false;
+    sending = false;
+  };
+  return (command, args) =>
+    new Promise((resolve, reject) => {
+      queued.push({ command, args, resolve, reject });
+      void sendQueued();
+    });
 }
 
-function inOrder(command: string, args: Record<string, unknown>): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    queued.push({ command, args, resolve, reject });
-    void sendQueued();
-  });
-}
+const inOrder = createQueue();
+// Its own: a pause must not wait for the messages of a long track.
+const oscInOrder = createQueue();
 
 // Not awaited: a late or failed transport command must not hold up or break the interface.
 function send(command: string, args: Record<string, unknown>): void {
   inOrder(command, args).catch((reason) => console.error(command, reason));
 }
 
-async function callInOrder(command: string, args: Record<string, unknown>): Promise<void> {
+async function callIn<T>(queue: Queue, command: string, args: Record<string, unknown>): Promise<T> {
   try {
-    await inOrder(command, args);
+    return (await queue(command, args)) as T;
   } catch (reason) {
     throw toBackendError(reason);
   }
 }
+
+const callInOrder = (command: string, args: Record<string, unknown>) =>
+  callIn<void>(inOrder, command, args);
+
+const callOsc = <T>(command: string, args: Record<string, unknown>) =>
+  callIn<T>(oscInOrder, command, args);
 
 function ask<T>(command: string): Promise<T> {
   return call<T>(command);
@@ -256,12 +267,12 @@ const engine: AudioPort = {
   setNext: (next, endAction) => send("transport_set_next", { next, endAction }),
   stopChasing: () => send("engine_stop_chasing", {}),
   setOscEvents: (trackId, events) =>
-    call<{ refused: number }>("osc_set_events", { trackId, events }),
+    callOsc<{ refused: number }>("osc_set_events", { trackId, events }),
   onOscCommand: (handler) => subscribe("osc://command", handler),
   setTracks: (tracks) => send("engine_set_tracks", { tracks }),
   setLoop: (range) => callInOrder("engine_set_loop", { range }),
-  sendLoopState: (state) => call<void>("osc_send_loop_state", { state }),
-  sendStatus: (status) => call<void>("osc_send_status", { status }),
+  sendLoopState: (state) => callOsc<void>("osc_send_loop_state", { state }),
+  sendStatus: (status) => callOsc<void>("osc_send_status", { status }),
   watchMeters: (on) => call<void>("meter_watch", { on }),
   onMeters: (handler) =>
     subscribe<{ slots: SlotLevels[] }>("meter://levels", ({ slots }) => handler(slots)),
