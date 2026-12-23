@@ -61,6 +61,8 @@ builds of `main` come from CI.
   sent: see Settings > Timecode*.
 - Red notices no longer run off the bottom bar in a narrow window: they are cut short, and
   pointing at one shows all of its text.
+- Opening a `.cuebo` file that no longer exists, from the command line or the system, now
+  says so instead of doing nothing.
 
 ## [0.3.0] - 2026-12-22
 
