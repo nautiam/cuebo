@@ -2596,8 +2596,9 @@ struct SentNext {
 }
 
 impl SentNext {
+    /// The core waits at its start: told to, or with no music to play, nor any it knows to come.
     fn stands(&self) -> bool {
-        self.end != EndAction::PlayNext
+        self.end != EndAction::PlayNext || (self.music.is_none() && !self.coming)
     }
 }
 

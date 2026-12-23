@@ -482,6 +482,31 @@ fn stood_in_b() -> (Control, Renderer) {
 }
 
 #[test]
+fn a_seek_in_a_next_track_that_waits_for_its_first_decode_is_where_it_plays_from() {
+    for decoding in [false, true] {
+        let (mut control, mut renderer) = stood_in_b();
+        if decoding {
+            decoding_b(&mut control);
+        }
+        control.handle(Message::Seek(4, 30_000, 1));
+        render(&control, &mut renderer);
+        control.report();
+        if decoding {
+            b_decoded(&mut control);
+        }
+        render(&control, &mut renderer);
+        let now = control.link.shared.read().snapshot;
+        assert_eq!((now.status, now.seq), (Status::Playing, 4));
+        assert!(
+            (30_480..=30_960).contains(&now.position),
+            "{}",
+            now.position
+        );
+        assert!(control.music_sent, "b without its music");
+    }
+}
+
+#[test]
 fn a_seek_taken_in_the_track_before_is_not_kept_for_the_track_advanced_to() {
     let (mut control, mut renderer) = switched_into_coming_b(EndAction::Advance);
     control.sent_seq = 4;
