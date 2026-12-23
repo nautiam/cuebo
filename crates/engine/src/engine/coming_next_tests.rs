@@ -273,6 +273,17 @@ fn a_play_after_a_pause_the_core_has_not_taken_is_sent_when_a_coming_next_is_fol
     assert_plays_on_from(at, &control, &mut renderer);
 }
 
+/// The core has no music of "b" to play yet: it leaves that play aside, paused.
+#[test]
+fn a_pause_and_a_play_the_core_has_not_taken_play_on_when_a_coming_next_is_followed() {
+    let (mut control, mut renderer) = switched_into_coming_b(EndAction::PlayNext);
+    let at = control.link.shared.read().snapshot.position;
+    control.handle(Message::Pause(3, Instant::now()));
+    control.handle(Message::Play(4));
+    control.report();
+    assert_plays_on_from(at, &control, &mut renderer);
+}
+
 #[test]
 fn a_pause_then_a_play_before_a_next_with_its_music_is_followed_plays_on() {
     let (mut control, mut renderer) = switched_into_b(EndAction::PlayNext, true);

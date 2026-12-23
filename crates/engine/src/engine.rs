@@ -6370,9 +6370,12 @@ impl Control {
                 let applied = self.link.shared.read();
                 // Run on into it while its music came: the core is past its start already.
                 if sent.coming && self.runs_current(&applied) {
+                    // A pause it has not taken yet comes before this play; one sent without the
+                    // music would not play.
+                    let again = asked.is_some() || applied.commands < self.transport_sent;
                     self.attach_main(media, applied);
-                    // A pause it has not taken yet comes before this play.
-                    if let Some(seq) = asked {
+                    if play && again {
+                        let seq = self.sent_seq;
                         self.send(Command::Play { seq });
                     }
                 } else {
