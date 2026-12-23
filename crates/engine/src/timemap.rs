@@ -387,6 +387,11 @@ const MAX_RATE_ERROR: f64 = 0.01;
 /// callbacks come in bursts), sound was dropped and is heard from then on.
 const JUMP_NANOS: f64 = 20e6;
 
+/// The most a line may be off, `moved` ns of sound after the last look at it, before it jumps.
+pub fn jump_nanos(moved: f64) -> f64 {
+    (2.0 * moved).clamp(JUMP_NANOS, 5.0 * JUMP_NANOS)
+}
+
 /// A steady line through the anchors: the device's sample clock against the system clock.
 #[derive(Clone, Copy, Debug)]
 pub struct Smoother {
@@ -428,8 +433,7 @@ impl Smoother {
         let predicted = self.base_nanos + moved as f64 * self.nanos_per_sample;
         let error = at - predicted;
         self.base_position = anchor.position;
-        let jump = (2.0 * moved as f64 * self.nanos_per_sample).clamp(JUMP_NANOS, 5.0 * JUMP_NANOS);
-        if error.abs() > jump {
+        if error.abs() > jump_nanos(moved as f64 * self.nanos_per_sample) {
             self.base_nanos = at;
             return;
         }

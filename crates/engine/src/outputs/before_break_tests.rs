@@ -762,10 +762,14 @@ fn artnet_sends_the_last_frame_just_before_a_track_with_another_timecode() {
 fn mtc_sends_the_last_quarter_frame_just_before_a_track_with_another_timecode() {
     // A quarter frame each 400 samples.
     for b in [(FrameRate::F30, 900), (FrameRate::F25, 0)] {
-        runs_into_b::<MtcSchedule>(b, 4_800 + 2 * MS, |message| match message {
-            MtcMessage::Full(bytes) => bytes.to_vec(),
-            MtcMessage::Quarter(bytes) => bytes.to_vec(),
-        });
+        runs_into_b::<MtcSchedule>(b, 4_800 + 2 * MS, mtc);
+    }
+}
+
+fn mtc(message: &MtcMessage) -> Vec<u8> {
+    match message {
+        MtcMessage::Full(bytes) => bytes.to_vec(),
+        MtcMessage::Quarter(bytes) => bytes.to_vec(),
     }
 }
 
@@ -968,4 +972,84 @@ fn artnet_sends_no_frame_at_an_end_told_far_too_late() {
             },
         );
     }
+}
+
+/// A device renders 10 ms buffers 10 ms ahead, stalls for 700 ms after the 15th and plays on:
+/// when each packet went out, in ns from when that is heard.
+fn across_a_stall<S: Schedule>(track: S::Track, bytes: fn(&S::Packet) -> Vec<u8>) -> Vec<Sent> {
+    let epoch = Instant::now();
+    let now = move || epoch.elapsed().as_nanos() as u64;
+    let sent: Arc<Mutex<Vec<(u64, Vec<u8>)>>> = Arc::default();
+    let record = sent.clone();
+    let send = Box::new(move |packet: &S::Packet| {
+        record.lock().unwrap().push((now(), bytes(packet)));
+        Ok(())
+    });
+    let wait = Box::new(spin_sleep::sleep);
+    let sender = TimecodeSender::start_waiting::<S>("test", send, epoch, wait).unwrap();
+    let map = Arc::new(TimeMap::default());
+    sender.feed(Feed {
+        map: map.clone(),
+        engine_rate: SR,
+        track: Some(track),
+        offset_frames: 0,
+        loads: 1,
+        loaded: 1,
+        next: None,
+        runs_on: false,
+    });
+    let render = |from: u64, buffers: std::ops::Range<u64>| {
+        for buffer in buffers.clone() {
+            let at_nanos = from + (buffer - buffers.start) * 10_000_000;
+            let due = at_nanos.saturating_sub(10_000_000);
+            thread::sleep(Duration::from_nanos(due.saturating_sub(now())));
+            map.publish(Anchor {
+                position: buffer as i64 * 10 * MS,
+                at_nanos,
+                playing: true,
+                generation: 1,
+                loads: 1,
+            });
+            map.rendered_until(at_nanos + 10_000_000);
+        }
+    };
+    render(now() + 10_000_000, 0..15);
+    thread::sleep(Duration::from_millis(700));
+    let again = now() + 10_000_000;
+    render(again, 15..40);
+    thread::sleep(Duration::from_millis(20));
+    drop(sender);
+    let sent = std::mem::take(&mut *sent.lock().unwrap());
+    let from = |(at, packet)| (at as i64 - again as i64, packet);
+    sent.into_iter().map(from).collect()
+}
+
+/// All that was rendered before the stall went out during it: nothing more is due until the
+/// music is heard again, and then it goes on.
+fn waits_to_be_heard(what: &str, sent: &[Sent]) {
+    let early = |at: &i64| (-15_000_000..-500_000).contains(at);
+    let early = sent.iter().filter(|(at, _)| early(at)).count();
+    let after = sent.iter().filter(|(at, _)| *at >= 0).count();
+    assert!(
+        early == 0 && after > 0,
+        "{what}: {early} early, {after} after"
+    );
+}
+
+#[test]
+fn nothing_goes_out_in_a_burst_as_a_stalled_device_plays_on() {
+    let cues: Vec<_> = (0..200).map(|k| (5 * MS * i64::from(k), k)).collect();
+    for ms in [0, 200, -100] {
+        let sent = across_a_stall::<OscSchedule>(osc_off_by(ms, &cues), mark);
+        waits_to_be_heard(&format!("OSC {ms} ms"), &sent);
+        let marks: Vec<u8> = sent.iter().map(|(_, mark)| mark[0]).collect();
+        assert!(
+            marks.windows(2).all(|two| two[1] == two[0] + 1),
+            "{marks:?}"
+        );
+    }
+    let timecode = (FrameRate::F30, 0);
+    waits_to_be_heard("MTC", &across_a_stall::<MtcSchedule>(timecode, mtc));
+    let artnet = across_a_stall::<ArtnetSchedule>(timecode, |packet| packet.to_vec());
+    waits_to_be_heard("Art-Net", &artnet);
 }
