@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 use cuebo_engine::outputs::{DeviceRef, Devices, Health, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
-    ArtnetConfig, ArtnetTarget, DeviceInfo, EndAction, Engine, EngineEvent, Loader, Media,
-    MediaError, MediaInfo, MidiSink, MtcConfig, OpenDevice, OscDestination, OscEvent, OscOutState,
-    OscSink, PacketSink, Problem, Status, TrackSpec, TransportState,
+    ArtnetConfig, ArtnetTarget, DeviceInfo, EndAction, Engine, EngineEvent, Loader, LoopRange,
+    Media, MediaError, MediaInfo, MidiSink, MtcConfig, OpenDevice, OscDestination, OscEvent,
+    OscOutState, OscSink, PacketSink, Problem, Status, TrackSpec, TransportState,
 };
 use timecode::FrameRate;
 
@@ -309,6 +309,18 @@ impl Show {
         }
     }
 
+    /// False when they are not sent `within`, rather than failing.
+    fn reached_sent(&self, count: usize, within: Duration) -> bool {
+        let until = Instant::now() + within;
+        while self.sent.lock().unwrap().len() < count {
+            if Instant::now() >= until {
+                return false;
+            }
+            sleep(Duration::from_millis(1));
+        }
+        true
+    }
+
     fn marks(&self) -> Vec<u8> {
         let sent = self.sent.lock().unwrap();
         sent.iter().map(|(_, _, bytes)| bytes[0]).collect()
@@ -441,6 +453,123 @@ fn a_short_seek_back_sends_nothing_again() {
     show.seek(0.15);
     show.wait_sent(2);
     assert_eq!(show.marks(), [1, 2]);
+}
+
+/// Rounds of an A–B loop `ms` long, with a cue at A, in the middle, just before B, at B and past
+/// it: the first three once a round, in order, and no round without them.
+fn each_round_sends_its_cues(ms: u64, offset_ms: i32) {
+    rounds_send_their_cues(ms, offset_ms, || Engine::start_with(silence(), |_| {}));
+}
+
+fn rounds_send_their_cues(ms: u64, offset_ms: i32, engine: impl Fn() -> Engine) {
+    const A: f64 = 1.0;
+    let length = ms as f64 / 1e3;
+    let rounds = (1_500 / ms).max(4) as usize;
+    timed(|| {
+        let mut show = Show::on(engine(), &[offset_ms], vec![], false);
+        show.load(vec![
+            cue(A, 0, 1),
+            cue(A + length / 2.0, 0, 2),
+            cue(A + length - 0.005, 0, 3),
+            cue(A + length, 0, 8),
+            cue(A + length + 0.01, 0, 9),
+        ]);
+        show.engine.set_loop(Some(LoopRange {
+            track_id: "a".into(),
+            start_sample: at(A) as u64,
+            end_sample: at(A + length) as u64,
+        }));
+        show.wait(|state| state.loop_range.is_some());
+        show.seek(A);
+        show.play();
+        let all = show.reached_sent(
+            3 * rounds,
+            Duration::from_millis(ms * rounds as u64 + 1_000),
+        );
+        let marks = show.marks();
+        // A sender held up for long rounds behind sends the round it is in, not those it missed.
+        let worst = show.probe.worst();
+        if worst > Duration::from_millis(10) {
+            return vec![Timing::Stalled(format!("overslept 1 ms by {worst:?}"))];
+        }
+        let expected: Vec<u8> = [1, 2, 3].into_iter().cycle().take(marks.len()).collect();
+        if !all || marks != expected {
+            return vec![Timing::Off(format!(
+                "{ms} ms, offset {offset_ms}: {marks:?}"
+            ))];
+        }
+        let sent = show.sent.lock().unwrap();
+        let took = sent[3 * (rounds - 1)].0.at.duration_since(sent[0].0.at);
+        let played = took.as_secs_f64() / length;
+        // The first round of an early destination goes out as it plays, at A.
+        if (played - (rounds - 1) as f64).abs() > 0.5 {
+            return vec![Timing::Off(format!("{ms} ms: {rounds} rounds in {took:?}"))];
+        }
+        vec![Timing::Held]
+    });
+}
+
+#[test]
+fn a_loop_shorter_than_half_a_second_sends_its_cues_each_round() {
+    for ms in [40, 300, 450, 490] {
+        each_round_sends_its_cues(ms, 0);
+    }
+}
+
+/// Each buffer has two or more of its jumps.
+#[test]
+fn a_loop_shorter_than_a_buffer_sends_its_cues_each_round() {
+    for ahead in [1, 3] {
+        rounds_send_their_cues(40, 0, || on_big_buffers(4_096, ahead).0);
+    }
+}
+
+#[test]
+fn a_loop_longer_than_half_a_second_sends_its_cues_each_round() {
+    for ms in [510, 600] {
+        each_round_sends_its_cues(ms, 0);
+    }
+}
+
+#[test]
+fn a_short_loop_sends_its_cues_each_round_to_a_late_or_an_early_destination() {
+    for ms in [40, 300] {
+        for offset_ms in [100, -100] {
+            each_round_sends_its_cues(ms, offset_ms);
+        }
+    }
+}
+
+#[test]
+fn a_cue_added_in_a_short_loop_goes_out_once_a_round_from_then_on() {
+    timed(|| {
+        let mut show = Show::new(&[0], vec![], false);
+        let first = vec![cue(1.05, 0, 1), cue(1.2, 0, 3)];
+        show.load(first.clone());
+        show.engine.set_loop(Some(LoopRange {
+            track_id: "a".into(),
+            start_sample: at(1.0) as u64,
+            end_sample: at(1.3) as u64,
+        }));
+        show.wait(|state| state.loop_range.is_some());
+        show.seek(1.0);
+        show.play();
+        // Just after the first cue of the third round.
+        let before = show.reached_sent(5, WAIT);
+        let edited = [first, vec![cue(1.02, 0, 4), cue(1.12, 0, 2)]].concat();
+        show.engine.set_osc_events("a", edited);
+        let all = before && show.reached_sent(15, WAIT);
+        let marks = show.marks();
+        let worst = show.probe.worst();
+        if worst > Duration::from_millis(10) {
+            return vec![Timing::Stalled(format!("overslept 1 ms by {worst:?}"))];
+        }
+        let expected = [1, 3, 1, 3, 1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3];
+        if !all || marks[..15] != expected {
+            return vec![Timing::Off(format!("{marks:?}"))];
+        }
+        vec![Timing::Held]
+    });
 }
 
 #[test]

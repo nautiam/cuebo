@@ -125,6 +125,8 @@ builds of `main` come from CI.
   the music could jump there too.
 - Changing the offset or frame rate of a track just as the next one begins no longer stops
   the music.
+- An A–B loop shorter than half a second sends its cues over OSC each round. Before, they went out
+  in the first round only.
 
 ## [0.3.0] - 2026-12-22
 
