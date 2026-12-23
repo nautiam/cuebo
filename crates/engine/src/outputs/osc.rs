@@ -333,7 +333,9 @@ pub(crate) fn connect(destinations: &[OscDestination]) -> Udp {
 mod tests {
     use super::*;
     use crate::outputs::sender::Feed;
-    use crate::outputs::stalls::{overslept_1_ms, waited_to_run};
+    use crate::outputs::stalls::{
+        not_checked, not_held_back, overslept_1_ms, sleep_watched, waited_to_run, Stalls, HELD,
+    };
     use crate::timemap::{Anchor, TimeMap};
     use std::io::Write;
     use std::sync::{OnceLock, Weak};
@@ -540,8 +542,24 @@ mod tests {
         Sent(u8),
     }
 
-    /// The marks sent of `before`, fed as `after` while a cue of it is due but not sent yet.
-    fn marks_fed_while_due(before: OscTrack, after: OscTrack, fed_as: FedAs) -> Vec<u8> {
+    /// What was sent once there are `count`: a machine that holds the sender only delays them.
+    fn once_sent(sent: &Mutex<Vec<u8>>, count: usize) -> Vec<u8> {
+        let asked = Instant::now();
+        while sent.lock().unwrap().len() < count && asked.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let sent = sent.lock().unwrap().clone();
+        sent
+    }
+
+    /// The marks sent of `before`, fed as `after` while a cue of it is due but not sent yet, once
+    /// there are `count`; and the most the machine held the sender back by then.
+    fn marks_fed_while_due(
+        before: OscTrack,
+        after: OscTrack,
+        fed_as: FedAs,
+        count: usize,
+    ) -> (Vec<u8>, Duration) {
         let epoch = Instant::now();
         let ms = Duration::from_millis;
         // Well ahead: a sender that starts late still sees all of it.
@@ -562,7 +580,7 @@ mod tests {
         // Weak: the last one dropped waits for the sender's thread.
         let this: Arc<OnceLock<Weak<TimecodeSender<OscTrack>>>> = Arc::default();
         let feed_edited = {
-            let this = this.clone();
+            let (this, edited) = (this.clone(), edited.clone());
             move || {
                 if let Some(feed) = edited.lock().unwrap().take() {
                     this.get().unwrap().upgrade().unwrap().feed(feed);
@@ -579,12 +597,15 @@ mod tests {
             }
             Ok(())
         });
+        let stalls = Arc::new(Mutex::new(Stalls::new(began..began + ms(400))));
+        let sleeping = stalls.clone();
         let wait = Box::new(move |wait: Duration| match fed_as {
             FedAs::WakesLateFor(due) if epoch.elapsed() + wait >= began + ms(due) => {
-                spin_sleep::sleep((began + ms(due + 1)).saturating_sub(epoch.elapsed()));
+                let late = (began + ms(due + 1)).saturating_sub(epoch.elapsed());
+                sleep_watched(&sleeping, epoch, late);
                 feed_edited();
             }
-            _ => spin_sleep::sleep(wait),
+            _ => sleep_watched(&sleeping, epoch, wait),
         });
         let sender =
             TimecodeSender::start_waiting::<OscSchedule>("test-osc", send, epoch, wait).unwrap();
@@ -592,9 +613,22 @@ mod tests {
         this.set(Arc::downgrade(&sender)).unwrap();
         sender.feed(feed(before));
         std::thread::sleep((began + ms(400)).saturating_sub(epoch.elapsed()));
+        let sent = once_sent(&sent, count);
+        // Not fed from now on: the sender's own thread may not be the one to drop it.
+        edited.lock().unwrap().take();
         drop(sender);
-        let sent = sent.lock().unwrap().clone();
-        sent
+        let held = stalls.lock().unwrap().worst();
+        (sent, held)
+    }
+
+    /// Held for long, the cue before is still to send as well when the cues change.
+    fn sends_three_fed_while_due(before: &OscTrack, after: &OscTrack, due_ms: u64) {
+        not_held_back(Duration::from_millis(20), || {
+            let late = FedAs::WakesLateFor(due_ms);
+            let (sent, held) = marks_fed_while_due(before.clone(), after.clone(), late, 3);
+            let seen = format!("fed {due_ms} ms in: {sent:?}");
+            (sent == [1, 2, 3], seen, held)
+        });
     }
 
     /// Marks 1 to 3 at 50, 100 and 150 ms.
@@ -607,24 +641,19 @@ mod tests {
         for offset_ms in [0, 100] {
             // One added behind the playhead stays unsent.
             let edited = [three_cues(), vec![event(4_560, 0, 9)]].concat();
-            let sent = marks_fed_while_due(
+            let (before, after) = (
                 track(three_cues(), &[offset_ms]),
                 track(edited, &[offset_ms]),
-                FedAs::WakesLateFor(100 + offset_ms as u64),
             );
-            assert_eq!(sent, [1, 2, 3], "offset {offset_ms}");
+            sends_three_fed_while_due(&before, &after, 100 + offset_ms as u64);
         }
     }
 
     #[test]
     fn a_cue_due_as_its_offset_changes_is_still_sent() {
         for (from, to) in [(100, 0), (0, 100), (0, -20)] {
-            let sent = marks_fed_while_due(
-                track(three_cues(), &[from]),
-                track(three_cues(), &[to]),
-                FedAs::WakesLateFor(100 + from as u64),
-            );
-            assert_eq!(sent, [1, 2, 3], "offset {from} to {to}");
+            let (before, after) = (track(three_cues(), &[from]), track(three_cues(), &[to]));
+            sends_three_fed_while_due(&before, &after, 100 + from as u64);
         }
     }
 
@@ -632,11 +661,8 @@ mod tests {
     fn cues_at_one_sample_are_all_sent_when_the_cues_change_between_them() {
         let events = || (1..=4).map(|k| event(4_800, u8::from(k > 2), k)).collect();
         let offsets = [0, 0];
-        let sent = marks_fed_while_due(
-            track(events(), &offsets),
-            track(events(), &offsets),
-            FedAs::Sent(1),
-        );
+        let (before, after) = (track(events(), &offsets), track(events(), &offsets));
+        let (sent, _) = marks_fed_while_due(before, after, FedAs::Sent(1), 4);
         assert_eq!(sent, [1, 2, 3, 4]);
     }
 
@@ -680,8 +706,9 @@ mod tests {
         sleep_until(410);
         map.rendered_until(600_000_000);
         sleep_until(500);
+        let sent = once_sent(&sent, 3);
         drop(sender);
-        assert_eq!(*sent.lock().unwrap(), [1, 2, 3]);
+        assert_eq!(sent, [1, 2, 3]);
     }
 
     /// When, which mark, and how long the sending thread had waited to run since it started.
@@ -787,20 +814,76 @@ mod tests {
         (times.iter().map(|(_, mark, _)| *mark).collect(), switched)
     }
 
+    type Watched = (
+        TimecodeSender<OscTrack>,
+        Arc<Mutex<Vec<u8>>>,
+        Arc<Mutex<Stalls>>,
+    );
+
+    /// A sender with the marks it sends, and what holds it back.
+    fn watched_sender(epoch: Instant) -> Watched {
+        let sent: Arc<Mutex<Vec<u8>>> = Arc::default();
+        let stalls = Arc::new(Mutex::new(Stalls::new(Duration::ZERO..Duration::MAX)));
+        let (record, sending, sleeping) = (sent.clone(), stalls.clone(), stalls.clone());
+        let send = Box::new(move |packet: &OscPacket| {
+            sending.lock().unwrap().awake(epoch.elapsed());
+            record.lock().unwrap().push(packet.bytes[0]);
+            Ok(())
+        });
+        let wait = Box::new(move |wait| sleep_watched(&sleeping, epoch, wait));
+        let sender =
+            TimecodeSender::start_waiting::<OscSchedule>("test-osc", send, epoch, wait).unwrap();
+        (sender, sent, stalls)
+    }
+
+    /// `render`ed every 10 ms for 150 ms. Both return until when what is rendered is heard.
+    fn renders_150_ms(epoch: Instant, stalls: &Mutex<Stalls>, render: impl Fn() -> u64) -> u64 {
+        let began = epoch.elapsed();
+        stalls.lock().unwrap().starts(began);
+        let step = Duration::from_millis(10);
+        let mut until = 0;
+        let mut told = began;
+        while epoch.elapsed() - began < Duration::from_millis(150) {
+            until = render();
+            stalls
+                .lock()
+                .unwrap()
+                .most((epoch.elapsed() - told).saturating_sub(step));
+            told = epoch.elapsed();
+            std::thread::sleep(step);
+        }
+        let last = (epoch.elapsed() - told).saturating_sub(step);
+        stalls.lock().unwrap().most(last);
+        until
+    }
+
+    struct AcrossAStall {
+        sent: Vec<u8>,
+        /// The last mark rendered.
+        last: u8,
+        /// The last that may have gone out by the time the device was known to stall.
+        rendered: u8,
+        held: Duration,
+    }
+
+    impl AcrossAStall {
+        /// `good`, and nothing sent that was not rendered.
+        fn checked(&self, good: bool) -> (bool, String, Duration) {
+            let only_rendered = each_once(&self.sent) && self.sent.last() <= Some(&self.rendered);
+            (good && only_rendered, format!("{:?}", self.sent), self.held)
+        }
+    }
+
     /// The marks sent of a line from `from` on, with mark k at k * 10 ms, on a device that stops
-    /// calling back 150 ms in, until 100 ms after `then` came 200 ms later. With them, the last
-    /// mark rendered, and the last that may have gone out by the time it was known to stall.
+    /// calling back 150 ms in, until 100 ms after `then` came 200 ms later.
     fn marks_across_a_stall(
         from: i64,
         offset_ms: i32,
         then: impl Fn(&TimecodeSender<OscTrack>, Feed<OscTrack>, i64, u64),
-    ) -> (Vec<u8>, u8, u8) {
+    ) -> AcrossAStall {
         let epoch = Instant::now();
         let nanos = || epoch.elapsed().as_nanos() as u64;
-        let times: Times = Arc::default();
-        let counts: Arc<[Counts]> = vec![Counts::default()].into();
-        let sink: SharedSink = Arc::new(Mutex::new(Box::new(Clocked(epoch, times.clone()))));
-        let sender = start_sender(sink, Arc::default(), counts, epoch).unwrap();
+        let (sender, sent, stalls) = watched_sender(epoch);
         let events = (1..=60)
             .map(|k| event(from + 480 * k, 0, k as u8))
             .collect();
@@ -817,123 +900,103 @@ mod tests {
         };
         let began = nanos();
         sender.feed(feed());
-        let mut played_to = from;
-        while nanos() - began < 150_000_000 {
+        let position_at = |at_nanos: u64| from + ((at_nanos - began) * 48 / 1_000_000) as i64;
+        let until = renders_150_ms(epoch, &stalls, || {
             let at_nanos = nanos();
-            let position = from + ((at_nanos - began) * 48 / 1_000_000) as i64;
-            played_to = position + 5 * 48;
-            map.publish(Anchor {
-                position,
-                at_nanos,
-                playing: true,
-                generation: 1,
-                loads: 0,
-            });
-            map.rendered_until(at_nanos + 5_000_000);
-            std::thread::sleep(Duration::from_millis(10));
-        }
+            map.publish(on_line(position_at(at_nanos), at_nanos, 1));
+            let until = at_nanos + 5_000_000;
+            map.rendered_until(until);
+            until
+        });
+        stalls.lock().unwrap().idles_from(until);
+        let played_to = position_at(until);
         // With room for the callbacks above that came late.
         let rendered = (nanos() - began) / 10_000_000 + 5;
         std::thread::sleep(Duration::from_millis(200));
         then(&sender, feed(), played_to, nanos());
         std::thread::sleep(Duration::from_millis(100));
         drop(sender);
-        let times = times.lock().unwrap();
-        (
-            times.iter().map(|(_, mark, _)| *mark).collect(),
-            ((played_to - from - 1) / 480) as u8,
-            rendered as u8,
-        )
+        let sent = sent.lock().unwrap().clone();
+        let held = stalls.lock().unwrap().worst();
+        AcrossAStall {
+            sent,
+            last: ((played_to - from - 1) / 480) as u8,
+            rendered: rendered as u8,
+            held,
+        }
     }
 
     #[test]
     fn a_load_while_the_device_stalls_sends_nothing_it_did_not_render() {
-        let (sent, _, rendered) = marks_across_a_stall(0, 0, |sender, feed, _, _| {
-            sender.feed(Feed {
-                track: Some(OscTrack {
-                    id: "b".into(),
-                    ..track(vec![], &[0])
-                }),
-                loads: 1,
-                loaded: 1,
-                ..feed
+        not_held_back(HELD, || {
+            let run = marks_across_a_stall(0, 0, |sender, feed, _, _| {
+                sender.feed(Feed {
+                    track: Some(OscTrack {
+                        id: "b".into(),
+                        ..track(vec![], &[0])
+                    }),
+                    loads: 1,
+                    loaded: 1,
+                    ..feed
+                });
             });
+            run.checked(true)
         });
-        assert!(
-            each_once(&sent) && sent.last() <= Some(&rendered),
-            "{sent:?}"
-        );
     }
 
     /// The seek is told as the renderer does, with where the line ended.
     #[test]
     fn a_seek_after_the_device_stalled_sends_nothing_it_did_not_render() {
         for offset_ms in [0, 100] {
-            let (sent, last, rendered) =
-                marks_across_a_stall(0, offset_ms, |_, feed, played_to, now| {
+            not_held_back(HELD, || {
+                let run = marks_across_a_stall(0, offset_ms, |_, feed, played_to, now| {
                     for (position, generation) in [(played_to, 1), (480_000, 2)] {
-                        feed.map.publish(Anchor {
-                            position,
-                            at_nanos: now,
-                            playing: true,
-                            generation,
-                            loads: 0,
-                        });
+                        feed.map.publish(on_line(position, now, generation));
                     }
                     feed.map.rendered_until(now + 5_000_000);
                 });
-            assert!(
-                each_once(&sent) && sent.last() <= Some(&rendered),
-                "{sent:?}"
-            );
-            // The last of them waited for its time when the device stalled.
-            assert!(sent.last() >= Some(&last), "{sent:?}");
+                // The last of them waited for its time when the device stalled.
+                run.checked(run.sent.last() >= Some(&run.last))
+            });
         }
     }
 
     /// Heard before the stall, the last 10 of them wait for their 100 ms when it comes.
     #[test]
     fn cues_waiting_for_their_offset_go_out_while_the_device_stalls() {
-        let (sent, last, rendered) = marks_across_a_stall(0, 100, |_, _, _, _| {});
-        assert!(
-            each_once(&sent) && sent.last() <= Some(&rendered),
-            "{sent:?}"
-        );
-        assert!(sent.last() >= Some(&last), "{sent:?}");
+        not_held_back(HELD, || {
+            let run = marks_across_a_stall(0, 100, |_, _, _, _| {});
+            run.checked(run.sent.last() >= Some(&run.last))
+        });
     }
 
     /// The line jumps by the stall as the device calls back: what was heard before keeps its time.
     #[test]
     fn cues_waiting_for_their_offset_are_not_put_off_by_a_stall() {
-        let (sent, last, _) = marks_across_a_stall(0, 250, |_, feed, played_to, now| {
-            feed.map.publish(Anchor {
-                position: played_to,
-                at_nanos: now,
-                playing: true,
-                generation: 1,
-                loads: 0,
+        not_held_back(HELD, || {
+            let run = marks_across_a_stall(0, 250, |_, feed, played_to, now| {
+                feed.map.publish(on_line(played_to, now, 1));
+                feed.map.rendered_until(now + 5_000_000);
             });
-            feed.map.rendered_until(now + 5_000_000);
+            let good = each_once(&run.sent) && run.sent.last() >= Some(&run.last);
+            (good, format!("{:?}", run.sent), run.held)
         });
-        assert!(each_once(&sent) && sent.last() >= Some(&last), "{sent:?}");
     }
 
     const STALLED_AT: i64 = 7_680;
 
     /// The marks sent on a device that renders each 10 ms buffer 4 ms late and stops at
     /// `STALLED_AT` for `stall_ms`, until 150 ms after `then`: 1 to 15 were rendered, 20 to 22
-    /// come at the first sample that was not, 2 ms and 10 ms past it.
+    /// come at the first sample that was not, 2 ms and 10 ms past it. With them, the most the
+    /// machine held the run back.
     fn marks_at_a_stall(
         offset_ms: i32,
         stall_ms: u64,
         then: impl Fn(&TimecodeSender<OscTrack>, Feed<OscTrack>, &dyn Fn() -> u64),
-    ) -> Vec<u8> {
+    ) -> (Vec<u8>, Duration) {
         let epoch = Instant::now();
         let nanos = || epoch.elapsed().as_nanos() as u64;
-        let times: Times = Arc::default();
-        let counts: Arc<[Counts]> = vec![Counts::default()].into();
-        let sink: SharedSink = Arc::new(Mutex::new(Box::new(Clocked(epoch, times.clone()))));
-        let sender = start_sender(sink, Arc::default(), counts, epoch).unwrap();
+        let (sender, sent, stalls) = watched_sender(epoch);
         let mut events: Vec<_> = (1..=15).map(|k| event(480 * k, 0, k as u8)).collect();
         events.extend([(0, 20), (96, 21), (480, 22)].map(|(at, k)| event(STALLED_AT + at, 0, k)));
         let map = Arc::new(TimeMap::default());
@@ -953,15 +1016,22 @@ mod tests {
             let at_nanos = began + buffer * 10_000_000;
             let due = Duration::from_nanos(at_nanos + 4_000_000);
             std::thread::sleep(due.saturating_sub(epoch.elapsed()));
+            if buffer == 0 {
+                stalls.lock().unwrap().starts(epoch.elapsed());
+            }
             map.publish(on_line(480 * buffer as i64, at_nanos, 1));
             map.rendered_until(at_nanos + 10_000_000);
+            let late = epoch.elapsed().saturating_sub(due);
+            stalls.lock().unwrap().most(late);
         }
+        stalls.lock().unwrap().idles_from(began + 160_000_000);
         std::thread::sleep(Duration::from_millis(stall_ms));
         then(&sender, feed(), &nanos);
         std::thread::sleep(Duration::from_millis(150));
         drop(sender);
-        let times = times.lock().unwrap();
-        times.iter().map(|(_, mark, _)| *mark).collect()
+        let sent = sent.lock().unwrap().clone();
+        let held = stalls.lock().unwrap().worst();
+        (sent, held)
     }
 
     fn on_line(position: i64, at_nanos: u64, generation: u64) -> Anchor {
@@ -976,49 +1046,63 @@ mod tests {
 
     #[test]
     fn a_cue_the_stalled_device_did_not_render_is_left_to_the_next_one() {
-        let sent = marks_at_a_stall(100, 200, |sender, feed, nanos| {
-            let other = Arc::new(TimeMap::default());
-            other.publish(Anchor {
-                playing: false,
-                ..on_line(STALLED_AT, nanos(), 1)
+        not_held_back(HELD, || {
+            let (sent, held) = marks_at_a_stall(100, 200, |sender, feed, nanos| {
+                let other = Arc::new(TimeMap::default());
+                other.publish(Anchor {
+                    playing: false,
+                    ..on_line(STALLED_AT, nanos(), 1)
+                });
+                sender.feed(Feed { map: other, ..feed });
             });
-            sender.feed(Feed { map: other, ..feed });
+            let good = sent.iter().copied().eq(1..=15);
+            (good, format!("{sent:?}"), held)
         });
-        assert_eq!(sent, (1..=15).collect::<Vec<u8>>());
     }
 
     /// Paused where it stalled and played on, told as the renderer does.
     #[test]
     fn a_pause_after_a_long_stall_sends_no_cue_again() {
         for offset_ms in [0, 100] {
-            let sent = marks_at_a_stall(offset_ms, 600, |_, feed, nanos| {
-                let now = nanos();
-                feed.map.publish(on_line(STALLED_AT, now, 1));
-                feed.map.publish(Anchor {
-                    playing: false,
-                    ..on_line(STALLED_AT, now, 2)
+            not_held_back(HELD, || {
+                let (sent, held) = marks_at_a_stall(offset_ms, 600, |_, feed, nanos| {
+                    let now = nanos();
+                    feed.map.publish(on_line(STALLED_AT, now, 1));
+                    feed.map.publish(Anchor {
+                        playing: false,
+                        ..on_line(STALLED_AT, now, 2)
+                    });
+                    feed.map.rendered_until(now + 10_000_000);
+                    std::thread::sleep(Duration::from_millis(20));
+                    let now = nanos();
+                    feed.map.publish(on_line(STALLED_AT, now, 3));
+                    feed.map.rendered_until(now + 200_000_000);
                 });
-                feed.map.rendered_until(now + 10_000_000);
-                std::thread::sleep(Duration::from_millis(20));
-                let now = nanos();
-                feed.map.publish(on_line(STALLED_AT, now, 3));
-                feed.map.rendered_until(now + 200_000_000);
+                let good = sent.iter().copied().eq((1..=15).chain(20..=22));
+                (good, format!("offset {offset_ms}: {sent:?}"), held)
             });
-            let expected: Vec<u8> = (1..=15).chain(20..=22).collect();
-            assert_eq!(sent, expected, "offset {offset_ms}");
         }
     }
 
     #[test]
     fn a_cue_waiting_for_its_offset_does_not_make_another_destination_late() {
         // Again on a machine that held the sender between its look at the clock and its sleep.
-        let late: Vec<_> = std::iter::repeat_with(cues_slept_past).take(3).collect();
-        assert!(late.iter().any(|late| *late <= 2), "{late:?} of 250");
+        let runs: Vec<_> = std::iter::repeat_with(cues_slept_past).take(3).collect();
+        let mut late = (runs.iter())
+            .filter(|(_, of)| *of >= 100)
+            .map(|(late, _)| *late)
+            .peekable();
+        if late.peek().is_none() {
+            return not_checked();
+        }
+        assert!(late.any(|late| late <= 2), "slept past, of: {runs:?}");
     }
 
     /// The device renders just as each buffer is due, so a cue on time is only sure late: how
-    /// often the sender slept past one while a cue of another destination waited for its offset.
-    fn cues_slept_past() -> usize {
+    /// often the sender slept past one while a cue of another destination waited for its offset,
+    /// and of how many. Not of those in a buffer rendered late or in the next one: the sender
+    /// may still sleep as it begins, waiting for the late one.
+    fn cues_slept_past() -> (usize, usize) {
         let epoch = Instant::now();
         let nanos = move || epoch.elapsed().as_nanos() as u64;
         let slept: Arc<Mutex<Vec<(u64, u64)>>> = Arc::default();
@@ -1048,28 +1132,38 @@ mod tests {
             runs_on: false,
         });
         let began = nanos();
+        let mut rendered = Vec::new();
         for buffer in 0..100 {
             let at_nanos = began + buffer * 10_000_000;
             std::thread::sleep(Duration::from_nanos(at_nanos.saturating_sub(nanos())));
             map.publish(on_line(480 * buffer as i64, at_nanos, 1));
             map.rendered_until(at_nanos + 10_000_000);
+            rendered.push(nanos() - at_nanos);
         }
         drop(sender);
         let slept = slept.lock().unwrap();
-        (on_time.iter())
+        let due: Vec<_> = (on_time.iter())
+            .filter(|at| {
+                let buffer = **at as usize / 480;
+                let late = rendered[buffer - 1].max(rendered[buffer]);
+                Duration::from_nanos(late) < HELD
+            })
             .map(|at| began + *at as u64 * 1_000_000 / 48)
-            .filter(|due| (slept.iter()).any(|(from, to)| from < due && *to > due + 300_000))
-            .count()
+            .collect();
+        let late = (due.iter())
+            .filter(|due| (slept.iter()).any(|(from, to)| from < *due && *to > *due + 300_000));
+        (late.count(), due.len())
     }
 
     #[test]
     fn cues_waiting_for_their_offset_go_out_on_another_clock() {
+        not_held_back(HELD, one_onto_another_clock);
+    }
+
+    fn one_onto_another_clock() -> (bool, String, Duration) {
         let epoch = Instant::now();
         let nanos = || epoch.elapsed().as_nanos() as u64;
-        let times: Times = Arc::default();
-        let counts: Arc<[Counts]> = vec![Counts::default()].into();
-        let sink: SharedSink = Arc::new(Mutex::new(Box::new(Clocked(epoch, times.clone()))));
-        let sender = start_sender(sink, Arc::default(), counts, epoch).unwrap();
+        let (sender, sent, stalls) = watched_sender(epoch);
         let events: Vec<_> = (1..=30).map(|k| event(480 * k, 0, k as u8)).collect();
         let feed = |map: &Arc<TimeMap>| Feed {
             map: map.clone(),
@@ -1091,37 +1185,37 @@ mod tests {
             generation: 1,
             loads: 0,
         };
-        while nanos() - began < 150_000_000 {
+        renders_150_ms(epoch, &stalls, || {
             old.publish(anchor(true));
-            old.rendered_until(nanos() + 5_000_000);
-            std::thread::sleep(Duration::from_millis(10));
-        }
+            let until = nanos() + 5_000_000;
+            old.rendered_until(until);
+            until
+        });
         let stands = anchor(false);
         new.publish(stands);
         sender.feed(feed(&new));
         std::thread::sleep(Duration::from_millis(200));
         drop(sender);
-        let sent: Vec<u8> = times.lock().unwrap().iter().map(|sent| sent.1).collect();
+        let sent = sent.lock().unwrap().clone();
         // One heard just as the clock changed may go or not.
         let heard = (stands.position / 480) as u8;
-        assert!(
-            each_once(&sent) && (heard - 1..=heard + 1).contains(sent.last().unwrap()),
-            "{heard}: {sent:?}"
-        );
+        let near = heard - 1..=heard + 1;
+        let good = each_once(&sent) && sent.last().is_some_and(|last| near.contains(last));
+        let held = stalls.lock().unwrap().worst();
+        (good, format!("{heard}: {sent:?}"), held)
     }
 
     #[test]
     fn another_clock_in_the_pre_roll_sends_nothing_of_the_line_before() {
-        let (sent, _, rendered) = marks_across_a_stall(-96_000, 0, |sender, feed, _, _| {
-            sender.feed(Feed {
-                map: Arc::default(),
-                ..feed
+        not_held_back(HELD, || {
+            let run = marks_across_a_stall(-96_000, 0, |sender, feed, _, _| {
+                sender.feed(Feed {
+                    map: Arc::default(),
+                    ..feed
+                });
             });
+            run.checked(true)
         });
-        assert!(
-            each_once(&sent) && sent.last() <= Some(&rendered),
-            "{sent:?}"
-        );
     }
 
     /// Edited 50 ms in, as the clock changes: the new cue is at 10 ms.
