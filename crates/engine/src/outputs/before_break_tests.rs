@@ -35,6 +35,8 @@ struct Scene<S: Schedule> {
     after: Anchor,
     /// Loaded by the user 20 ms before the break is heard.
     load: Option<S::Track>,
+    /// A as edited 50 ms before the break is heard.
+    edited: Option<S::Track>,
 }
 
 /// The most the sender was held back near the break: a sleep woken late, or a wait to run.
@@ -118,6 +120,7 @@ impl<S: Schedule> Scene<S> {
             broken_at: nanos(end),
             after,
             load: None,
+            edited: None,
         }
     }
 
@@ -179,6 +182,13 @@ impl<S: Schedule> Scene<S> {
         // Fed past its start, A's first packets are gone.
         let fed = now().saturating_sub(began);
         stalls.lock().unwrap().most(Duration::from_nanos(fed));
+        if let Some(edited) = &self.edited {
+            let at = broken - 50_000_000;
+            thread::sleep(Duration::from_nanos(at.saturating_sub(now())));
+            sender.feed(feed(edited, 1, None));
+            let late = now().saturating_sub(at + 10_000_000);
+            stalls.lock().unwrap().most(Duration::from_nanos(late));
+        }
         if let Some(loaded) = &self.load {
             thread::sleep(Duration::from_nanos(
                 (broken - 20_000_000).saturating_sub(now()),
@@ -363,6 +373,18 @@ fn a_loop_sends_what_is_before_b_and_nothing_from_b_on() {
         ..scene
     };
     sends(&late, 2, &[1, 2]);
+}
+
+#[test]
+fn a_cue_added_before_b_is_sent_while_one_past_b_waits() {
+    let a = osc("a", &[(10 * MS, 1), (END + MS, 2)]);
+    let edited = osc("a", &[(10 * MS, 1), (END - 20 * MS, 3), (END + MS, 2)]);
+    let scene = Scene {
+        loop_end: Some(END),
+        edited: Some(edited),
+        ..Scene::new(a, END, after(0, 1))
+    };
+    sends(&scene, 2, &[1, 3]);
 }
 
 /// Every packet of A up to `end`, each once and before the switch, then B's first.

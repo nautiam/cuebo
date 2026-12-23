@@ -690,6 +690,22 @@ mod tests {
         assert!(marks.go_on(), "{:?}", marks.sent);
     }
 
+    /// Too far off to take the line before over, the new clock is held back until it is heard.
+    #[test]
+    fn a_clock_run_on_into_past_the_slack_waits_while_the_line_before_goes_on() {
+        for fed_again in [false, true] {
+            let Some(marks) = marks_across_a_run_on(50, 200, fed_again) else {
+                return;
+            };
+            // 100 ms of cues, all due at least 90 ms before the new clock is heard.
+            let due = marks.at_switch + 1..=marks.at_switch + 50;
+            let sent: Vec<u8> = (marks.sent.iter().copied())
+                .filter(|mark| due.contains(mark))
+                .collect();
+            assert_eq!(sent, due.collect::<Vec<u8>>(), "{:?}", marks.sent);
+        }
+    }
+
     #[test]
     fn a_clock_run_on_into_past_the_slack_starts_over() {
         let Some(marks) = marks_across_a_run_on(20, 0, false) else {

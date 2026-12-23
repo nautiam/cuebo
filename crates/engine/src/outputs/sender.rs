@@ -434,6 +434,7 @@ impl<S: Schedule> Run<S> {
                     .is_some_and(|(schedule, track)| schedule.refresh(track, heard));
                 if refreshed {
                     pending = None;
+                    parked = None;
                 }
             }
             fresh = false;
