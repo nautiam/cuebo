@@ -34,6 +34,8 @@ struct Scene<S: Schedule> {
     broken_at: u64,
     /// How long before it is heard the break is told, in ns; `None`: before A starts.
     told_ahead: Option<u64>,
+    /// A's last anchor, as in `line`, told with the break, and B of the loop from it on.
+    relooped: Option<((i64, u64), Option<i64>)>,
     after: Anchor,
     /// Loaded by the user 20 ms before the break is heard.
     load: Option<S::Track>,
@@ -77,11 +79,11 @@ impl Stalls {
         }
     }
 
-    fn slept(&mut self, asked: Duration, woke: Duration) {
+    fn slept(&mut self, asked: Duration, woke: Duration, queued: Option<Duration>) {
         if asked < self.near.end && woke > self.near.start {
             self.most(woke.saturating_sub(asked));
         }
-        self.seen = Some((woke, waited_to_run()));
+        self.seen = Some((woke, queued));
     }
 }
 
@@ -122,6 +124,7 @@ impl<S: Schedule> Scene<S> {
             loop_end: None,
             broken_at: nanos(end),
             told_ahead: None,
+            relooped: None,
             after,
             load: None,
             edited: None,
@@ -154,10 +157,10 @@ impl<S: Schedule> Scene<S> {
             let start = epoch.elapsed();
             sleeping.lock().unwrap().awake(start);
             spin_sleep::sleep(wait);
-            sleeping
-                .lock()
-                .unwrap()
-                .slept(start + wait, epoch.elapsed());
+            let queued = waited_to_run();
+            // Read last: what holds it back from the sleep's end on is counted as late.
+            let woke = epoch.elapsed();
+            sleeping.lock().unwrap().slept(start + wait, woke, queued);
         });
         let sender = TimecodeSender::start_waiting::<S>("test", send, epoch, wait).unwrap();
         let map = Arc::new(TimeMap::default());
@@ -171,15 +174,15 @@ impl<S: Schedule> Scene<S> {
             next,
             runs_on: false,
         };
-        for &(position, at) in &self.line {
-            let anchor = Anchor {
-                position,
-                at_nanos: began + at,
-                playing: true,
-                generation: 1,
-                loads: 1,
-            };
-            map.publish_in_loop(anchor, self.loop_end);
+        let on_line = |(position, at)| Anchor {
+            position,
+            at_nanos: began + at,
+            playing: true,
+            generation: 1,
+            loads: 1,
+        };
+        for &told in &self.line {
+            map.publish_in_loop(on_line(told), self.loop_end);
         }
         let next = self.next.clone().map(|b| (b, 2, 0));
         sender.feed(feed(&self.a, 1, next));
@@ -205,10 +208,17 @@ impl<S: Schedule> Scene<S> {
         if let Some(ahead) = self.told_ahead {
             thread::sleep(Duration::from_nanos((broken - ahead).saturating_sub(now())));
         }
+        if let Some((told, loop_end)) = self.relooped {
+            map.publish_in_loop(on_line(told), loop_end);
+        }
         map.publish(Anchor {
             at_nanos: broken,
             ..self.after
         });
+        if let Some(ahead) = self.told_ahead {
+            let late = now().saturating_sub(broken - ahead);
+            stalls.lock().unwrap().most(Duration::from_nanos(late));
+        }
         let after = (broken + 60_000_000).saturating_sub(now());
         thread::sleep(Duration::from_nanos(after));
         drop(sender);
@@ -421,10 +431,102 @@ fn a_pause_sends_what_is_heard_before_it_and_nothing_past_it() {
         loop_end: Some(END + 50 * MS),
         ..Scene::new(a.clone(), END, paused)
     };
-    sends(&in_a_loop, 2, &[1, 2]);
+    sends(&told_with_its_end(in_a_loop), 2, &[1, 2]);
+    let scene = Scene::new(a.clone(), END, paused);
+    sends(&told_with_its_end(late_callback_before(scene)), 2, &[1, 2]);
     let scene = Scene::new(a, END, paused);
-    sends(&scene, 2, &[1, 2]);
-    sends(&late_callback_before(scene), 2, &[1, 2]);
+    sends(&told_with_its_end(scene), 2, &[1, 2]);
+}
+
+/// As the renderer tells a pause: with where the line ended.
+fn told_with_its_end(scene: Scene<OscSchedule>) -> Scene<OscSchedule> {
+    Scene {
+        relooped: Some(((END, scene.broken_at), scene.loop_end)),
+        ..scene
+    }
+}
+
+fn standing(position: i64) -> Anchor {
+    Anchor {
+        playing: false,
+        ..after(position, 1)
+    }
+}
+
+/// `ms` late, or early: A's last buffer, told with its end.
+fn end_told_off_by(ms: i64, scene: Scene<OscSchedule>) -> Scene<OscSchedule> {
+    let off = |at: u64| at.saturating_add_signed(ms * 1_000_000);
+    Scene {
+        line: vec![(0, 0), (END / 2, off(nanos(END / 2)))],
+        broken_at: off(nanos(END)),
+        ..scene
+    }
+}
+
+#[test]
+fn a_cue_at_the_end_is_not_sent_when_the_track_stops_there() {
+    let a = osc("a", &[(END - 3 * MS, 1), (END, 2)]);
+    for ms in [0, 1, 3] {
+        for stands in [END, 0] {
+            let scene = Scene::new(a.clone(), END, standing(stands));
+            sends(&end_told_off_by(ms, scene), 1, &[1]);
+        }
+    }
+}
+
+#[test]
+fn a_cue_just_before_the_end_is_sent_when_the_track_stops_there_early() {
+    let a = osc("a", &[(END - MS / 2, 1), (END, 2)]);
+    let scene = Scene::new(a, END, standing(END));
+    sends(&end_told_off_by(-3, scene), 1, &[1]);
+}
+
+/// Heard at `END`, told on time, late and early; returning to the start, the playhead then stands
+/// where it was started from, near `END` or not.
+#[test]
+fn a_pause_sends_what_is_before_it_and_nothing_from_it_on() {
+    let a = osc("a", &[(END - MS / 2, 1), (END, 2), (END + 5 * MS, 3)]);
+    for ms in [0, 1, 3, -1, -3] {
+        let paused = nanos(END).saturating_add_signed(ms * 1_000_000);
+        for stands in [END, 0, END - 10 * MS, END + 10 * MS] {
+            let scene = Scene {
+                broken_at: paused,
+                ..Scene::new(a.clone(), END, standing(stands))
+            };
+            sends(&told_with_its_end(scene), 1, &[1]);
+        }
+    }
+}
+
+/// Told 1 ms late, 1 ms before B, with the jump: the sender never saw the loop before it.
+#[test]
+fn a_cue_at_b_is_not_sent_when_the_loop_came_with_its_jump() {
+    let a = osc("a", &[(END - 3 * MS, 1), (END, 2)]);
+    for before in [None, Some(END + 50 * MS)] {
+        let scene = Scene {
+            loop_end: before,
+            told_ahead: Some(3_000_000),
+            relooped: Some(((END - MS, nanos(END)), Some(END))),
+            broken_at: nanos(END + MS),
+            ..Scene::new(a.clone(), END, after(0, 1))
+        };
+        sends(&scene, 1, &[1]);
+    }
+}
+
+#[test]
+fn a_loop_turned_on_or_off_just_before_a_break_hides_nothing_before_it() {
+    let a = osc("a", &[(END - 3 * MS, 1), (END - MS, 2), (END + MS, 3)]);
+    let far = Some(END + 50 * MS);
+    for (before, then) in [(None, far), (far, None)] {
+        let scene = Scene {
+            loop_end: before,
+            told_ahead: Some(4_000_000),
+            relooped: Some(((END - 2 * MS, nanos(END - 2 * MS)), then)),
+            ..Scene::new(a.clone(), END, standing(END))
+        };
+        sends(&scene, 2, &[1, 2]);
+    }
 }
 
 #[test]

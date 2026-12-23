@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use thread_priority::{set_current_thread_priority, ThreadPriority};
 use timecode::FrameRate;
 
-use crate::timemap::{Anchor, InEffect, Smoother, TimeMap};
+use crate::timemap::{Anchor, Ended, InEffect, Smoother, TimeMap};
 
 /// Which packet goes out at which engine sample, for one track.
 pub(crate) trait Schedule: Send + 'static {
@@ -80,8 +80,10 @@ fn runs_on_heard<T>(feed: &Feed<T>, soon: Duration, playing: bool) -> bool {
 }
 
 const IDLE: Duration = Duration::from_millis(2);
-/// The longest sleep while a packet waits, so that a break is seen soon.
+/// How far ahead the map is read, so that a break is seen before it is heard.
 const LOOK: Duration = Duration::from_millis(4);
+/// The longest sleep while a packet waits: a break is seen with `SPARE_NANOS` left.
+const STEP: Duration = Duration::from_millis(3);
 /// Renders a device's lead is learned from: their median, which one stall does not move.
 const LEADS: usize = 8;
 const FAILURES: u32 = 3;
@@ -93,7 +95,7 @@ const LATE_MAX_MS: i64 = 150;
 /// What is before the end of a track or a loop goes out this long before its break at the latest,
 /// wherever the smoothed line puts it: room for a sleep to wake in.
 const SPARE_NANOS: u64 = 1_000_000;
-/// How far a clock run on into may be from the line before and still go on from it.
+/// How far a clock run on into may be from the line before and still be on it.
 const RUN_ON_SLACK_MS: i64 = 15;
 
 type SendPacket<P> = Box<dyn FnMut(&P) -> Result<(), String> + Send>;
@@ -439,19 +441,25 @@ impl<S: Schedule> Run<S> {
                 .filter(|seen| *seen != anchor.generation && !loading)
                 .and_then(|seen| feed.map.end_of(seen));
             loading = false;
-            if let (Some((last, Some(then))), Some(schedule)) = (broken, schedule.as_mut()) {
+            if let (
+                Some(Ended {
+                    last,
+                    loop_end,
+                    then: Some(then),
+                }),
+                Some(schedule),
+            ) = (broken, schedule.as_mut())
+            {
                 let break_at = then.at_nanos;
                 let told = position_at_break(last, then, feed.engine_rate);
-                // Where the line ends, and whether this break is that end: a switch played into
-                // and a loop's jump are told with the last anchor before them. A pause, a seek and
-                // a seek that lands in the next track are not, and their jitter would show.
+                // Where the line ends, and whether this break is that end: a stand, a switch played
+                // into and a loop's jump are told with the last anchor before them. A seek, also
+                // one that lands in the next track, is not, and its jitter would show.
                 let (end, at_end) = match switched {
                     Some((first, _)) if then.position == first => (Some(told), true),
                     Some(_) => (None, false),
-                    None => (
-                        stopped_at,
-                        stopped_at.is_some_and(|b| (told - b).abs() <= 1),
-                    ),
+                    None if !then.playing => (Some(told), true),
+                    None => (loop_end, loop_end.is_some_and(|b| (told - b).abs() <= 1)),
                 };
                 let mut waiting = match pending.take() {
                     Some((_, packet, position)) => position.map(|position| (position, packet)),
@@ -548,7 +556,7 @@ impl<S: Schedule> Run<S> {
             let at = scheduled.map_or(*at, |position| smoother.nanos_at(position));
             let now = self.epoch.elapsed().as_nanos() as u64;
             if at > now {
-                (self.wait)(Duration::from_nanos(at - now).min(LOOK));
+                (self.wait)(Duration::from_nanos(at - now).min(STEP));
                 continue;
             }
             // Not rendered yet, by more than this device's buffers are heard before they render: a

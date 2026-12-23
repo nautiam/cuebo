@@ -715,6 +715,7 @@ impl Renderer {
     /// `heard_at`: when the first frame of `out` reaches the listener, in nanoseconds from the
     /// engine's epoch.
     pub fn render(&mut self, out: &mut [f32], heard_at: u64) {
+        let (line, line_loads) = (self.core.snapshot(), self.loads);
         while let Some(command) = self.commands.try_pop() {
             self.applied += 1;
             match &command {
@@ -776,10 +777,23 @@ impl Renderer {
         // What is rendered now is heard the output delay later.
         let heard_at = wire + before.output_delay as u64 * 1_000_000_000 / rate;
         // A loop set behind the playhead does not stop it.
-        let loop_end = before
-            .loop_span
-            .map(|(_, b)| b)
-            .filter(|&b| before.position < b);
+        let loop_end = |at: Snapshot| at.loop_span.map(|(_, b)| b).filter(|&b| at.position < b);
+        if line.status == Status::Playing
+            && before.status != Status::Playing
+            && self.loads == line_loads
+        {
+            // Where the line ends: the stand after it may be back where it was started from.
+            self.shared.map.publish_in_loop(
+                Anchor {
+                    position: line.position,
+                    at_nanos: heard_at,
+                    playing: true,
+                    generation: line.generation,
+                    loads: self.loads,
+                },
+                loop_end(line),
+            );
+        }
         self.shared.map.publish_in_loop(
             Anchor {
                 position: before.position,
@@ -788,7 +802,7 @@ impl Renderer {
                 generation: before.generation,
                 loads: self.loads,
             },
-            loop_end,
+            loop_end(before),
         );
         self.core.render_heard(out, wire);
         if let Some(old) = self.core.take_released() {
@@ -8301,6 +8315,57 @@ mod tests {
             assert_eq!(applied.until, link.shared.map.heard_rendered_until());
             assert_eq!(applied.snapshot.position, (block as i64 + 1) * 1_000);
         }
+    }
+
+    /// The pause is told 3 ms late: where it was heard is still told with it, back at the start
+    /// or not.
+    #[test]
+    fn a_pause_tells_where_the_line_ended() {
+        for enabled in [false, true] {
+            let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+            push(&mut link, Command::ReturnToStart { seq: 1, enabled });
+            push(
+                &mut link,
+                Command::Load {
+                    seq: 2,
+                    track: Some(counted("t", 200_000)),
+                },
+            );
+            push(&mut link, Command::Play { seq: 3 });
+            let mut out = [0.0; 2 * BLOCK];
+            for block in 0..5 {
+                renderer.render(&mut out, block_heard(block));
+            }
+            let played = link.shared.map.read().generation;
+            push(&mut link, Command::Pause { seq: 4 });
+            let paused = block_heard(5) + 3_000_000;
+            renderer.render(&mut out, paused);
+            let ended = link.shared.map.end_of(played).unwrap();
+            let end = 5 * BLOCK as i64;
+            assert_eq!((ended.last.position, ended.last.at_nanos), (end, paused));
+            let then = ended.then.unwrap();
+            let stands = if enabled { 0 } else { end };
+            assert_eq!((then.position, then.playing), (stands, false));
+            assert_eq!(link.shared.map.read(), then);
+        }
+    }
+
+    #[test]
+    fn a_track_loaded_while_another_plays_is_not_told_on_its_line() {
+        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+        let load = |seq| Command::Load {
+            seq,
+            track: Some(counted("t", 200_000)),
+        };
+        push(&mut link, load(1));
+        push(&mut link, Command::Play { seq: 2 });
+        let mut out = [0.0; 2 * BLOCK];
+        renderer.render(&mut out, block_heard(0));
+        let played = link.shared.map.read().generation;
+        push(&mut link, load(3));
+        renderer.render(&mut out, block_heard(1));
+        let ended = link.shared.map.end_of(played).unwrap();
+        assert_eq!((ended.last.loads, ended.then.unwrap().loads), (1, 2));
     }
 
     /// Each block jumps back once in its middle: told rendered to its end, the map must already
