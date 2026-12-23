@@ -201,8 +201,24 @@ Things that need the project owner or real hardware before they can be settled:
 - An A–B loop of 2 seconds went round 104 times on the same build: each cue in the loop was
   sent once in every round, also the one on the last frame before B, and the timecode went
   back to A each time without a wrong frame (Art-Net and MTC). Still to try: LTC over the
-  jump, other lengths and frame rates, a cue in the last 4 ms before B, real receivers, and
-  Mac and Linux.
+  jump, other lengths and frame rates, real receivers, and Mac and Linux.
+- Cues in the last 10 ms before a track change, a stop, a Pause or B were tried by script on the
+  CI build of `f73e29d9`, with the build of `97fa450b`, from before the fix, as the control. On
+  the control, cues in the last 4 ms were lost before a change to the next track (30 of 144)
+  and before a track that waits (10 of 54); before a Pause (24 in 120 pauses) and before B, cues
+  were lost too, but never the first of those on one frame. On `f73e29d9` none was lost in
+  these. Before a stop at the end of a track neither build lost a cue, so that trial settles
+  nothing.
+- Pause and then Play within 40 ms, around a track change, was tried 141 times on `f73e29d9`.
+  Once in the 141, Play did nothing and Cuebo stayed paused at the start of the next track: most
+  likely the two commands changed places on their way to the engine; being fixed. Once, a cue
+  3 ms before the end of the track was not sent when Pause fell on its frame, a known limit. At
+  one of the 47 changes, in all three rounds, Art-Net did not send the label of a last frame
+  that lasts 1 ms, while its cue was sent.
+- The track of 10 minutes was played once more, on `f73e29d9`, without reading LTC: all 600 cues
+  once, MTC and Art-Net with every frame in order, and at most 34.8 ms between two Art-Net
+  packets, with the computer at 35 % CPU in the median. The longer intervals of the earlier
+  round did not come back; their cause is still not known.
 - Code signing: there is no certificate, so the installers warn on first run. It comes
   after 0.1.0.
 - Timecode in, OSC with a real console, the second and third audio device, and video on
