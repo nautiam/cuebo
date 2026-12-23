@@ -13,7 +13,7 @@ The full design, with the reasons, is the spec in
 |---|---|
 | 0. Hardware probe | The tool is built. Waiting for runs on real Windows and Mac hardware. |
 | 1A. Programming | Done in the code: projects, tracks, waveform (down to the samples at a deep zoom), cues and cue types, templates, CSV and TAB import and export, backups, settings, both languages, audio playback, timecode out, channel routing, level meters, the A–B loop, cue types per track, tracks up to 4 hours, the macOS menu bar and the new look. The audio has not yet been measured on real Windows, Mac or Linux hardware. |
-| 1B. Running a show | Done in the code: what a track does at its end, the next track read ahead, Show Mode. Not yet measured on real Windows, Mac or Linux hardware. Released in 0.1.0, a pre-release. |
+| 1B. Running a show | Done in the code: what a track does at its end, the next track read ahead, Show Mode. Tried by script on one Windows 11 computer (see [Open questions](#open-questions)); not yet with real receivers, nor on Mac or Linux. Released in 0.1.0, a pre-release. |
 | 2. Console export | In progress: follow-on cues and the audio file with LTC are done in the code. Reaper markers, the export to ChamSys MagicQ, grandMA2, grandMA3 and ETC Eos, and XML import from grandMA2 and grandMA3 are done in the code. Hog 4 and Avolites are not started. |
 | 3. Two-way sync | In progress: receiving timecode and chasing it, OSC in and out, reading LTC that is already in an audio file and three device slots are done in the code. A device that goes away is opened again by itself when it is plugged back in, done in the code (plan 22, part 1). Music on slots 2 and 3 is done in the code (plan 20). Running on while slot 1 is lost is done in the code too (plan 22, part 2). The rest is not started. |
 | 4. Video | Done in the code (plan 13): the video slots, the video area, the video window, the Notes Overlay and the engine's moment of hearing (`heardAtMs`). Audio in the extra slots, now **Media 2** and **Media 3**, is done in the code too (plan 18). Not yet tried on real hardware. |
@@ -42,7 +42,7 @@ the LTC decodes back without a wrong frame.
 | Settings, English and Vietnamese | Done: Cues, Tracks, Shortcuts, Backup, Audio Output, Timecode, OSC, Video, Language |
 | Installers for Windows, macOS and Linux | Built by CI, unsigned |
 | Audio playback | Done in the code; not yet measured on real Windows, Mac or Linux machines (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
-| Timecode out: LTC, MIDI Timecode, Art-Net | Done in the code; not yet measured on real Windows, Mac or Linux machines (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
+| Timecode out: LTC, MIDI Timecode, Art-Net | Done in the code; on one Windows 11 computer, a recorder on the same computer read all three back in tracks of 20 seconds, each frame following the one before (MTC over loopMIDI, Art-Net to `127.0.0.1`, LTC from the loopback of the computer's own output). Not yet measured with real receivers, nor on Mac or Linux (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
 | Channel routing on one audio device | Done in the code; not yet measured on real Windows, Mac or Linux machines (phase 0 and the [hardware checklist](hardware-checklist.md) are still to run) |
 | Cue types, cues on the waveform, the cue list, Timeline Breakdown | Done |
 | Reassigning the playback and cue keys | Done |
@@ -64,9 +64,9 @@ the LTC decodes back without a wrong frame.
 
 | Item | State |
 |---|---|
-| What happens at the end of a track: stop, play the next track, or go to it and wait; chosen for all tracks and for each track | Done in the code; not yet measured on real Windows, Mac or Linux machines |
-| The next track read ahead, so that the change has no gap | Done in the code; not yet measured on real Windows, Mac or Linux machines |
-| Show Mode, which locks the project during a show | Done |
+| What happens at the end of a track: stop, play the next track, or go to it and wait; chosen for all tracks and for each track | Done in the code; the three choices were tried by script on Windows 11; not yet with real receivers, nor on Mac or Linux |
+| The next track read ahead, so that the change has no gap | Done in the code; on Windows 11, the loopback of the computer's own output had no silence of 1 ms or more at the change; not yet measured on Mac or Linux |
+| Show Mode, which locks the project during a show | Done; tried by script on Windows 11, where every way to edit that was tried was refused (what is left is in [Open questions](#open-questions)) |
 | Project file version 2 (`endOfTrack`) | Done |
 | A *Release* workflow that builds the installers and makes a draft release when a tag is pushed | Done; run on the tag `v0.1.0`: its draft release has the six installers and `SHA256SUMS.txt` |
 | A log file (`cuebo.log`, with **Tools > Open Log Folder**) to attach to a problem report | Done in the code; not yet tried on real Windows, Mac or Linux machines |
@@ -93,7 +93,7 @@ it (see [`releasing.md`](releasing.md), *Before the first public release* and *A
 
 ## Phase 3: two-way sync
 
-- Receiving timecode (LTC, MIDI Timecode, Art-Net) and chasing it: done in the code (see [the user guide](user-guide.md#following-timecode-from-another-machine)); not yet tried with real equipment.
+- Receiving timecode (LTC, MIDI Timecode, Art-Net) and chasing it: done in the code (see [the user guide](user-guide.md#following-timecode-from-another-machine)); in a short trial on Windows 11, Cuebo locked to MTC at 30 fps that a script sent over loopMIDI, and chased it; not yet tried with real equipment.
 - Reading LTC that is already in an audio file: done in the code (see [the user guide](user-guide.md#files-with-ltc-already-in-them)); not yet tried on real files from a show.
 - OSC in and out, with OSC and command columns (plan 11, done in the code: see [the user guide](user-guide.md#osc-messages-from-the-cues-and-commands-from-other-machines)). Volume, Notes Overlay, save, ping and version commands, and the status messages (transport, volume, chase, A–B loop), are done in the code too; not yet tried with QLab or a console.
 - Several audio devices at once (plan 12): three device slots, where slots 2 and 3 play LTC with their own delay. Done in the code; not yet tried on real hardware. Music on slots 2 and 3 (plan 20): a **Play music** switch for each, a copy of slot 1 resampled to follow its clock, one **Slot N delay (ms)** for music and LTC, and an extra delay of every output when a slot is slower than slot 1. Done in the code; not yet tried on real hardware.
@@ -129,7 +129,10 @@ below is done in the code; none of it has been tried on real hardware yet.
 
 Left for after 0.1.0:
 
-- **Opening a `.cuebo` file with a double click**: done in the code; not yet tried. The
+- **Opening a `.cuebo` file with a double click**: done in the code; the double click itself
+  is not yet tried. On Windows 11, starting an unpacked build from the command line
+  with a file opened it, in the window already open when Cuebo was running, also with a
+  Vietnamese or a relative path; Cuebo asked first with unsaved changes or in Show Mode. The
   installers declare the file type (on Linux with a MIME type of its own,
   `application/x-cuebo-project`). Cuebo opens the file it is given, through the system's
   open event on macOS and from the command line on Windows and Linux, asking first about
@@ -159,16 +162,28 @@ Things that need the project owner or real hardware before they can be settled:
 - The three probe reports from real Windows and Mac machines.
 - On Windows, parts of the app have been operated in trials, through screen automation:
   adding tracks and cues, sending event lists to ETCnomad, sending MTC and opening an MTC
-  input over loopMIDI, and exporting audio files with LTC and reading them back. The app
+  input over loopMIDI, and exporting audio files with LTC and reading them back. Later
+  trials, on Windows 11, sent key and mouse events through the web view's developer tools
+  instead: the change of track and Show Mode (below), chasing MTC over loopMIDI, and the
+  notices when the MIDI port or the network interface of an output is gone. The app
   has not yet been operated by hand on macOS. In particular, the
   macOS *Quit* fix and the menu shortcuts are untested there, and so are Cmd+Option+L,
   Cmd+Option+P and Cmd+C, V, A, Z, which the macOS menu may take before the page does.
 - Cues, import, export, templates and backups were tried by hand in a browser page; the
   desktop build still needs a pass with real dialogs and files on each system.
-- The change from one track to the next, and Show Mode, have been tested in code but not
-  yet by hand on a built app: on the build, check that the music, LTC, MTC and Art-Net
-  carry on without a fault at the change, and that every way to edit is refused in Show
-  Mode.
+- The change from one track to the next was tried on a built app on Windows 11, by script,
+  with two tracks of 20 seconds: play the next track, go to it and wait, stop, and a change
+  of frame rate and offset (25 fps to 29.97 drop-frame). A recorder on the same computer read
+  the outputs. MTC, Art-Net and LTC went to the next track's timecode at the change, each OSC
+  cue came once, and the music had no gap. Still to try: LTC through a cable or a second
+  device, real receivers, longer tracks, three tracks or more, a pre-roll, a change while a
+  dialog is open, and Mac and Linux.
+- Show Mode was tried on the same build, by script: adding, moving, deleting, cutting and
+  pasting cues, editing the cells and the note, undo and redo, and adding, editing and moving
+  tracks were refused, and the saved file did not change. Play, Pause, choosing a track, OUT
+  and Mute LTC still worked. Still to try: dropping a file on the window, finding a missing
+  file, the LTC dialog, Media Line-Up, the A–B loop, the OSC and COMMAND cells, editing while
+  the music plays, and Mac and Linux.
 - Code signing: there is no certificate, so the installers warn on first run. It comes
   after 0.1.0.
 - Timecode in, OSC with a real console, the second and third audio device, and video on
