@@ -1133,8 +1133,9 @@ them takes Cuebo back to **Follow**, and **Mode** in the settings turns to **Fol
 Pause and any move of the playhead do the same: a click on the timeline, the keys that move
 the playhead, go to start or end, a jump to a cue, or the OSC commands
 `/cuebo/transport/goto`, `/cuebo/cue/goto` and `/cuebo/transport/stop`; such a move only
-stops the chase and does not move the playhead. Stopping a chase leaves the transport as it
-was: if the music was playing it plays on, from Cuebo's own clock. The next press of Play
+stops the chase and does not move the playhead. If you keep dragging, the playhead follows the
+mouse once the chase is off. Stopping a chase leaves the transport as it was: if the
+music was playing it plays on, from Cuebo's own clock. The next press of Play
 or Pause works as usual, so press it once more to stop the music. Choose **Chase** to chase
 again. The bottom bar says **Chasing** while it follows. A chase
 turns the [A–B loop](#ab-loop) off, and it stays off afterwards.

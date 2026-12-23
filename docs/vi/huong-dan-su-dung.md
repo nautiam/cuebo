@@ -1072,8 +1072,9 @@ Khi đang Chase, nút **Phát** và phím Space đổi thành **Thôi chạy the
 Cuebo về **Follow**, và **Chế độ** trong Cài đặt cũng chuyển sang **Follow**. Tạm dừng và mọi
 lần dời kim phát cũng vậy: bấm vào dòng thời gian, các phím dời kim phát, về đầu hay về cuối,
 nhảy tới một cue, hoặc các lệnh OSC `/cuebo/transport/goto`, `/cuebo/cue/goto` và
-`/cuebo/transport/stop`; lần dời đó chỉ làm thôi chạy theo, không dời kim phát. Thôi chạy theo
-không đổi trạng thái phát: nếu nhạc đang phát thì nó phát tiếp, theo đồng hồ của chính Cuebo.
+`/cuebo/transport/stop`; lần dời đó chỉ làm thôi chạy theo, không dời kim phát. Nếu bạn vẫn
+kéo tiếp thì khi đã thôi chạy theo, kim phát đi theo chuột. Thôi chạy theo không
+đổi trạng thái phát: nếu nhạc đang phát thì nó phát tiếp, theo đồng hồ của chính Cuebo.
 Lần bấm Phát hay Tạm dừng kế tiếp dùng như thường, nên bấm thêm một lần để dừng nhạc. Muốn
 chạy theo lại thì chọn **Chase**. Thanh dưới cùng ghi
 **Đang chạy theo** trong lúc chạy theo. Chase tắt [vòng lặp A–B](#vòng-lặp-ab), và sau đó
