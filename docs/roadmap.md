@@ -211,10 +211,13 @@ Things that need the project owner or real hardware before they can be settled:
   nothing.
 - Pause and then Play within 40 ms, around a track change, was tried 141 times on `f73e29d9`.
   Once in the 141, Play did nothing and Cuebo stayed paused at the start of the next track: most
-  likely the two commands changed places on their way to the engine; being fixed. Once, a cue
-  3 ms before the end of the track was not sent when Pause fell on its frame, a known limit. At
-  one of the 47 changes, in all three rounds, Art-Net did not send the label of a last frame
-  that lasts 1 ms, while its cue was sent.
+  likely the two commands changed places on their way to the engine. The same trial on a local
+  build with the fix `9d428e1c` ran 470 times: Play was never lost, and the play state that Cuebo
+  sends over OSC agreed with the timecode each time. A fault that came once in 141 may still
+  hide in 470. Once on each build, a cue 1 or 3 ms before the end of the track was not sent when
+  Pause fell on it or just after, a known limit. At one of the 47 changes, in 12 of the 13
+  rounds, Art-Net did not send the label of a last frame that lasts 1 ms; its cue was sent in
+  all but one of them.
 - The track of 10 minutes was played once more, on `f73e29d9`, without reading LTC: all 600 cues
   once, MTC and Art-Net with every frame in order, and at most 34.8 ms between two Art-Net
   packets, with the computer at 35 % CPU in the median. The longer intervals of the earlier
