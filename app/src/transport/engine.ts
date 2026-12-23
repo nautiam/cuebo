@@ -122,14 +122,17 @@ export function createEngineTransport(
     seq += 1;
     return seq;
   };
-  const anchorAt = (positionSamples: number) => {
-    anchor = { positionSamples, at: now() };
+  // Not heard before `heardAtMs`, as while the device stands: the playhead waits there until then.
+  const anchorAt = (positionSamples: number, heardAtMs?: number | null) => {
+    const wait = Math.max(0, (heardAtMs ?? 0) - Date.now());
+    anchor = { positionSamples, at: now() + wait };
   };
   // Held at the end: the engine says when playback stops.
   const guess = () =>
     holdAt ??
     Math.min(
-      anchor.positionSamples + Math.round(((now() - anchor.at) * state.sampleRate) / 1000),
+      anchor.positionSamples +
+        Math.round((Math.max(0, now() - anchor.at) * state.sampleRate) / 1000),
       last(),
     );
 
@@ -152,7 +155,7 @@ export function createEngineTransport(
     holdAt = null;
     pauseSeq = null;
     startedFrom = event.positionSamples;
-    anchorAt(event.positionSamples);
+    anchorAt(event.positionSamples, event.heardAtMs);
     hear(event);
     set({
       status: shownStatus(event),
@@ -175,7 +178,7 @@ export function createEngineTransport(
     }
     holdAt = null;
     pauseSeq = null;
-    anchorAt(event.positionSamples);
+    anchorAt(event.positionSamples, event.heardAtMs);
     hear(event);
     set({ status: event.status, positionSamples: event.positionSamples, driver });
   };
@@ -204,7 +207,7 @@ export function createEngineTransport(
         return;
       }
       holdAt = null;
-      anchorAt(event.positionSamples);
+      anchorAt(event.positionSamples, event.heardAtMs);
       set({ status: "playing", positionSamples: event.positionSamples });
       return;
     }
@@ -213,7 +216,7 @@ export function createEngineTransport(
       // Corrections under 10 ms are left alone, so the playhead neither shakes nor steps back.
       const off = Math.abs(event.positionSamples - guess());
       if (changed || off > state.sampleRate / 100) {
-        anchorAt(event.positionSamples);
+        anchorAt(event.positionSamples, event.heardAtMs);
         set({ status: "playing", positionSamples: event.positionSamples });
       } else {
         set({});

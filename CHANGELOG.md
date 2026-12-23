@@ -141,6 +141,9 @@ builds of `main` come from CI.
   in the first round only.
 - A cue already heard and waiting for its OSC destination's offset still goes out when that offset
   is lowered in the middle of a song. Before, it was never sent.
+- While an audio device stands or is slow to begin, the playhead waits where the music will come
+  in, and a video holds that frame. Before, the playhead ran on and jumped back at each report, in
+  a chase above all, and a video could go back a little when the music began.
 
 ## [0.3.0] - 2026-12-22
 

@@ -92,6 +92,20 @@ test("heardAtMs wins over the time of arrival", () => {
   expect(target(state, 1_000_200)).toEqual({ kind: "frame", seconds: 10.2, playing: true });
 });
 
+test("a position not heard yet holds its frame until it is", () => {
+  const ahead = input(10, { heardAtMs: 1_000_150 });
+  expect(target(ahead, 1_000_000)).toEqual({ kind: "frame", seconds: 10, playing: false });
+  expect(target(ahead, 1_000_120)).toEqual({ kind: "frame", seconds: 10, playing: false });
+  expect(target(ahead, 1_000_150)).toEqual({ kind: "frame", seconds: 10, playing: true });
+  expect(target(ahead, 1_000_250)).toEqual({ kind: "frame", seconds: 10.1, playing: true });
+});
+
+test("a position a few milliseconds ahead of its moment plays on", () => {
+  // The playhead of the page may run up to 10 ms ahead of the line heard.
+  const near = input(10, { heardAtMs: 1_000_010 });
+  expect(target(near, 1_000_000)).toEqual({ kind: "frame", seconds: 9.99, playing: true });
+});
+
 test("an unknown video length does not hold the last frame", () => {
   expect(target(input(70), 1_000_000, 0, null)).toEqual({
     kind: "frame",

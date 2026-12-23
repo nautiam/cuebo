@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import {
   type AudioPort,
   DEFAULT_SETTINGS,
@@ -890,6 +890,31 @@ test("the playhead follows a chase that moves it while it stands, with no new se
   fake.transport.play();
   expect(fake.transport.getState()).toMatchObject({ status: "starting", positionSamples: 4800 });
 });
+
+test.each(["chase", "app"] as const)(
+  "the playhead stands at a position not heard yet, driven by %s",
+  (driver) => {
+    vi.spyOn(Date, "now").mockImplementation(() => 1_000_000 + clock);
+    const fake = setup();
+    fake.transport.seek(0);
+    fake.transport.play();
+    fake.emit({ status: "playing", positionSamples: 4800, driver, heardAtMs: 1_000_000 });
+    // The device stands: every report tells the place the music comes back at, and when.
+    const seen: number[] = [];
+    for (clock = 50; clock < 250; clock += 10) {
+      if (clock % 50 === 0) {
+        fake.emit({ status: "playing", positionSamples: 9600, driver, heardAtMs: 1_000_250 });
+      }
+      fake.transport.tick();
+      seen.push(fake.transport.getState().positionSamples);
+    }
+    expect(new Set(seen)).toEqual(new Set([9600]));
+    clock = 300;
+    fake.transport.tick();
+    expect(fake.transport.getState().positionSamples).toBe(12000);
+    vi.mocked(Date.now).mockRestore();
+  },
+);
 
 const savedMode = () => useSettings.getState().settings.timecodeIn.mode;
 

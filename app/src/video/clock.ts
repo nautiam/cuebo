@@ -9,6 +9,9 @@ const LAST_FRAME_MARGIN = 0.001;
 /** A video held still may be this far from its frame before it is moved. */
 const STILL_TOLERANCE_SECONDS = 0.02;
 
+/** A position heard later than this is still to come: its frame is held until then. */
+const NOT_HEARD_YET_MS = 20;
+
 /** What the engine last said about the music, and when it was heard (ms since the Unix epoch). */
 export interface VideoClockInput {
   status: "stopped" | "starting" | "playing" | "paused";
@@ -42,13 +45,10 @@ export function videoTarget(
 ): VideoTarget {
   if (!(state.sampleRate > 0)) return { kind: "black" };
   const heard = state.positionSamples / state.sampleRate;
-  const music = Math.min(
-    state.status === "playing"
-      ? heard + (nowMs - (state.heardAtMs ?? state.receivedAtMs)) / 1000
-      : heard,
-    trackSeconds,
-  );
-  if (!Number.isFinite(music)) return { kind: "black" };
+  const sinceMs = nowMs - (state.heardAtMs ?? state.receivedAtMs);
+  const plays = state.status === "playing" && !(sinceMs < -NOT_HEARD_YET_MS);
+  const music = Math.min(plays ? heard + sinceMs / 1000 : heard, trackSeconds);
+  if (!Number.isFinite(music + sinceMs)) return { kind: "black" };
   // Stopped at the very start, nothing has played yet; a video that starts before the music
   // shows the frame the music will start on.
   if (state.status === "stopped" && state.positionSamples === 0 && offsetSeconds >= 0) {
@@ -60,7 +60,7 @@ export function videoTarget(
     return { kind: "frame", seconds: videoSeconds - LAST_FRAME_MARGIN, playing: false };
   }
   const ended = music >= trackSeconds;
-  return { kind: "frame", seconds, playing: state.status === "playing" && !ended };
+  return { kind: "frame", seconds, playing: plays && !ended };
 }
 
 /** What to do to the video element so that it follows `target`; pure, the caller keeps `streak`. */
