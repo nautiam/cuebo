@@ -1836,6 +1836,29 @@ fn a_play_waiting_for_the_music_is_dropped_when_the_signal_goes() {
     assert!(!played_after(&events, lost), "the chase's play came late");
 }
 
+#[test]
+fn a_play_a_chase_took_over_is_answered_when_the_signal_goes_as_the_music_comes() {
+    let open = Arc::new(AtomicBool::new(false));
+    let (engine, _) = start_loading(gated(open.clone()));
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    engine.play(2);
+    wait_until("the play waiting", 2.0, || engine.state().play_pending);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("locked", 2.0, || locked(&engine));
+    sleep(Duration::from_millis(200));
+    sender.go_quiet(None);
+    open.store(true, Ordering::SeqCst);
+    wait_until("seq 2 answered", DECODED, || engine.state().seq >= 2);
+    wait_until("no signal", 3.0, || {
+        engine
+            .status()
+            .timecode_in
+            .is_some_and(|status| status.state == ChaseState::NoSignal)
+    });
+    wait_until("paused", 1.0, || engine.state().status != Status::Playing);
+    assert!(!engine.state().play_pending);
+}
+
 /// A source that says when it is dropped, as a socket frees its port.
 struct Bound(Source, Arc<AtomicBool>);
 
@@ -2251,4 +2274,55 @@ fn a_track_loaded_while_the_timecode_stands_is_held_at_it_too() {
     wait_until("b held", 3.0, || {
         engine.state().track_id.as_deref() == Some("b") && stands_at(&engine, 100)
     });
+}
+
+/// Its music reads again: the first place asked is as old as the read is long.
+fn edited_while_chased(reads_for: u64) {
+    let open = Arc::new(AtomicBool::new(true));
+    let (engine, _events, _late) = start_late(Duration::from_millis(40), gated(open.clone()));
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+    sleep(Duration::from_secs(1));
+    let before = lag(&engine, &sender);
+    assert!(before.abs() < 0.5, "{before} frames off before the edit");
+
+    open.store(reads_for == 0, Ordering::SeqCst);
+    let edited = TrackSpec {
+        ltc_channels: vec![1],
+        ..track("a", START)
+    };
+    engine.edit(2, edited, None, None);
+    sleep(Duration::from_millis(reads_for));
+    open.store(true, Ordering::SeqCst);
+    wait_until("playing again", 5.0, || {
+        let state = engine.state();
+        state.seq >= 2 && state.status == Status::Playing
+    });
+    let again = Instant::now();
+    let mut lags = Vec::new();
+    for at in [100, 200, 300, 400, 500, 700, 1000, 2000, 3000] {
+        sleep((again + Duration::from_millis(at)).saturating_duration_since(Instant::now()));
+        lags.push((at, (lag(&engine, &sender) * 10.0).round() / 10.0));
+    }
+    println!("read for {reads_for} ms: (ms after play, frames off) {lags:?}");
+    assert!(
+        lags.iter().all(|(_, off)| off.abs() < 0.5),
+        "read for {reads_for} ms: {lags:?}"
+    );
+}
+
+#[test]
+fn an_edit_whose_music_reads_for_60_ms_plays_on_the_timecode() {
+    on_time(|| edited_while_chased(60));
+}
+
+#[test]
+fn an_edit_whose_music_reads_for_120_ms_plays_on_the_timecode() {
+    on_time(|| edited_while_chased(120));
+}
+
+#[test]
+fn an_edit_whose_music_reads_for_400_ms_plays_on_the_timecode() {
+    on_time(|| edited_while_chased(400));
 }

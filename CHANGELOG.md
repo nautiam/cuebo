@@ -152,6 +152,8 @@ builds of `main` come from CI.
   show it. An Art-Net timecode packet could be lost the same way.
 - A cue or a timecode frame right at a pause, a seek or the end of a song is no longer sent when the
   audio device reports its last buffers more than 4 ms late.
+- Changing a track's music or LTC channel during a chase brings it back right on the timecode.
+  Before, it came back up to 0.16 s late, for half a second or for the rest of the run.
 
 ## [0.3.0] - 2026-12-22
 
