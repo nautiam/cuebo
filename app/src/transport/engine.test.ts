@@ -847,6 +847,21 @@ test("a chase event of an unknown track leaves the shown track but applies the d
   expect(fake.transport.getState()).toMatchObject({ trackId: "a", driver: "app" });
 });
 
+test("the playhead follows a chase that moves it while it stands, with no new seq", () => {
+  const fake = setup();
+  fake.transport.seek(500);
+  for (const status of ["stopped", "paused"] as const) {
+    for (const positionSamples of [19200, 96000, 4800]) {
+      fake.emit({ seq: 0, status, positionSamples, driver: "chase" });
+      expect(fake.transport.getState()).toMatchObject({ status, positionSamples });
+    }
+  }
+  // With the chase off, it plays from there.
+  fake.emit({ seq: 0, status: "paused", positionSamples: 4800, driver: "app" });
+  fake.transport.play();
+  expect(fake.transport.getState()).toMatchObject({ status: "starting", positionSamples: 4800 });
+});
+
 const savedMode = () => useSettings.getState().settings.timecodeIn.mode;
 
 const chasing = () => {

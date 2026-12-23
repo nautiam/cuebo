@@ -112,6 +112,11 @@ builds of `main` come from CI.
   track before.
 - Chase turned on just as the next track begins stands and plays at the timecode in that next
   track. It could stay at the track's start, or play a few frames off for a moment.
+- While chasing, the playhead in the window moves to the timecode when that is moved with the
+  track stopped or paused. Before, the window kept the old place until the track played.
+- Chase turned off and on again goes back to the timecode even when that has not moved since, and
+  so does another track loaded while chasing. Before, the track stayed where it was until the
+  timecode moved.
 
 ## [0.3.0] - 2026-12-22
 

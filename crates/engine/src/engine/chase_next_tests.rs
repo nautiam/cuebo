@@ -133,3 +133,26 @@ fn a_chase_seek_for_the_track_before_is_put_right_in_the_next_and_teaches_no_lea
         assert!(chase.learnt && chase.lead < 0.15, "{end:?}: {}", chase.lead);
     }
 }
+
+/// No later than its pause: the window would show the playhead where that landed, then jump.
+#[test]
+fn where_a_chase_holds_a_playing_track_is_told_right_after_its_pause() {
+    let (mut control, mut renderer) = switched(EndAction::PlayNext, true);
+    let told: Arc<Mutex<Vec<(Status, i64)>>> = Arc::default();
+    let sink = told.clone();
+    control.events = Box::new(move |event| {
+        if let EngineEvent::Transport(state) = event {
+            let mut told = sink.lock().unwrap();
+            told.push((state.status, state.position_samples));
+        }
+    });
+    let from = Instant::now();
+    chase(&mut control, 10, None);
+    stands(&mut control, &mut renderer);
+    let took = from.elapsed();
+    assert_eq!(
+        told.lock().unwrap().last(),
+        Some(&(Status::Paused, 19_200)),
+        "after {took:?}"
+    );
+}
