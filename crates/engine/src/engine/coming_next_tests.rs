@@ -33,7 +33,7 @@ fn switched_into_coming_b(end: EndAction) -> (Control, Renderer) {
     let (mut control, renderer) = switched_into_b(end, false);
     let number = control.nexts.back().unwrap().number;
     // As the decode's end does: the Next goes again, now with its music.
-    control.next.as_mut().unwrap().cached = b_cached(&control);
+    control.next.as_mut().unwrap().cached = cached(&control, &spec("b", 96_000));
     control.send_next();
     assert!(control
         .nexts
@@ -42,17 +42,22 @@ fn switched_into_coming_b(end: EndAction) -> (Control, Renderer) {
     (control, renderer)
 }
 
-fn b_cached(control: &Control) -> Option<Cached> {
+fn cached(control: &Control, spec: &TrackSpec) -> Option<Cached> {
+    let frames = to_engine(spec.frames as i64, spec.sample_rate, control.engine_rate);
     Some(Cached {
-        source: spec("b", 96_000).source().unwrap(),
+        source: spec.source().unwrap(),
         engine_rate: control.engine_rate,
-        file_rate: 48_000,
-        media: media(96_000),
+        file_rate: spec.sample_rate,
+        media: media(frames as u64),
     })
 }
 
 /// "a" plays into "b", sent with its music or, without, as coming; that switch is not followed yet.
 fn switched_into_b(end: EndAction, with_music: bool) -> (Control, Renderer) {
+    switched_into(spec("b", 96_000), end, with_music)
+}
+
+fn switched_into(b: TrackSpec, end: EndAction, with_music: bool) -> (Control, Renderer) {
     let (mut control, mut renderer, _) = control_on_hand();
     // This core counts from its own first command, not from those the silent clock got.
     control.commands_sent = 0;
@@ -63,9 +68,9 @@ fn switched_into_b(end: EndAction, with_music: bool) -> (Control, Renderer) {
     control.view = Some(view.clone());
     control.send_load(Some(view), Some(media(24_000)), true);
     control.send(Command::Play { seq: 2 });
-    let cached = b_cached(&control).filter(|_| with_music);
+    let cached = cached(&control, &b).filter(|_| with_music);
     control.next = Some(NextTrack {
-        spec: spec("b", 96_000),
+        spec: b,
         end,
         kept: None,
         cached,
@@ -448,6 +453,34 @@ fn a_seek_in_the_track_before_leaves_the_track_advanced_to_at_its_start() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// 1001 samples at 44.1 kHz are 1089.5 at the core's rate: it starts at -1090.
+#[test]
+fn a_track_put_back_at_its_start_stands_on_the_first_sample_of_its_pre_roll() {
+    let b = TrackSpec {
+        sample_rate: 44_100,
+        pre_roll_samples: 1_001,
+        ..spec("b", 96_000)
+    };
+    let (mut control, mut renderer) = switched_into(b, EndAction::Advance, true);
+    assert_eq!(control.link.shared.read().snapshot.position, -1_090);
+    let told = told_of_b(&mut control);
+    control.sent_seq = 4;
+    control.seek_to(20_000);
+    render(&control, &mut renderer);
+    control.report();
+    assert_is((Status::Stopped, -1_090, 4), &control, &mut renderer);
+    control.report();
+    assert_eq!(*told.lock().unwrap(), [(Status::Stopped, -1_001)]);
+}
+
+/// "b" is to play on, but stands: its first decode was not in when "a" ended.
+fn stood_in_b() -> (Control, Renderer) {
+    let (mut control, renderer) = switched_into_coming_b(EndAction::Advance);
+    let sent = control.nexts.front_mut().unwrap();
+    (sent.end, sent.coming) = (EndAction::PlayNext, false);
+    (control, renderer)
+}
+
 #[test]
 fn a_seek_taken_in_the_track_before_is_not_kept_for_the_track_advanced_to() {
     let (mut control, mut renderer) = switched_into_coming_b(EndAction::Advance);
@@ -461,9 +494,7 @@ fn a_seek_taken_in_the_track_before_is_not_kept_for_the_track_advanced_to() {
 /// Played on into before its first decode was in, "b" stands too, until it loads.
 #[test]
 fn a_seek_taken_in_the_track_before_is_not_kept_for_a_track_played_on_into() {
-    let (mut control, mut renderer) = switched_into_coming_b(EndAction::Advance);
-    let sent = control.nexts.front_mut().unwrap();
-    (sent.end, sent.coming) = (EndAction::PlayNext, false);
+    let (mut control, mut renderer) = stood_in_b();
     control.sent_seq = 4;
     control.seek = Some((control.current, 20_000, 20_000));
     control.report();
