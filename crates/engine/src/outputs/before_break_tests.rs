@@ -1003,10 +1003,10 @@ fn artnet_sends_no_frame_at_an_end_told_far_too_late() {
 fn across_a_stall<S: Schedule>(track: S::Track, bytes: fn(&S::Packet) -> Vec<u8>) -> Vec<Sent> {
     let epoch = Instant::now();
     let now = move || epoch.elapsed().as_nanos() as u64;
-    let sent: Arc<Mutex<Vec<(u64, Vec<u8>)>>> = Arc::default();
+    let sent: Arc<Mutex<Vec<Sent>>> = Arc::default();
     let record = sent.clone();
     let send = Box::new(move |packet: &S::Packet| {
-        record.lock().unwrap().push((now(), bytes(packet)));
+        record.lock().unwrap().push((now() as i64, bytes(packet)));
         Ok(())
     });
     let wait = Box::new(spin_sleep::sleep);
@@ -1044,7 +1044,7 @@ fn across_a_stall<S: Schedule>(track: S::Track, bytes: fn(&S::Packet) -> Vec<u8>
     thread::sleep(Duration::from_millis(20));
     drop(sender);
     let sent = std::mem::take(&mut *sent.lock().unwrap());
-    let from = |(at, packet)| (at as i64 - again as i64, packet);
+    let from = |(at, packet)| (at - again as i64, packet);
     sent.into_iter().map(from).collect()
 }
 
