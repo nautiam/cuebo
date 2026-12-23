@@ -35,9 +35,10 @@ The tolerances are the ones in the design (section 6 of the
 On 2026-12-23, parts of this list were tried on one Windows 11 computer. The app was driven mostly
 by script through the web view's developer tools, and the outputs were read on the same computer.
 No console, cable, MIDI interface or second audio device was used, so every box below stays
-empty: each check still needs its run. The last five rows were tried on the CI build of
-`97fa450b`, except the missing file, which was tried on a local build with the fix
-`fd10db51`.
+empty: each check still needs its run. The rows from *Long run* to the missing file were tried
+on the CI build of `97fa450b`, except the missing file, which was tried on a local build with
+the fix `fd10db51`. The last rows were tried on the CI build of `f73e29d9`; where they name a
+control, the same script also ran on `97fa450b`, from before the fix.
 
 | Check | What was seen | Still to do |
 |---|---|---|
@@ -47,10 +48,17 @@ empty: each check still needs its run. The last five rows were tried on the CI b
 | OSC: *QLab receives the messages* | A script on the same computer received each cue once, also across a change of track | QLab |
 | Change of track | MTC (loopMIDI), Art-Net (`127.0.0.1`) and LTC (the loopback of the computer's own output) went to the next track's timecode with no wrong frame, also from 25 fps to 29.97 drop-frame; the music had no silence of 1 ms or more | Real receivers, LTC through a cable, tracks longer than 20 seconds |
 | Long run: *30 minutes without drift* | One track of 10 minutes at 30 fps, played twice with MTC, Art-Net, LTC and 600 OSC cues on, read by a recorder on the same computer. MTC and Art-Net had every frame in order. From start to end, LTC moved 0.08 ms against Art-Net. LTC came from the loopback of the computer's own output, and could not be read in the one or two places per run where another program played a sound. OSC: 600 of 600 cues in the second run; 599 in the first, where the recorder most likely lost one (the same recorder also lost packets sent to it without Cuebo). The longest time between two Art-Net packets was 43.4 ms in the first run and 62.4 ms in the second (a frame is 33.3 ms), cause unknown | Real receivers, LTC through a cable, 30 minutes, the longer Art-Net intervals |
-| Art-Net: the two A–B loop checks, on Windows with no load added | A loop of 2 seconds at 30 fps, 104 full rounds: Art-Net and MTC went back to A at every jump with no wrong or repeated frame. Each of the four cues in the loop, one of them on the last frame before B, was sent once in every round, and the cue after B never | A Mac with small buffers, a busy computer, real receivers, LTC over the jump, other loop lengths and frame rates, a cue in the last 4 ms before B |
+| Art-Net: the two A–B loop checks, on Windows with no load added | A loop of 2 seconds at 30 fps, 104 full rounds: Art-Net and MTC went back to A at every jump with no wrong or repeated frame. Each of the four cues in the loop, one of them on the last frame before B, was sent once in every round, and the cue after B never | A Mac with small buffers, a busy computer, real receivers, LTC over the jump, other loop lengths and frame rates |
 | Media Line-Up: *Show Mode* | By script, stopped and playing: dragging the Media 2 bar, its volume and **Mute** did nothing in Show Mode | Media Line-Up turned off and on in Show Mode |
 | Show Mode, other ways to edit | Refused, stopped and playing: **Use this timecode…**, the A–B loop (also over OSC), the OSC and COMMAND cells, and the cue and track edits. Finding a missing file was refused too, seen while stopped only, since choosing that track stops the music. The music played on and the project file did not change | Dropping a file on the window and the question about LTC after a drop, Show Mode coming on while a system file dialog is open |
 | A `.cuebo` file that does not exist, from the command line | Cuebo said that it could not open the file, both at the start and when already running, and the open project stayed. Next to a file that exists, that file opened | A double click in Explorer, unsaved changes, Show Mode |
+| Cues 1 to 10 ms before a change to the next track | 48 tracks of 3 seconds that play into each other: all 144 cues once, and the last timecode label of each track sent. The control lost 30 cues, all in the last 4 ms | Real receivers, longer tracks, other frame rates |
+| Cues 1 to 10 ms before the end of a track, the next one waiting for Play | 18 tracks: all 54 cues once, in two rounds. The control lost 10 | The same |
+| Cues 1 to 10 ms before a stop at the end of a track | 18 tracks: all 54 cues once, but the control lost none either, so this settles nothing | A trial that shows the fault on the control |
+| Pause just after a cue | 120 pauses in a track with three cues on every frame, about 19 of them within 4 ms after a cue: all 9,534 cues once. The control lost 24, never the first of a frame | Pause by key and by click |
+| Cues 1 to 10 ms before B | A loop of about 2 seconds, some 30 rounds at each distance, three cues on the last frame: each once in every round, and none when B stands on the cue. At 1 to 4 ms the control lost cues, never the first of the frame | LTC over the jump, other lengths and frame rates |
+| Pause, then Play within 40 ms, up to 70 ms before or after a track change | 141 times: once, Play did nothing and Cuebo stayed paused at the start of the next track. **Seen once in the 141; most likely the two commands changed places, being fixed.** Once, a cue 3 ms before the end was not sent when Pause fell on its frame, a known limit. At one change, in all three rounds, Art-Net did not send the label of a last frame that lasts 1 ms; its cue was sent. The control ran 47 times and lost cues in the last 4 ms, but no Play, so it is no control for that fault | Many more rounds on a build with the fix |
+| Long run, again | The same track of 10 minutes, played once, LTC not read: 600 of 600 cues once, 18,001 Art-Net packets and 72,000 MTC quarter frames in order, no underrun. The longest time between two Art-Net packets was 34.8 ms, with the computer at 35 % CPU in the median. The longer intervals of the earlier run did not come back; their cause is still not known | The same as for *Long run* |
 
 ## First install
 
