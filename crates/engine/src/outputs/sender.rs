@@ -183,6 +183,14 @@ fn restart(anchor: &Anchor, smoother: &Smoother, switched: Option<(i64, u64)>) -
     (anchor.position, anchor.at_nanos, false)
 }
 
+/// Where the line before a break ends, by the anchors themselves: the smoothed line may put a
+/// packet at that very position a little before the break.
+fn position_of_break(map: &TimeMap, break_at: u64, engine_rate: u32) -> i64 {
+    let last = map.read_at(break_at.saturating_sub(1));
+    let since = break_at.saturating_sub(last.at_nanos) as f64;
+    last.position + (since * f64::from(engine_rate) / 1e9).round() as i64
+}
+
 /// Spots the moment the audio side moves on to the next track.
 #[derive(Default)]
 struct SwitchWatch {
@@ -392,6 +400,8 @@ impl<S: Schedule> Run<S> {
                 .map(|(track, _, _)| track.as_ref());
             // Nothing rendered yet, or still the track before this feed's.
             if anchor.at_nanos == 0 || (anchor.loads < feed.loads && going_on.is_none()) {
+                // A load is on its way: what the track before still had due stays unsent.
+                upcoming = None;
                 thread::sleep(IDLE);
                 continue;
             }
@@ -412,16 +422,8 @@ impl<S: Schedule> Run<S> {
                 (Some((track, from, _)), None) if anchor.loads >= *from => Some(track),
                 _ => feed.track.as_ref(),
             };
-            if following.as_ref().map(Option::as_ref) != Some(wanted) {
-                // Seen late, a track after another or after none on this clock is late, not begun
-                // before: only the first track a new clock is followed for may have begun before.
-                after_track = following.is_some();
-                following = Some(wanted.cloned());
-                schedule =
-                    wanted.map(|track| S::for_track(track, feed.engine_rate, feed.offset_frames));
-                generation = None;
-                pending = None;
-            } else if fresh {
+            let same_track = following.as_ref().map(Option::as_ref) == Some(wanted);
+            if same_track && fresh {
                 let heard = generation.map_or(i64::MIN, |_| {
                     smoother.position_at(self.epoch.elapsed().as_nanos() as u64)
                 });
@@ -434,27 +436,53 @@ impl<S: Schedule> Run<S> {
                 }
             }
             fresh = false;
+            // Read ahead, a break can be seen while what is before it is still heard: all of that
+            // goes out first, by the line before, never once the break is heard.
+            let broken = generation.is_some_and(|seen| seen != anchor.generation);
+            if let (true, Some(break_at), Some(schedule)) = (
+                broken && (same_track || switched.is_some()),
+                break_at,
+                schedule.as_mut(),
+            ) {
+                let end = position_of_break(&feed.map, break_at, feed.engine_rate);
+                let end = stopped_at.map_or(end, |b| end.min(b));
+                let mut waiting = match pending.take() {
+                    Some((_, packet, position)) => position.map(|position| (position, packet)),
+                    None if playing && parked.is_none() => schedule.next_packet(),
+                    None => None,
+                };
+                while let Some((position, packet)) = waiting {
+                    let at = smoother.nanos_at(position);
+                    let held = until != u64::MAX && at > until.saturating_add(leads.slack());
+                    if position >= end || at >= break_at || held {
+                        break;
+                    }
+                    let now = self.epoch.elapsed().as_nanos() as u64;
+                    if at > now {
+                        (self.wait)(Duration::from_nanos(at - now));
+                    }
+                    if self.epoch.elapsed().as_nanos() as u64 >= break_at {
+                        break;
+                    }
+                    self.deliver(&packet, &mut failures);
+                    schedule.sent();
+                    waiting = schedule.next_packet();
+                }
+            }
+            if !same_track {
+                // Seen late, a track after another or after none on this clock is late, not begun
+                // before: only the first track a new clock is followed for may have begun before.
+                after_track = following.is_some();
+                following = Some(wanted.cloned());
+                schedule =
+                    wanted.map(|track| S::for_track(track, feed.engine_rate, feed.offset_frames));
+                generation = None;
+                pending = None;
+            }
             let Some(schedule) = schedule.as_mut() else {
                 thread::sleep(IDLE);
                 continue;
             };
-            // Read ahead, a break can be seen while the frame before it is still heard: one that
-            // woke late sends that frame first, never once the break is heard.
-            let broken = generation.is_some_and(|seen| seen != anchor.generation);
-            let waiting = if broken { pending.take() } else { None };
-            if let (Some((_, packet, Some(position))), Some(break_at)) = (waiting, break_at) {
-                let at = smoother.nanos_at(position);
-                let now = self.epoch.elapsed().as_nanos() as u64;
-                if at < break_at && at > now {
-                    (self.wait)(Duration::from_nanos(at - now));
-                }
-                let now = self.epoch.elapsed().as_nanos() as u64;
-                let held = until != u64::MAX && at > until.saturating_add(leads.slack());
-                if at < break_at && now < break_at && !held {
-                    self.deliver(&packet, &mut failures);
-                    schedule.sent();
-                }
-            }
             // Where the transport was heard until this anchor, if it is a break of the same track.
             let before = generation.map(|_| {
                 let heard = smoother.position_at(anchor.at_nanos);
