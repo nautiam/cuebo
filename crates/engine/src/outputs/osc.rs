@@ -645,6 +645,7 @@ mod tests {
         // As a sender held up 10 ms reads it: heard already when first seen.
         let loaded = nanos() - 10_000_000;
         map.publish(Anchor {
+            position: 0,
             at_nanos: loaded,
             ..on_line(nanos(), loads + 1, loads)
         });
