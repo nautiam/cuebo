@@ -390,6 +390,61 @@ fn a_seek_in_a_track_advanced_to_is_kept_when_its_music_comes() {
     }
 }
 
+/// Sent for "a" while the core rendered the block that ended it, and taken in "b".
+#[test]
+fn a_seek_in_the_track_before_leaves_the_track_advanced_to_at_its_start() {
+    for with_music in [true, false] {
+        for taken in [true, false] {
+            let (mut control, mut renderer) = match with_music {
+                true => switched_into_b(EndAction::Advance, true),
+                false => switched_into_coming_b(EndAction::Advance),
+            };
+            control.sent_seq = 4;
+            control.seek_to(20_000);
+            if taken {
+                render(&control, &mut renderer);
+                assert_eq!(control.link.shared.read().snapshot.position, 20_000);
+            }
+            println!("with its music: {with_music}, taken before it is followed: {taken}");
+            control.report();
+            assert_is((Status::Stopped, 0, 4), &control, &mut renderer);
+        }
+    }
+}
+
+#[test]
+fn a_seek_taken_in_the_track_before_is_not_kept_for_the_track_advanced_to() {
+    let (mut control, mut renderer) = switched_into_coming_b(EndAction::Advance);
+    control.sent_seq = 4;
+    // As after a seek in "a" that the core took there.
+    control.seek = Some((control.current, 20_000, 20_000));
+    control.report();
+    assert_is((Status::Stopped, 0, 4), &control, &mut renderer);
+}
+
+/// Played on into before its first decode was in, "b" stands too, until it loads.
+#[test]
+fn a_seek_taken_in_the_track_before_is_not_kept_for_a_track_played_on_into() {
+    let (mut control, mut renderer) = switched_into_coming_b(EndAction::Advance);
+    let sent = control.nexts.front_mut().unwrap();
+    (sent.end, sent.coming) = (EndAction::PlayNext, false);
+    control.sent_seq = 4;
+    control.seek = Some((control.current, 20_000, 20_000));
+    control.report();
+    assert_is((Status::Playing, 480, 4), &control, &mut renderer);
+}
+
+/// Taken in "b" with its music, a play sent in that same block plays it: it is not put back.
+#[test]
+fn a_track_advanced_to_that_plays_already_is_not_put_back_at_its_start() {
+    let (mut control, mut renderer) = switched_into_b(EndAction::Advance, true);
+    control.sent_seq = 4;
+    control.send(Command::Play { seq: 4 });
+    render(&control, &mut renderer);
+    control.report();
+    assert_is((Status::Playing, 960, 4), &control, &mut renderer);
+}
+
 /// Slot 2 of "b" is read from the start of "b" until the core takes its music, which comes in
 /// far past there: its blocks there come first, as those of slot 1.
 #[test]

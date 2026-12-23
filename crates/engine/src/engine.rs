@@ -6342,8 +6342,11 @@ impl Control {
         let asked = self.waiting_play.take();
         self.media_problem = None;
         self.fault_told = None;
-        let waits = self.link.shared.read().commands < self.seek_sent;
-        let sought = self.seek.take().filter(|_| waits);
+        let applied = self.link.shared.read();
+        let waits = applied.commands < self.seek_sent;
+        // Where it stands at its start, a seek since is followed first: this one was for the track
+        // before.
+        let sought = self.seek.take().filter(|_| waits && !sent.stands());
         self.view = self
             .views
             .iter()
@@ -6432,6 +6435,16 @@ impl Control {
         if sent.music.is_some() {
             if late {
                 self.attach_aux();
+            }
+            // Taken in this track all the same, that seek moves it off its start.
+            if let Some(start) = self.view.as_ref().map(|view| view.pre_roll) {
+                let stands = sent.stands()
+                    && applied.loads == number
+                    && applied.snapshot.status == Status::Stopped;
+                let moved = waits || applied.snapshot.position != start.0;
+                if stands && moved && self.driver == Driver::App {
+                    self.jump(start.1, false, None);
+                }
             }
             if asked.is_some() {
                 let seq = self.sent_seq;
