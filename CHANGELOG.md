@@ -40,6 +40,8 @@ builds of `main` come from CI.
 - A MIDI port that appears after Cuebo starts, such as a loopMIDI port, now sends MIDI
   Timecode once **Refresh** lists it: before, MTC stayed failed until it was turned off and
   on again.
+- Timecode in from such a MIDI port opens once **Refresh** lists it, instead of staying
+  unopened until its settings change.
 - On Windows the loopMIDI hint shows only while no MIDI port is listed, not while a port
   works.
 

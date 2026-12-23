@@ -1068,7 +1068,8 @@ it (LTC, MTC and Art-Net, as before). The **Timecode in** group has a **Source**
 - **MIDI Timecode:** choose the **MIDI port** to listen to. On macOS and Linux the list
   starts with **Cuebo In (virtual port)**: Cuebo makes a MIDI port named `Cuebo In` that
   other programs on the same computer can send to. Windows has no virtual MIDI ports:
-  use loopMIDI, as for MTC out.
+  use loopMIDI, as for MTC out. Started after Cuebo, its port opens once **Refresh** lists
+  it.
 - **Art-Net timecode:** choose the **Network interface** and, if you want, a **Stream**
   (0 to 255). With **Stream** empty, Cuebo takes every stream.
 

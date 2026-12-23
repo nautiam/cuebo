@@ -1016,7 +1016,8 @@ MTC và Art-Net như trước). Nhóm **Timecode vào** có ô **Nguồn**:
   cần là thiết bị ra.
 - **MIDI Timecode:** chọn **Cổng MIDI** để nghe. Trên macOS và Linux, danh sách bắt đầu bằng
   **Cuebo In (cổng ảo)**: Cuebo tạo một cổng MIDI tên `Cuebo In` để chương trình khác trên
-  cùng máy gửi vào. Windows không có cổng MIDI ảo: dùng loopMIDI, như với MTC ra.
+  cùng máy gửi vào. Windows không có cổng MIDI ảo: dùng loopMIDI, như với MTC ra. Bật
+  loopMIDI sau Cuebo thì cổng mở khi bấm **Làm mới** và cổng hiện trong danh sách.
 - **Art-Net timecode:** chọn **Giao diện mạng** và, nếu muốn, một **Stream** (0 đến 255).
   Để trống **Stream** thì Cuebo nhận mọi stream.
 
