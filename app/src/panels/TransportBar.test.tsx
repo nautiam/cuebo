@@ -563,7 +563,9 @@ test("a lost slot 1 device: silent music while playing, press Play once back whi
   const notice = () => bar().getByTestId("transport-notice");
   expect(notice().textContent).toBe("Audio device disconnected: press Play once it is back");
   expect(notice().getAttribute("role")).toBe("alert");
-  expect(notice().getAttribute("title")).toBe("the device went away");
+  expect(notice().getAttribute("title")).toBe(
+    "Audio device disconnected: press Play once it is back\nthe device went away",
+  );
   act(() => transport.play());
   expect(transport.getState().status).not.toBe("stopped");
   expect(notice().textContent).toBe("Audio device disconnected: music is silent, timecode runs on");
@@ -1128,4 +1130,40 @@ test("the bar's meter names slot 1's channels from the routing of the name chose
     "Channel 2, Mono",
     "Channel 3, Mute",
   ]);
+});
+
+const MTC_FAILED = "MTC not sent: see Settings > Timecode";
+const mtcFailed: EngineStatus = {
+  ...ENGINE_OK,
+  mtc: { state: "failed", message: "sending non-sysex message failed" },
+};
+
+test("the bar says MTC is not being sent while it fails, and only then", async () => {
+  await withEngine();
+  const notice = () => bar().queryByTestId("mtc-notice");
+  for (const state of ["off", "running"] as const) {
+    act(() =>
+      useEngineStatus.setState({ status: { ...ENGINE_OK, mtc: { state, message: null } } }),
+    );
+    expect(notice()).toBeNull();
+  }
+  act(() => useEngineStatus.setState({ status: mtcFailed }));
+  expect(notice()?.textContent).toBe(MTC_FAILED);
+  expect(notice()?.getAttribute("title")).toBe(`${MTC_FAILED}\nsending non-sysex message failed`);
+  expect(notice()?.getAttribute("role")).toBe("alert");
+  act(() => useEngineStatus.setState({ status: ENGINE_OK }));
+  expect(notice()).toBeNull();
+});
+
+test("a failed MTC is told beside a lost audio device", async () => {
+  await withEngine({
+    ...mtcFailed,
+    device: null,
+    problem: { code: "deviceLost", message: "the device went away" },
+  });
+  const device = bar().getByTestId("transport-notice");
+  const text = "Audio device disconnected: press Play once it is back";
+  expect(device.textContent).toBe(text);
+  expect(device.getAttribute("title")).toBe(`${text}\nthe device went away`);
+  expect(bar().getByTestId("mtc-notice").textContent).toBe(MTC_FAILED);
 });

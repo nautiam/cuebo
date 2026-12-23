@@ -587,7 +587,7 @@ test("the bottom bar says in red when a slot's device is lost or failed", async 
     }),
   );
   expect(notice()?.textContent).toBe("LTC device disconnected");
-  expect(notice()?.getAttribute("title")).toBe("Slot 3");
+  expect(notice()?.getAttribute("title")).toBe("LTC device disconnected\nSlot 3");
   act(() =>
     heard.setState({
       status: {
@@ -599,7 +599,7 @@ test("the bottom bar says in red when a slot's device is lost or failed", async 
       },
     }),
   );
-  expect(notice()?.getAttribute("title")).toBe("Slot 2, Slot 3");
+  expect(notice()?.getAttribute("title")).toBe("LTC device disconnected\nSlot 2, Slot 3");
   act(() => heard.setState({ status: { ...RUNNING, ltcSlots: [OFF, OFF] } }));
   expect(notice()).toBeNull();
 });
@@ -665,7 +665,7 @@ test("a lost slot that plays music is named, with its music, in the bottom bar",
   expect(notice().textContent).toBe(
     "Slot 2 device disconnected: its music and LTC stopped · LTC device disconnected",
   );
-  expect(notice().getAttribute("title")).toBe("Slot 2, Slot 3");
+  expect(notice().getAttribute("title")).toBe(`${notice().textContent}\nSlot 2, Slot 3`);
   act(() =>
     heard.setState({
       status: { ...RUNNING, ltcSlots: [OFF, { state: "failed", device: null, lastChannels: 4 }] },

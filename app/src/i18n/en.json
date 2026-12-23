@@ -102,6 +102,7 @@
     "deviceGoneStoppedLtc": "Audio device disconnected, and the LTC on it stopped: press Play once it is back",
     "ltcLost": "LTC device disconnected",
     "ltcMusicLost": "Slot {{n}} device disconnected: its music and LTC stopped",
+    "mtcFailed": "MTC not sent: see Settings > Timecode",
     "preparing": "Preparing music… {{percent}}%",
     "preparingNext": "Next track: preparing music… {{percent}}%",
     "underrun": "Music dropped out: the disk could not keep up",

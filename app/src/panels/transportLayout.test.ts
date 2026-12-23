@@ -41,3 +41,11 @@ test("a notice shrinks to an ellipsis instead of pushing the bar over", () => {
     expect(notice).toContain(declaration);
   }
 });
+
+test("an alert is cut like any notice, but only after the sliders gave way", () => {
+  expect(rule(".transport-notice-alert")).not.toContain("flex");
+  const levels = rule(".region-transport:has(.transport-notice-alert) .transport-levels");
+  expect(Number(levels.match(/flex-shrink: (\d+);/)?.[1])).toBeGreaterThanOrEqual(100000);
+  const floor = rule(".region-transport:not(:has(.show-mode-label)) .transport-levels");
+  expect(Number(floor.match(/min-width: (\d+)px;/)?.[1])).toBeGreaterThanOrEqual(160);
+});

@@ -1011,7 +1011,8 @@ no gap.
   by -30 to 30 frames, for a receiver that runs early or late. A value outside that range
   becomes the nearest end when you leave the field.
 - Each group shows its state: *Off*, *Sending* or *Failed*, with the reason after *Failed*
-  (a port that is gone, a network interface that is not there).
+  (a port that is gone, a network interface that is not there). While MTC has failed, the
+  bottom bar says *MTC not sent: see Settings > Timecode* too.
 - **Restore Defaults** puts back every timecode setting: LTC at -18 dB and not muted, MTC
   and Art-Net off, the virtual port, automatic interface, broadcast, no offsets, and for
   **Timecode in**: **Source** Off, **Follow**, no offset and a freewheel of 10 frames.
