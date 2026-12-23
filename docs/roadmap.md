@@ -84,12 +84,12 @@ it (see [`releasing.md`](releasing.md), *Before the first public release* and *A
 | ChamSys MagicQ cue export (CSV, imported with Import TC Timings) | Done in the code; the file layout was measured on MagicQ 1.9.8.3, and timecode from a live source has not yet been tried |
 | grandMA3 timecode export (XML, imported with Import Timecode; one Goto per cue) | Done in the code; the file layout was tried on grandMA3 onPC 2.5.1.1 |
 | grandMA2 timecode export (XML: a sequence and a timecode per track, imported with Import At Sequence and Import At Timecode) | Done in the code; tried on grandMA2 onPC 3.9.63.11 with its own clock; timecode from an outside source not tried |
-| ETC Eos: event lists sent over OSC on TCP 3037, from the Export Cues dialog; cues are not recorded | Done in the code; not yet tried on an Eos console |
+| ETC Eos: event lists sent over OSC on TCP 3037, from the Export Cues dialog; cues are not recorded | Done in the code; the event lists were tried on ETCnomad 3.3.11.29 on Windows; not yet tried on an Eos console |
 | Hog 4 and Avolites. The order depends on which consoles are at hand to test with. | Not started |
 | Reaper markers | Done in the code; the file layout has not yet been tried on REAPER itself |
 | XML import from grandMA2, grandMA3 and Hog 4 | grandMA3 done in the code (a timecode it exported, through Import Cues…; the reading was tried on files from grandMA3 onPC 2.5.1.1); grandMA2 done in the code (a timecode it exported, with an optional sequence file for the cue numbers; tried on files from grandMA2 onPC 3.9.63.11); Hog 4 not started |
 | Follow-on cues (trigger and trigger delay columns), project file version 3 | Done |
-| Exporting an audio file with LTC: LTC only, LTC on the left, or LTC on the right | Done in the code; not yet measured on real Windows, Mac or Linux machines |
+| Exporting an audio file with LTC: LTC only, LTC on the left, or LTC on the right | Done in the code; on Windows, the exported files (24-bit WAV, 48 kHz, 25 fps and 29.97 DF) were read back by Cuebo itself; not yet checked with another LTC reader or a console, and not yet measured on real Mac or Linux machines |
 
 ## Phase 3: two-way sync
 
