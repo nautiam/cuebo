@@ -222,6 +222,21 @@ Things that need the project owner or real hardware before they can be settled:
   once, MTC and Art-Net with every frame in order, and at most 34.8 ms between two Art-Net
   packets, with the computer at 35 % CPU in the median. The longer intervals of the earlier
   round did not come back; their cause is still not known.
+- The trials of the change of track, the track that waits, the stop, Pause and B were run again on
+  the CI build of `8bbd4c32`: every cue came once. Pause and then Play within 40 ms ran one round of
+  47, with no Play lost and no cue missing. Cuebo counted all 448 OSC commands sent to it.
+- A–B loops of 102 to 469 ms were tried on the same build, by script, 20 seconds each: every cue in
+  the loop was sent in every round, in order, at most 1.5 ms from its time. On the control, a local
+  build from before the fix, no cue was sent again after the first round; a loop of 602 ms worked on
+  both. Still to try: LTC over the jump, other frame rates, real receivers, and Mac and Linux.
+- Changing the track being chased was tried on the same build, with Art-Net and with MTC (over
+  loopMIDI) in from a script on the same computer: the LTC channel 24 times, and the audio file,
+  Media 2 and Media 3 (audio files) 36 times. The chase stayed on each time; the control lost it at
+  the second change of the LTC channel. Each change but the offset of Media 2 stopped the track for
+  0.1 to 0.3 seconds. After a new LTC channel or audio file it then ran 72 to 161 ms late for up to a
+  second, until the chase jumped to the incoming timecode. A cue that fell in the stop or in that
+  jump was not sent: 23 of 1,008. No cue was sent twice. Still to try: LTC in, a video in Media 2 or
+  3, a real sender, and Mac and Linux.
 - Code signing: there is no certificate, so the installers warn on first run. It comes
   after 0.1.0.
 - Timecode in, OSC with a real console, the second and third audio device, and video on

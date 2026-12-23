@@ -39,7 +39,8 @@ empty: each check still needs its run. The rows from *Long run* to the missing f
 on the CI build of `97fa450b`, except the missing file, which was tried on a local build with
 the fix `fd10db51`. The last rows were tried on the CI build of `f73e29d9`; where they name a
 control, the same script also ran on `97fa450b`, from before the fix. Pause and then Play was
-tried again on a local build with the fix `9d428e1c`.
+tried again on a local build with the fix `9d428e1c`. The rows that name `8bbd4c32` were tried on
+its CI build; there the control is a local build from before those fixes.
 
 | Check | What was seen | Still to do |
 |---|---|---|
@@ -60,6 +61,9 @@ tried again on a local build with the fix `9d428e1c`.
 | Cues 1 to 10 ms before B | A loop of about 2 seconds, some 30 rounds at each distance, three cues on the last frame: each once in every round, and none when B stands on the cue. At 1 to 4 ms the control lost cues, never the first of the frame | LTC over the jump, other lengths and frame rates |
 | Pause, then Play within 40 ms, up to 70 ms before or after a track change | On `f73e29d9`, 141 times: once, Play did nothing and Cuebo stayed paused at the start of the next track, most likely because the two commands changed places. **With the fix `9d428e1c`, 470 times: Play was never lost**, and the play state sent over OSC agreed with the timecode each time. Once on each build, a cue 1 or 3 ms before the end was not sent when Pause fell on it or just after, a known limit. At one change, in 12 of the 13 rounds, Art-Net did not send the label of a last frame that lasts 1 ms; its cue was sent in all but one of them. The control ran 47 times and lost cues in the last 4 ms, but no Play, so it is no control for that fault | Pause and Play by key and by click, a busy computer |
 | Long run, again | The same track of 10 minutes, played once, LTC not read: 600 of 600 cues once, 18,001 Art-Net packets and 72,000 MTC quarter frames in order, no underrun. The longest time between two Art-Net packets was 34.8 ms, with the computer at 35 % CPU in the median. The longer intervals of the earlier run did not come back; their cause is still not known | The same as for *Long run* |
+| The rows above on cues before a track change, a stop, a Pause and B, again on `8bbd4c32` | Every cue once in each of them. Pause, then Play within 40 ms: one round of 47, no Play lost, all 144 cues once. Cuebo counted all 448 OSC commands sent to it | The same as for those rows |
+| A–B loops shorter than half a second, on `8bbd4c32` | Loops of 102, 202, 302, 402 and 469 ms at 30 fps, 20 seconds each, a cue on every frame: each cue once in every round, in order, at most 1.5 ms from its time. The control sent nothing after the first round. A loop of 602 ms worked on both | Real receivers, LTC over the jump, other frame rates, a Mac with small buffers |
+| Changing the track being chased, on `8bbd4c32` | Timecode in at 30 fps from a script on the same computer, once as Art-Net and once as MTC over loopMIDI. The LTC channel, 12 changes each: used as music again, **Read LTC…** and **Apply**, undo and redo. The audio file and Media 2 and 3 (audio files), 18 changes each: another file, added, removed, the offset, undo and redo; the script answered in place of the system's file dialog. The chase stayed on through all 60; the control lost it at the second change of the LTC channel. Each change but the offset of Media 2 stopped the track for 0.1 to 0.3 seconds. After a new LTC channel or audio file it then ran 72 to 161 ms late for up to a second before it jumped to the incoming timecode; after a change of Media 2 or 3 it was on time at once. A cue that fell in the stop or in the jump was not sent: 23 of 1,008. None was sent twice | A real sender, LTC in, a video in Media 2 or 3, the system's file dialog |
 
 ## First install
 
