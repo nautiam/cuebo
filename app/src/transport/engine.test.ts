@@ -788,6 +788,33 @@ test("play and pause while chasing stop the chase and send no transport command"
   expect(fake.transport.getState()).toMatchObject({ driver: "chase", status: "playing" });
 });
 
+test.each(["playing", "paused"] as const)(
+  "a seek while chasing (%s) stops the chase and does not move the playhead",
+  (status) => {
+    const fake = setup();
+    fake.emit({ status, positionSamples: 100, driver: "chase" });
+    const before = fake.sent.length;
+    fake.transport.seek(5000);
+    fake.transport.seek(Number.NEGATIVE_INFINITY);
+    expect(fake.sent.slice(before)).toEqual([["stopChasing"], ["stopChasing"]]);
+    expect(fake.transport.getState()).toMatchObject({
+      driver: "chase",
+      status,
+      positionSamples: 100,
+    });
+    // Nothing of the seek is left to hold the playhead back once the chase is off.
+    fake.emit({ seq: 0, status, positionSamples: 130, driver: "app" });
+    expect(fake.transport.getState()).toMatchObject({
+      driver: "app",
+      status,
+      positionSamples: 130,
+    });
+    fake.transport.seek(5000);
+    expect(fake.sent.at(-1)).toEqual(["seek", fake.lastSeq(), 5000]);
+    expect(fake.transport.getState().positionSamples).toBe(5000);
+  },
+);
+
 test("a play waiting for its seq does not stick when the engine turns to chase", () => {
   const fake = setup();
   fake.transport.play();
