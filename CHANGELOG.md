@@ -74,6 +74,8 @@ builds of `main` come from CI.
   there: before, the track could start again from its beginning and play once the music came.
 - A **Save As…** that ends after another project was opened or started now puts the saved file
   on the recent list.
+- An entry of **Allowed senders** in `settings.json` that is not an IPv4 address is no longer
+  dropped in silence: Settings > OSC shows it and says what each entry must be.
 
 ## [0.3.0] - 2026-12-22
 

@@ -1093,10 +1093,9 @@ impl Settings {
             listen.port = DEFAULT_OSC_LISTEN_PORT;
         }
         let readable = |one: &String| one.trim().parse::<Ipv4Addr>().is_ok();
-        // None readable is kept: the input then stays closed rather than open to every sender.
-        if listen.allowed.iter().any(readable) {
-            listen.allowed.retain(readable);
-        }
+        // Unreadable ones stay, for the settings to show and so that the list never turns empty,
+        // which hears everyone. Readable ones go first, so the cut cannot drop them all.
+        listen.allowed.sort_by_key(|one| !readable(one));
         listen.allowed.truncate(MAX_OSC_ALLOWED);
         let input = &mut self.timecode_in;
         short_name(&mut input.ltc.device);
@@ -2533,7 +2532,23 @@ mod tests {
         assert!(settings.osc.listen.enabled);
         assert_eq!(settings.osc.listen.interface, None);
         assert_eq!(settings.osc.listen.port, 8000);
-        assert_eq!(settings.osc.listen.allowed, vec!["10.0.0.9".to_string()]);
+        assert_eq!(
+            settings.osc.listen.allowed,
+            vec!["10.0.0.9".to_string(), "not an address".to_string()]
+        );
+    }
+
+    #[test]
+    fn a_long_list_of_allowed_senders_keeps_the_readable_ones() {
+        let mut list = vec!["\"nobody\""; MAX_OSC_ALLOWED];
+        list.push("\"10.0.0.9\"");
+        let (settings, _dir) = load_text(&format!(
+            r#"{{ "osc": {{ "listen": {{ "allowed": [{}] }} }} }}"#,
+            list.join(",")
+        ));
+        let allowed = settings.osc.listen.allowed;
+        assert_eq!(allowed.len(), MAX_OSC_ALLOWED);
+        assert!(allowed.contains(&"10.0.0.9".to_string()));
     }
 
     #[test]
@@ -2557,7 +2572,7 @@ mod tests {
         };
         assert_eq!(allowed(r#""console.local""#), ["console.local"]);
         assert_eq!(allowed("5"), ["5"]);
-        assert_eq!(allowed(r#"["10.0.0.7", 5]"#), ["10.0.0.7"]);
+        assert_eq!(allowed(r#"["10.0.0.7", 5]"#), ["10.0.0.7", "5"]);
         assert_eq!(allowed(r#"[5, true]"#), ["5", "true"]);
         assert!(allowed("null").is_empty());
         assert_eq!(allowed(r#"["", " "]"#), ["", " "]);
