@@ -585,34 +585,60 @@ fn slot_2_of_a_coming_next_is_read_where_its_music_joins() {
     assert!(stream.holds(at), "slot 2 not read at {at}");
 }
 
-#[test]
-fn music_that_comes_with_a_seek_on_its_way_is_read_from_where_it_goes() {
-    let (mut control, _renderer) = switched_into_coming_b(EndAction::PlayNext);
-    decoding_b(&mut control);
-    control.report();
-    let to = 72_000;
-    control.handle(Message::Seek(3, to, 1));
+fn streamed(control: &Control) -> Arc<BlockStream> {
+    let Music::Memory(source) = media(96_000) else {
+        panic!("not held in memory");
+    };
     let window = Window {
         block_frames: 4_800,
         ahead: 9_600,
         ahead_while_building: 9_600,
         behind: 0,
     };
-    let Music::Memory(source) = media(96_000) else {
-        panic!("not held whole");
-    };
     let streams = control.public.streams.clone();
-    let stream = Arc::new(BlockStream::start(source, window, streams).unwrap());
-    let info = MediaInfo {
-        sample_rate: 48_000,
-        channels: 2,
-        frames: 96_000,
-    };
-    control.current_loaded(7, Ok((Music::Stream(stream.clone()), info)));
-    assert!(control.music_sent, "b without its music");
+    Arc::new(BlockStream::start(source, window, streams).unwrap())
+}
+
+const STREAMED: MediaInfo = MediaInfo {
+    sample_rate: 48_000,
+    channels: 2,
+    frames: 96_000,
+};
+
+fn assert_read_at(at: i64, stream: &BlockStream) {
     let until = Instant::now() + Duration::from_secs(2);
-    while !stream.holds(to) && Instant::now() < until {
+    while !stream.holds(at) && Instant::now() < until {
         thread::sleep(Duration::from_millis(1));
     }
-    assert!(stream.holds(to), "read from the place before the seek");
+    assert!(stream.holds(at), "read from the place before the seek");
+}
+
+#[test]
+fn music_that_comes_with_a_seek_on_its_way_is_read_from_where_it_goes() {
+    let (mut control, _renderer) = switched_into_coming_b(EndAction::PlayNext);
+    decoding_b(&mut control);
+    control.report();
+    control.handle(Message::Seek(3, 72_000, 1));
+    let stream = streamed(&control);
+    control.current_loaded(7, Ok((Music::Stream(stream.clone()), STREAMED)));
+    assert!(control.music_sent, "b without its music");
+    assert_read_at(72_000, &stream);
+}
+
+#[test]
+fn slot_2_that_comes_with_a_seek_on_its_way_is_read_from_where_it_goes() {
+    let (mut control, _renderer) = switched_into_b(EndAction::PlayNext, true);
+    control.report();
+    let b = control.spec.as_mut().unwrap();
+    b.aux[0] = Some(AuxSpec {
+        path: "aux.wav".into(),
+        mix: SlotMix::default(),
+    });
+    let mut aux = Aux::new("aux.wav".into(), 48_000);
+    aux.loading = loading(8, b);
+    control.aux[0] = Some(aux);
+    control.handle(Message::Seek(3, 72_000, 1));
+    let stream = streamed(&control);
+    control.loaded(8, Ok((Music::Stream(stream.clone()), STREAMED)));
+    assert_read_at(72_000, &stream);
 }
