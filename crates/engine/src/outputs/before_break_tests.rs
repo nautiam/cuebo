@@ -47,6 +47,8 @@ struct Scene<S: Schedule> {
     edited: Option<S::Track>,
     /// The sleep that would wake just before the break wakes 3 ms after it.
     oversleeps: bool,
+    /// Nothing more is rendered from this long after the break on, in ns.
+    rendered_past: Option<u64>,
 }
 
 /// The most the sender was held back near what a test times: a sleep woken late, or a wait to run.
@@ -138,6 +140,7 @@ impl<S: Schedule> Scene<S> {
             load: None,
             edited: None,
             oversleeps: false,
+            rendered_past: None,
         }
     }
 
@@ -205,6 +208,13 @@ impl<S: Schedule> Scene<S> {
         // Fed past its start, A's first packets are gone.
         let fed = now().saturating_sub(began);
         stalls.lock().unwrap().most(Duration::from_nanos(fed));
+        if let Some(past) = self.rendered_past {
+            // Seen one by one, they tell the sender how far ahead the device renders.
+            for before in (0..5).rev() {
+                map.rendered_until(broken + past - before);
+                thread::sleep(Duration::from_millis(4));
+            }
+        }
         if let Some(edited) = &self.edited {
             let at = broken - 50_000_000;
             thread::sleep(Duration::from_nanos(at.saturating_sub(now())));
@@ -724,6 +734,7 @@ fn a_cue_past_b_is_sent_once_when_the_loop_is_turned_off_after_an_edit() {
 fn runs_into_b<S: Schedule<Track = Timecoded>>(
     b: Timecoded,
     end: i64,
+    told: fn(Scene<S>) -> Scene<S>,
     bytes: fn(&S::Packet) -> Vec<u8>,
 ) {
     let a = (FrameRate::F30, 0);
@@ -743,7 +754,7 @@ fn runs_into_b<S: Schedule<Track = Timecoded>>(
     let last = expected.len() - 1;
     let first = S::for_track(&b, SR, 0).locate_packet(0, 0, None);
     expected.extend(first.iter().map(bytes));
-    Scene::<S>::into_next(a, b, end).check(bytes, |ran| {
+    told(Scene::into_next(a, b, end)).check(bytes, |ran| {
         ran.bytes()
             .starts_with(&expected.iter().map(|b| &b[..]).collect::<Vec<_>>())
             && ran.sent[last].0 < 0
@@ -754,7 +765,7 @@ fn runs_into_b<S: Schedule<Track = Timecoded>>(
 fn artnet_sends_the_last_frame_just_before_a_track_with_another_timecode() {
     // Frame 3 of A is at 4 800.
     for b in [(FrameRate::F30, 900), (FrameRate::F25, 0)] {
-        runs_into_b::<ArtnetSchedule>(b, 4_800 + 2 * MS, |packet| packet.to_vec());
+        runs_into_b::<ArtnetSchedule>(b, 4_800 + 2 * MS, |scene| scene, |packet| packet.to_vec());
     }
 }
 
@@ -762,7 +773,20 @@ fn artnet_sends_the_last_frame_just_before_a_track_with_another_timecode() {
 fn mtc_sends_the_last_quarter_frame_just_before_a_track_with_another_timecode() {
     // A quarter frame each 400 samples.
     for b in [(FrameRate::F30, 900), (FrameRate::F25, 0)] {
-        runs_into_b::<MtcSchedule>(b, 4_800 + 2 * MS, mtc);
+        runs_into_b::<MtcSchedule>(b, 4_800 + 2 * MS, |scene| scene, mtc);
+    }
+}
+
+/// A quarter frame of A would be at its end, where B begins.
+#[test]
+fn mtc_sends_no_quarter_frame_at_an_end_told_far_too_late() {
+    let late: [fn(_) -> _; 3] = [
+        |scene| end_told_off_by(5, scene),
+        |scene| end_told_off_by(8, scene),
+        |scene| end_told_off_by(15, scene),
+    ];
+    for told in late {
+        runs_into_b::<MtcSchedule>((FrameRate::F30, 900), END, told, mtc);
     }
 }
 
@@ -1052,4 +1076,25 @@ fn nothing_goes_out_in_a_burst_as_a_stalled_device_plays_on() {
     waits_to_be_heard("MTC", &across_a_stall::<MtcSchedule>(timecode, mtc));
     let artnet = across_a_stall::<ArtnetSchedule>(timecode, |packet| packet.to_vec());
     waits_to_be_heard("Art-Net", &artnet);
+}
+
+/// The pause is rendered but told 8 ms late, and nothing after it: a cue waiting for its offset
+/// does not let through one past the pause, to a destination with none.
+#[test]
+fn a_waiting_cue_lets_nothing_past_a_pause_told_far_too_late() {
+    let cue = |sample, dest, mark| OscEvent {
+        sample,
+        dest,
+        bytes: vec![mark],
+    };
+    let a = OscTrack {
+        events: [cue(END - 5 * MS, 0, 1), cue(END + MS, 1, 2)].into(),
+        offsets_ms: [50, 0].into(),
+        ..osc("a", &[])
+    };
+    let scene = Scene::<OscSchedule> {
+        rendered_past: Some(5_000_000),
+        ..Scene::new(a, END, standing(END))
+    };
+    end_told_off_by(8, scene).check(mark, |ran| ran.bytes().concat() == [1]);
 }
