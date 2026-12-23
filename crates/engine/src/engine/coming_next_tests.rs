@@ -311,6 +311,53 @@ fn a_pause_then_a_play_before_a_next_with_its_music_is_followed_plays_on() {
     assert_plays_on_from(at, &control, &mut renderer);
 }
 
+fn assert_is(want: (Status, i64, u64), control: &Control, renderer: &mut Renderer) {
+    render(control, renderer);
+    let now = control.link.shared.read().snapshot;
+    assert_eq!((now.status, now.position, now.seq), want);
+    assert_eq!(control.spec.as_ref().map(|spec| &*spec.id), Some("b"));
+    assert!(control.music_sent, "b without its music");
+}
+
+#[test]
+fn a_play_in_a_track_advanced_to_plays_it_while_the_track_before_still_loads() {
+    for with_music in [true, false] {
+        let (mut control, mut renderer) = match with_music {
+            true => switched_into_b(EndAction::Advance, true),
+            false => switched_into_coming_b(EndAction::Advance),
+        };
+        control.loading = loading(5, control.spec.as_ref().unwrap());
+        control.handle(Message::Play(4));
+        control.report();
+        assert_is((Status::Playing, 480, 4), &control, &mut renderer);
+    }
+}
+
+#[test]
+fn a_play_in_a_track_advanced_to_plays_it_once_its_music_comes() {
+    let (mut control, mut renderer) = switched_into_coming_b(EndAction::Advance);
+    decoding_b(&mut control);
+    control.handle(Message::Play(4));
+    control.report();
+    b_decoded(&mut control);
+    assert_is((Status::Playing, 480, 4), &control, &mut renderer);
+}
+
+/// Asked of "a", which has ended since: "b" waits at its start, and the app, which leaves out
+/// what is older than its last command, is told so.
+#[test]
+fn a_play_that_waited_for_the_track_before_is_answered_by_the_track_advanced_to() {
+    for with_music in [true, false] {
+        let (mut control, mut renderer) = match with_music {
+            true => switched_into_b(EndAction::Advance, true),
+            false => switched_into_coming_b(EndAction::Advance),
+        };
+        control.waiting_play = Some(4);
+        control.report();
+        assert_is((Status::Stopped, 0, 4), &control, &mut renderer);
+    }
+}
+
 /// Slot 2 of "b" is read from the start of "b" until the core takes its music, which comes in
 /// far past there: its blocks there come first, as those of slot 1.
 #[test]

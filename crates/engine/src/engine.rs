@@ -3100,6 +3100,17 @@ impl Control {
             }
             Message::Load(seq, spec, next) => self.load(seq, spec, next.map(|next| *next)),
             Message::Play(seq) => {
+                // Pressed in a track that waits at its start, that switch not followed yet: it
+                // plays that one.
+                let moved_on = self.link.shared.read().loads;
+                let stands = |sent: &SentNext| sent.end != EndAction::PlayNext;
+                if self
+                    .nexts
+                    .iter()
+                    .any(|sent| sent.number == moved_on && stands(sent))
+                {
+                    self.follow(moved_on);
+                }
                 self.reopen_chosen();
                 if self.run_on_due.is_some() {
                     // Playing already: the run on it waits for starts "b" on the line.
@@ -6341,8 +6352,13 @@ impl Control {
         self.spec = Some(sent.spec.clone());
         // Not when paused since: the core has moved on, but only now is that followed.
         let play = sent.end == EndAction::PlayNext && (self.plays_on || asked.is_some());
-        let asked = asked.filter(|_| play);
         self.sent_seq = self.sent_seq.max(asked.unwrap_or(0));
+        if asked.is_some() && !play {
+            // Answered without moving the transport.
+            let (seq, enabled) = (self.sent_seq, self.return_to_start);
+            self.send(Command::ReturnToStart { seq, enabled });
+        }
+        let asked = asked.filter(|_| play);
         let (cached, loading, problem, aux) = match mine {
             Some(mut next) => (
                 next.cached.take(),

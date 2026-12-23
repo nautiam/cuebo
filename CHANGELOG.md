@@ -80,6 +80,8 @@ builds of `main` come from CI.
   ready only just before the switch; it could fall silent for a moment there.
 - Pause, then Play or a seek, just as the next track begins is no longer lost while music is
   still loading: the track could stay paused, or go back to its start.
+- When the end of a track goes to the next one and waits there, Play pressed right then plays it.
+  While music was still loading that Play was lost, and the window could stay on the track before.
 
 ## [0.3.0] - 2026-12-22
 
