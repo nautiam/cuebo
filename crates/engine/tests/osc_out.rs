@@ -458,15 +458,20 @@ fn a_short_seek_back_sends_nothing_again() {
 /// Rounds of an A–B loop `ms` long, with a cue at A, in the middle, just before B, at B and past
 /// it: the first three once a round, in order, and no round without them.
 fn each_round_sends_its_cues(ms: u64, offset_ms: i32) {
-    rounds_send_their_cues(ms, offset_ms, || Engine::start_with(silence(), |_| {}));
+    rounds_send_their_cues(ms, offset_ms, || {
+        let engine = Engine::start_with(silence(), |_| {});
+        (engine, Starts::default(), Starts::default())
+    });
 }
 
-fn rounds_send_their_cues(ms: u64, offset_ms: i32, engine: impl Fn() -> Engine) {
+/// `engine`: also when each buffer is heard and when it was rendered, on a device that tells.
+fn rounds_send_their_cues(ms: u64, offset_ms: i32, engine: impl Fn() -> (Engine, Starts, Starts)) {
     const A: f64 = 1.0;
     let length = ms as f64 / 1e3;
     let rounds = (1_500 / ms).max(4) as usize;
     timed(|| {
-        let mut show = Show::on(engine(), &[offset_ms], vec![], false);
+        let (engine, starts, rendered) = engine();
+        let mut show = Show::on(engine, &[offset_ms], vec![], false);
         show.load(vec![
             cue(A, 0, 1),
             cue(A + length / 2.0, 0, 2),
@@ -491,6 +496,11 @@ fn rounds_send_their_cues(ms: u64, offset_ms: i32, engine: impl Fn() -> Engine) 
         let worst = show.probe.worst();
         if worst > Duration::from_millis(10) {
             return vec![Timing::Stalled(format!("overslept 1 ms by {worst:?}"))];
+        }
+        // The device's own thread can oversleep while the probe's does not.
+        let late = rendered_late(&starts, &rendered);
+        if late > Duration::from_millis(10) {
+            return vec![Timing::Stalled(format!("rendered a buffer {late:?} late"))];
         }
         let expected: Vec<u8> = [1, 2, 3].into_iter().cycle().take(marks.len()).collect();
         if !all || marks != expected {
@@ -520,7 +530,10 @@ fn a_loop_shorter_than_half_a_second_sends_its_cues_each_round() {
 #[test]
 fn a_loop_shorter_than_a_buffer_sends_its_cues_each_round() {
     for ahead in [1, 3] {
-        rounds_send_their_cues(40, 0, || on_big_buffers(4_096, ahead).0);
+        rounds_send_their_cues(40, 0, || {
+            let (engine, starts, rendered, _) = on_big_buffers_with(4_096, ahead, |_| {});
+            (engine, starts, rendered)
+        });
     }
 }
 
@@ -732,6 +745,15 @@ fn on_big_buffers_loading(
         sleep(Duration::from_millis(1));
     }
     (engine, starts, rendered, plug)
+}
+
+/// The most a buffer was rendered past the time its first sample is heard.
+fn rendered_late(starts: &Starts, rendered: &Starts) -> Duration {
+    let (starts, rendered) = (starts.lock().unwrap(), rendered.lock().unwrap());
+    let late = starts.iter().zip(rendered.iter());
+    late.map(|(start, rendered)| rendered.saturating_duration_since(*start))
+        .max()
+        .unwrap_or_default()
 }
 
 /// A switch this near a buffer's end is anchored about as soon by the buffer after: such a run
