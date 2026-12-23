@@ -147,6 +147,8 @@ builds of `main` come from CI.
 - On Windows an OSC command sent to Cuebo is no longer lost when it comes at an unlucky moment.
   Before, one now and then did nothing (6 of 2,000 in a trial), and the *dropped* count did not
   show it. An Art-Net timecode packet could be lost the same way.
+- Changing a track's music or LTC channel during a chase brings it back right on the timecode.
+  Before, it came back up to 0.16 s late, for half a second or for the rest of the run.
 
 ## [0.3.0] - 2026-12-22
 

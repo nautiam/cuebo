@@ -6062,6 +6062,16 @@ impl Control {
             }
             return;
         }
+        if self.driver == Driver::Chase {
+            // The seek sent again here is as old as the read was long: the chase plays from the
+            // timecode on its next tick instead.
+            self.sent_seq = self.sent_seq.max(waiting.unwrap_or(0));
+            self.load_with_music(media, &applied);
+            if let Some(chase) = &mut self.chase {
+                chase.moved = None;
+            }
+            return;
+        }
         self.load_with_music(media, &applied);
         if let Some(seq) = waiting {
             self.sent_seq = self.sent_seq.max(seq);
