@@ -40,6 +40,8 @@ builds of `main` come from CI.
 
 ### Fixed
 
+- Changing the cues or an OSC Offset while playing no longer loses a cue: one due in the few
+  milliseconds the change came in was sometimes not sent.
 - Pressing on the edge between the waveform and the lower panel gives it the keyboard, so
   the up and down arrow keys then change the height of the waveform, as the guide says.
 - In the cue list, pointing at a cell shows all of its text, so a long label, note, OSC
