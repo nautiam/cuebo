@@ -164,6 +164,13 @@
   text-transform: uppercase;
 }
 
+/* The lit lock button still says Show Mode is on. */
+@media (max-width: 1200px) {
+  .region-transport:has(.chasing-label):has(.transport-notice-alert) .show-mode-label {
+    display: none;
+  }
+}
+
 .chasing-label {
   flex: none;
   padding: 2px var(--space-2);

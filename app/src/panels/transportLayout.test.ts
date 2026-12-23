@@ -54,3 +54,10 @@ test("an alert is cut like any notice, but only after the sliders gave way", () 
   const floor = rule(".transport-levels");
   expect(Number(floor.match(/min-width: (\d+)px;/)?.[1])).toBeGreaterThanOrEqual(160);
 });
+
+test("in a narrow window the Show Mode label makes room for an alert beside the chasing one", () => {
+  const query = CSS.match(
+    /@media \(max-width: (\d+)px\) \{\s*\.region-transport:has\(\.chasing-label\):has\(\.transport-notice-alert\) \.show-mode-label \{\s*display: none;/,
+  );
+  expect(Number(query?.[1])).toBeGreaterThan(MIN_WIDTH);
+});
