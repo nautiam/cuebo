@@ -619,7 +619,8 @@ mod tests {
     /// mark that may have been rendered.
     fn marks_across_a_stall(
         from: i64,
-        then: impl Fn(&TimecodeSender<OscTrack>, Feed<OscTrack>),
+        offset_ms: i32,
+        then: impl Fn(&TimecodeSender<OscTrack>, Feed<OscTrack>, i64, u64),
     ) -> (Vec<u8>, u8) {
         let epoch = Instant::now();
         let nanos = || epoch.elapsed().as_nanos() as u64;
@@ -634,7 +635,7 @@ mod tests {
         let feed = || Feed {
             map: map.clone(),
             engine_rate: SR,
-            track: Some(track(Vec::clone(&events), &[0])),
+            track: Some(track(Vec::clone(&events), &[offset_ms])),
             offset_frames: 0,
             loads: 0,
             loaded: 0,
@@ -643,10 +644,13 @@ mod tests {
         };
         let began = nanos();
         sender.feed(feed());
+        let mut played_to = from;
         while nanos() - began < 150_000_000 {
             let at_nanos = nanos();
+            let position = from + ((at_nanos - began) * 48 / 1_000_000) as i64;
+            played_to = position + 5 * 48;
             map.publish(Anchor {
-                position: from + ((at_nanos - began) * 48 / 1_000_000) as i64,
+                position,
                 at_nanos,
                 playing: true,
                 generation: 1,
@@ -658,7 +662,7 @@ mod tests {
         // With room for the callbacks above that came late.
         let rendered = (nanos() - began) / 10_000_000 + 5;
         std::thread::sleep(Duration::from_millis(200));
-        then(&sender, feed());
+        then(&sender, feed(), played_to, nanos());
         std::thread::sleep(Duration::from_millis(100));
         drop(sender);
         let times = times.lock().unwrap();
@@ -670,7 +674,7 @@ mod tests {
 
     #[test]
     fn a_load_while_the_device_stalls_sends_nothing_it_did_not_render() {
-        let (sent, rendered) = marks_across_a_stall(0, |sender, feed| {
+        let (sent, rendered) = marks_across_a_stall(0, 0, |sender, feed, _, _| {
             sender.feed(Feed {
                 track: Some(OscTrack {
                     id: "b".into(),
@@ -687,9 +691,34 @@ mod tests {
         );
     }
 
+    /// The seek is told as the renderer does, with where the line ended.
+    #[test]
+    fn a_seek_after_the_device_stalled_sends_nothing_it_did_not_render() {
+        for offset_ms in [0, 100] {
+            let (sent, rendered) = marks_across_a_stall(0, offset_ms, |_, feed, played_to, now| {
+                for (position, generation) in [(played_to, 1), (480_000, 2)] {
+                    feed.map.publish(Anchor {
+                        position,
+                        at_nanos: now,
+                        playing: true,
+                        generation,
+                        loads: 0,
+                    });
+                }
+                feed.map.rendered_until(now + 5_000_000);
+            });
+            assert!(
+                each_once(&sent) && sent.last() <= Some(&rendered),
+                "{sent:?}"
+            );
+            // The last of them waited for its time when the device stalled.
+            assert!(sent.last() >= Some(&13), "{sent:?}");
+        }
+    }
+
     #[test]
     fn another_clock_in_the_pre_roll_sends_nothing_of_the_line_before() {
-        let (sent, rendered) = marks_across_a_stall(-96_000, |sender, feed| {
+        let (sent, rendered) = marks_across_a_stall(-96_000, 0, |sender, feed, _, _| {
             sender.feed(Feed {
                 map: Arc::default(),
                 ..feed

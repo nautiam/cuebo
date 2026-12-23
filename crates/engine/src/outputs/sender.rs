@@ -193,8 +193,8 @@ fn restart(anchor: &Anchor, smoother: &Smoother, switched: Option<(i64, u64)>) -
     (anchor.position, anchor.at_nanos, false)
 }
 
-/// Where the line of `last` is at the break `then`, by the anchors themselves: the smoothed line
-/// may put a packet at that very position a little before the break.
+/// Where the line of `last` ended at the break `then`: each break is told with the last anchor
+/// before it, while the smoothed line may put a packet at that very position a little before it.
 fn position_at_break(last: Anchor, then: Anchor, engine_rate: u32) -> i64 {
     let since = then.at_nanos.saturating_sub(last.at_nanos) as f64;
     last.position + (since * f64::from(engine_rate) / 1e9).round() as i64
@@ -483,7 +483,6 @@ impl<S: Schedule> Run<S> {
             if let (
                 Some(Ended {
                     last,
-                    loop_end,
                     then: Some(then),
                 }),
                 Some(schedule),
@@ -493,26 +492,14 @@ impl<S: Schedule> Run<S> {
             ) {
                 let break_at = then.at_nanos;
                 let told = position_at_break(last, then, feed.engine_rate);
-                // Where the line ends, when the anchors say: a stop, a switch played into and a
-                // loop's jump are told with the last anchor before them. A seek, also one that
-                // lands in the next track, is not, and its jitter would show.
-                let known = match switched {
-                    Some((first, _)) => (then.position == first).then_some(told),
-                    None if !then.playing && then.loads == last.loads => Some(told),
-                    None => loop_end.filter(|b| (told - b).abs() <= 1),
-                };
-                let end = known.unwrap_or_else(|| {
-                    let by_time = smoother.position_at(break_at.saturating_sub(1)) + 1;
-                    loop_end.map_or(by_time, |b| by_time.min(b))
-                });
                 let end = if sure < break_at.saturating_sub(SPARE_NANOS) {
-                    end.min(smoother.position_at(sure) + 1)
+                    told.min(smoother.position_at(sure) + 1)
                 } else {
-                    end
+                    told
                 };
                 while let Some((position, packet)) = schedule.next_packet(Some(end)) {
                     let mut at = smoother.nanos_at(position);
-                    if known.is_some() && position < end {
+                    if position < end {
                         at = at.min(break_at.saturating_sub(SPARE_NANOS));
                     }
                     let until = if S::PAST_BREAKS { u64::MAX } else { break_at };

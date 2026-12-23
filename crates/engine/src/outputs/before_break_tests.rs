@@ -339,8 +339,7 @@ fn a_cue_just_before_a_switch_or_a_jump_told_early_is_sent() {
     sends(&early(looped), 1, &[1]);
 }
 
-/// A seek landed past A's end goes on into B: told by the next callback, not with A's last
-/// anchor as a switch played into is.
+/// A seek landed past A's end goes on into B.
 #[test]
 fn a_cue_before_a_seek_that_lands_in_the_next_track_is_sent() {
     let a = osc("a", &[(END - 2 * MS, 1), (END + MS, 2)]);
@@ -349,7 +348,7 @@ fn a_cue_before_a_seek_that_lands_in_the_next_track_is_sent() {
         after: after(5 * MS, 2),
         ..Scene::into_next(a, b, END)
     };
-    sends(&late_callback_before(landed), 1, &[1, 3]);
+    sends(&told_with_its_end(late_callback_before(landed)), 1, &[1, 3]);
 }
 
 #[test]
@@ -429,7 +428,11 @@ fn a_seek_sends_what_is_heard_before_it_and_nothing_past_it() {
     scene.check(mark, |ran| {
         ran.sent.get(2).is_some_and(|(at, _)| *at < 20_000_000)
     });
-    sends(&late_callback_before(scene), 2, &[1, 2, 4]);
+    sends(
+        &told_with_its_end(late_callback_before(scene)),
+        2,
+        &[1, 2, 4],
+    );
 }
 
 #[test]
@@ -456,7 +459,7 @@ fn a_pause_sends_what_is_heard_before_it_and_nothing_past_it() {
     sends(&told_with_its_end(scene), 2, &[1, 2]);
 }
 
-/// As the renderer tells a pause: with where the line ended.
+/// As the renderer tells every break: with where the line ended.
 fn told_with_its_end(scene: Scene<OscSchedule>) -> Scene<OscSchedule> {
     Scene {
         relooped: Some(((END, scene.broken_at), scene.loop_end)),
@@ -502,14 +505,15 @@ fn a_cue_just_before_the_end_is_sent_when_the_track_stops_there_early() {
 /// Heard at `END`, told on time, late and early; returning to the start, the playhead then stands
 /// where it was started from, near `END` or not.
 #[test]
-fn a_pause_sends_what_is_before_it_and_nothing_from_it_on() {
+fn a_pause_or_a_seek_sends_what_is_before_it_and_nothing_from_it_on() {
     let a = osc("a", &[(END - MS / 2, 1), (END, 2), (END + 5 * MS, 3)]);
     for ms in [0, 1, 3, -1, -3] {
         let paused = nanos(END).saturating_add_signed(ms * 1_000_000);
-        for stands in [END, 0, END - 10 * MS, END + 10 * MS] {
+        let stands = [END, 0, END - 10 * MS, END + 10 * MS].map(standing);
+        for then in stands.into_iter().chain([after(20 * END, 1)]) {
             let scene = Scene {
                 broken_at: paused,
-                ..Scene::new(a.clone(), END, standing(stands))
+                ..Scene::new(a.clone(), END, then)
             };
             sends(&told_with_its_end(scene), 1, &[1]);
         }
@@ -613,7 +617,7 @@ fn a_loop_sends_what_is_before_b_and_nothing_from_b_on() {
         broken_at: nanos(END) + 1_000_000,
         ..scene
     };
-    sends(&late, 2, &[1, 2]);
+    sends(&told_with_its_end(late), 2, &[1, 2]);
 }
 
 #[test]

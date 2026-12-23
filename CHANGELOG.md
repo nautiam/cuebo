@@ -66,8 +66,9 @@ builds of `main` come from CI.
   before a pause or a seek no longer only the first. Art-Net and MTC likewise send their last
   frame before a next track with another frame rate or start timecode.
 - A cue exactly at the end of a track that stops there is no longer sent, and one just before
-  the end or a pause no longer lost, when the audio device reports its time up to 3 ms late or
-  early. Nor is a cue exactly at B sent when the A–B loop is turned on or moved just before B.
+  the end, a pause or a seek no longer lost, when the audio device reports its time up to 3 ms
+  late or early. After the device stood still for a moment, a seek no longer sends the cues of
+  the time it stood, which nobody heard. Nor is a cue exactly at B sent when the A–B loop is turned on or moved just before B.
 - An OSC destination with an **Offset (ms)** that sends later gets every cue heard before a
   stop, a pause, the next track, a jump of the A–B loop, a seek or the load of another track:
   before, those heard less than the offset before it were lost. One that sends earlier no
