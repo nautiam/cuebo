@@ -554,7 +554,7 @@ async function engineTracks() {
   });
   const { sent } = backend.audio;
   const transportCommands = (from: number) =>
-    sent.slice(from).filter(([name]) => name === "load" || name === "next");
+    sent.slice(from).filter(([name]) => ["load", "retime", "next"].includes(name));
   // B's audio is read once A's next track is told, by a load or a next command.
   const promisesB = ([name, ...args]: [string, ...unknown[]]) =>
     name === "next"
@@ -593,6 +593,31 @@ test.each([
   expect(moves.filter((name) => ["seek", "play", "stopChasing"].includes(name))).toEqual([]);
   expect(useSettings.getState().settings.timecodeIn.mode).toBe("chase");
   expect(services.transport.getState().driver).toBe("chase");
+});
+
+test("a new offset sent as the engine moves on leaves the page on the next track, playing", async () => {
+  const { services, sent, transportCommands, a, b, c } = await engineTracks();
+  const audio = services.backend.audio as MemoryAudio;
+  act(() => services.transport.play());
+  const from = sent.length;
+  act(() =>
+    useDocument.getState().setTrackTiming(a.id, {
+      frameRate: a.frameRate,
+      offsetFrames: 1800,
+      preRollSeconds: a.preRollSeconds,
+    }),
+  );
+  await waitFor(() => expect(transportCommands(from).length).toBeGreaterThan(0));
+  const [name, seq] = transportCommands(from)[0] as [string, number];
+  expect(name).toBe("retime");
+  // The engine was on B already: it answers the edit from there.
+  act(() => audio.emitTransport({ seq, trackId: b.id, status: "playing", positionSamples: 4800 }));
+  expect(services.transport.getState()).toMatchObject({ trackId: b.id, status: "playing" });
+  expect(useDocument.getState().selectedTrackId).toBe(b.id);
+  await waitFor(() =>
+    expect(sent.at(-1)).toEqual(["next", expect.objectContaining({ id: c.id }), "playNext"]),
+  );
+  expect(transportCommands(from).filter(([command]) => command === "load")).toEqual([]);
 });
 
 test("a load carries the next track already read, with no next command after it", async () => {
@@ -664,7 +689,7 @@ test("at a switch to a deleted next track, the load back carries no promise of i
   expect(carried.at(-1)).toBeUndefined();
 });
 
-test("a new offset sends only a load: the engine keeps its next track", async () => {
+test("a new offset sends only a retime: the engine keeps its next track", async () => {
   const { sent, transportCommands, a } = await engineTracks();
   const from = sent.length;
   act(() =>
@@ -676,6 +701,6 @@ test("a new offset sends only a load: the engine keeps its next track", async ()
   );
   await waitFor(() => expect(transportCommands(from).length).toBeGreaterThan(0));
   expect(transportCommands(from)).toEqual([
-    ["load", expect.any(Number), expect.objectContaining({ id: a.id, offsetFrames: 1800 })],
+    ["retime", expect.any(Number), expect.objectContaining({ id: a.id, offsetFrames: 1800 })],
   ]);
 });

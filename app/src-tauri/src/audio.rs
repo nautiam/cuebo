@@ -37,6 +37,7 @@ pub trait EngineControl: Send + Sync {
     fn set_mtc(&self, config: MtcConfig);
     fn set_artnet(&self, config: ArtnetConfig);
     fn load(&self, seq: u64, track: Option<TrackSpec>, next: Option<(TrackSpec, EndAction)>);
+    fn retime(&self, seq: u64, track: TrackSpec);
     fn play(&self, seq: u64);
     fn pause(&self, seq: u64);
     fn seek(&self, seq: u64, position_samples: i64);
@@ -89,6 +90,9 @@ impl EngineControl for Engine {
     }
     fn load(&self, seq: u64, track: Option<TrackSpec>, next: Option<(TrackSpec, EndAction)>) {
         Engine::load_with_next(self, seq, track, next)
+    }
+    fn retime(&self, seq: u64, track: TrackSpec) {
+        Engine::retime(self, seq, track)
     }
     fn play(&self, seq: u64) {
         Engine::play(self, seq)
@@ -2117,6 +2121,19 @@ pub fn load(
 }
 
 #[tauri::command]
+pub fn transport_retime(host: State<'_, AudioHost>, seq: u64, track: EngineTrack) {
+    retime(&host, seq, track);
+}
+
+pub fn retime(host: &AudioHost, seq: u64, track: EngineTrack) {
+    host.remember_playing(Some(&track));
+    with_engine(host, |engine| match track_spec(track) {
+        Some(track) => engine.retime(seq, track),
+        None => engine.load(seq, None, None),
+    });
+}
+
+#[tauri::command]
 pub fn transport_play(host: State<'_, AudioHost>, seq: u64) {
     with_engine(&host, |engine| engine.play(seq));
 }
@@ -2172,6 +2189,7 @@ mod tests {
         artnet: Mutex<Vec<ArtnetConfig>>,
         nexts: Mutex<Vec<(Option<TrackSpec>, EndAction)>>,
         loads: Mutex<Vec<Load>>,
+        retimes: Mutex<Vec<(u64, TrackSpec)>>,
         osc: Mutex<Vec<(bool, bool, Vec<OscDestination>)>>,
         osc_events: Mutex<Vec<(String, Vec<OscEvent>)>>,
         /// Each with how many `set_osc` came before it.
@@ -2264,6 +2282,9 @@ mod tests {
         }
         fn load(&self, seq: u64, track: Option<TrackSpec>, next: Option<(TrackSpec, EndAction)>) {
             lock(&self.loads).push((seq, track, next));
+        }
+        fn retime(&self, seq: u64, track: TrackSpec) {
+            lock(&self.retimes).push((seq, track));
         }
         fn play(&self, _: u64) {}
         fn pause(&self, _: u64) {}
@@ -3533,6 +3554,18 @@ mod tests {
                 (3, track_spec(track("30", Some("/music/a.wav"))), None),
             ]
         );
+    }
+
+    #[test]
+    fn a_retime_reaches_the_engine_as_one_not_as_a_load() {
+        let (host, fake) = host();
+        let a = track("30", Some("/music/a.wav"));
+        retime(&host, 1, a.clone());
+        assert_eq!(lock(&fake.retimes).clone(), [(1, track_spec(a).unwrap())]);
+        assert!(lock(&fake.loads).is_empty());
+        // A frame rate the engine does not know is no track, as in a load.
+        retime(&host, 2, track("31", Some("/music/a.wav")));
+        assert_eq!(lock(&fake.loads).clone(), [(2, None, None)]);
     }
 
     fn device(name: &str, channels: u16) -> OpenDevice {

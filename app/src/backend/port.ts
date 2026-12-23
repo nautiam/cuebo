@@ -873,6 +873,11 @@ export interface AudioPort {
     track: EngineTrack | null,
     next?: { next: EngineTrack | null; endAction: EndOfTrack },
   ): void;
+  /**
+   * New offset or frame rate for the loaded track, which plays on. It changes nothing once the
+   * engine has moved on to the next track.
+   */
+  retime(seq: number, track: EngineTrack): void;
   play(seq: number): void;
   pause(seq: number): void;
   seek(seq: number, positionSamples: number): void;

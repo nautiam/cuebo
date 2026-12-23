@@ -128,6 +128,8 @@ builds of `main` come from CI.
   turn off.
 - Chase turned on again right after it was stopped stays on. Before, a stop still on its way to the
   engine could turn it off again while the settings said **Chase**.
+- Changing the offset or frame rate of a track just as the next one begins no longer stops
+  the music.
 
 ## [0.3.0] - 2026-12-22
 

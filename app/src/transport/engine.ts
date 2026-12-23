@@ -265,7 +265,7 @@ export function createEngineTransport(
       holdAt = null;
       // The engine keeps its next track on a retime: the promise goes as any other.
       if (next && retimed) {
-        audio.load(nextSeq(), engineTrack(next));
+        audio.retime(nextSeq(), engineTrack(next));
         if (promise) transport.setNext(promise.next, promise.endAction);
         return;
       }

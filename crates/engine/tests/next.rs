@@ -924,3 +924,53 @@ fn a_late_timing_edit_reaches_the_track_after_the_switch() {
         edited
     });
 }
+
+/// The app edits the timing of A before it hears that the engine is on B already.
+fn edit_of_a_once_on_b(music_of_b: impl Fn(&Files, bool)) {
+    let files = Arc::new(Files::default());
+    let (engine, events) = start(&files);
+    let b = track(&files, "b", 4.0, 0.0, "02:00:00:00");
+    music_of_b(&files, false);
+    engine.load(1, Some(track(&files, "a", 0.3, 0.0, "01:00:00:00")));
+    engine.set_next(Some(b), EndAction::PlayNext);
+    engine.play(2);
+    let state = wait_for(&engine, |state| state.track_id.as_deref() == Some("b"));
+    assert_eq!(state.track_id.as_deref(), Some("b"), "{state:?}");
+    engine.retime(3, track(&files, "a", 0.3, 0.0, "01:00:30:00"));
+    let state = wait_for(&engine, |state| state.seq == 3);
+    assert_eq!(state.track_id.as_deref(), Some("b"), "{state:?}");
+    music_of_b(&files, true);
+    let state = wait_for(&engine, |state| {
+        on(state, "b", Status::Playing) && state.position_samples > 4_800
+    });
+    assert!(on(&state, "b", Status::Playing), "{state:?}");
+    assert_eq!(state.seq, 3, "{state:?}");
+    let events = events.lock().unwrap();
+    let from_b = events
+        .iter()
+        .skip_while(|state| state.track_id.as_deref() != Some("b"));
+    assert!(
+        from_b
+            .clone()
+            .all(|state| state.track_id.as_deref() == Some("b")),
+        "{:?}",
+        from_b.collect::<Vec<_>>()
+    );
+    assert_eq!(files.calls_for("b.wav").len(), 1);
+}
+
+#[test]
+fn a_timing_edit_of_the_track_before_leaves_the_track_after_the_switch_playing() {
+    edit_of_a_once_on_b(|_, _| {});
+}
+
+#[test]
+fn a_timing_edit_of_the_track_before_keeps_the_play_that_waits_for_the_next_music() {
+    edit_of_a_once_on_b(|files, go| {
+        if go {
+            files.release("b.wav");
+        } else {
+            files.hold("b.wav");
+        }
+    });
+}

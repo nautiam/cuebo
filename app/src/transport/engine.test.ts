@@ -28,6 +28,7 @@ function fakeAudio() {
       return () => transportHandlers.delete(handler);
     },
     load: (seq, track, next) => sent.push(next ? ["load", seq, track, next] : ["load", seq, track]),
+    retime: (seq, track) => sent.push(["retime", seq, track]),
     play: (seq) => sent.push(["play", seq]),
     pause: (seq) => sent.push(["pause", seq]),
     seek: (seq, position) => sent.push(["seek", seq, position]),
@@ -154,7 +155,7 @@ test("a new offset for the playing track keeps the playhead where the engine pla
   fake.transport.seek(48000);
   playing(fake, 48000);
   fake.transport.load({ ...track, offsetFrames: 1800 });
-  expect(fake.sent.at(-1)).toMatchObject(["load", 4, { id: "a", offsetFrames: 1800 }]);
+  expect(fake.sent.at(-1)).toMatchObject(["retime", 4, { id: "a", offsetFrames: 1800 }]);
   expect(fake.transport.getState()).toMatchObject({ status: "playing", positionSamples: 48000 });
 });
 
@@ -618,9 +619,9 @@ test("a retime keeps the next track the engine has, which it may move on to befo
   playing(fake, 90000);
   // The same promise: the engine keeps it, so nothing more is sent.
   fake.transport.load({ ...track, offsetFrames: 1800 }, { next: nextOne, endAction: "playNext" });
-  expect(fake.sent.at(-1)).toEqual(["load", 4, { ...track, offsetFrames: 1800 }]);
+  expect(fake.sent.at(-1)).toEqual(["retime", 4, { ...track, offsetFrames: 1800 }]);
   fake.transport.load({ ...track, offsetFrames: 3600 }, { next: null, endAction: "playNext" });
-  expect(fake.sent.slice(-2).map(([command]) => command)).toEqual(["load", "next"]);
+  expect(fake.sent.slice(-2).map(([command]) => command)).toEqual(["retime", "next"]);
   fake.emit({ trackId: "b", status: "playing", positionSamples: -22000, sampleRate: 48000 });
   expect(fake.transport.getState().trackId).toBe("b");
 });
