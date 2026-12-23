@@ -62,9 +62,9 @@ builds of `main` come from CI.
 - Red notices no longer run off the bottom bar in a narrow window: they are cut short, and
   pointing at one shows all of its text.
 - A cue in the last 4 ms of a track sends its OSC when the next track follows by itself:
-  before, it was never sent. Of several cues that close before a pause, a seek or the end of
-  a loop, all are sent, not only the first. Art-Net and MTC likewise send their last frame
-  before a next track with another frame rate or start timecode.
+  before, it was never sent. Several cues that close before the end of a loop are all sent, and
+  before a pause or a seek no longer only the first. Art-Net and MTC likewise send their last
+  frame before a next track with another frame rate or start timecode.
 - A cue added or moved inside a playing loop sends its OSC on that pass even when another cue
   stands at or past the end of the loop, and that other cue is no longer sent twice when the
   loop is then turned off.
