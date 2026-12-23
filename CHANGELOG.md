@@ -65,6 +65,8 @@ builds of `main` come from CI.
   before, it was never sent. Of several cues that close before a pause, a seek or the end of
   a loop, all are sent, not only the first. Art-Net and MTC likewise send their last frame
   before a next track with another frame rate or start timecode.
+- Pause pressed just as the next track begins, while its music is still being prepared, holds
+  there: before, the track could start again from its beginning and play once the music came.
 
 ## [0.3.0] - 2026-12-22
 

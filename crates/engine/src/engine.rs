@@ -5901,6 +5901,16 @@ impl Control {
             }
             return;
         }
+        self.load_with_music(media, &applied);
+        if let Some(seq) = waiting {
+            self.sent_seq = self.sent_seq.max(seq);
+            let seq = self.sent_seq;
+            self.send(Command::Play { seq });
+        }
+    }
+
+    /// The current track again with its music, where it was sought or stands paused.
+    fn load_with_music(&mut self, media: Music, applied: &Applied) {
         let (mut last_seek, replaced) = (self.seek, self.current);
         let stands = applied.loads == replaced && applied.snapshot.status == Status::Paused;
         // A Pause the core took since its install, as on a run-on: the Load alone stops it.
@@ -5925,11 +5935,6 @@ impl Control {
         if let Some((_, _, position)) = self.asked_seek.filter(|(_, loads, _)| *loads == replaced) {
             let sent = self.commands_sent + self.backlog.len() as u64;
             self.asked_seek = Some((sent, self.current, position));
-        }
-        if let Some(seq) = waiting {
-            self.sent_seq = self.sent_seq.max(seq);
-            let seq = self.sent_seq;
-            self.send(Command::Play { seq });
         }
     }
 
@@ -6308,7 +6313,8 @@ impl Control {
         self.music_sent = plays(sent.music.is_some(), self.view.as_deref());
         self.came_on_coming = sent.coming;
         self.spec = Some(sent.spec.clone());
-        let play = sent.end == EndAction::PlayNext;
+        // Not when paused since: the core has moved on, but only now is that followed.
+        let play = sent.end == EndAction::PlayNext && self.plays_on;
         let (cached, loading, problem, aux) = match mine {
             Some(mut next) => (
                 next.cached.take(),
@@ -6348,7 +6354,7 @@ impl Control {
                 if sent.coming && self.runs_current(&applied) {
                     self.attach_main(media, applied);
                 } else {
-                    self.send_load(self.view.clone(), Some(media), false);
+                    self.load_with_music(media, &applied);
                     if play {
                         let seq = self.sent_seq;
                         self.send(Command::Play { seq });
