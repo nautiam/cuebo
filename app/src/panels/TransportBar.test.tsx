@@ -1140,7 +1140,7 @@ const mtcFailed: EngineStatus = {
 
 test("the bar says MTC is not being sent while it fails, and only then", async () => {
   await withEngine();
-  const notice = () => bar().queryByTestId("mtc-notice");
+  const notice = () => bar().queryByTestId("output-notice");
   for (const state of ["off", "running"] as const) {
     act(() =>
       useEngineStatus.setState({ status: { ...ENGINE_OK, mtc: { state, message: null } } }),
@@ -1155,6 +1155,29 @@ test("the bar says MTC is not being sent while it fails, and only then", async (
   expect(notice()).toBeNull();
 });
 
+test("the bar says Art-Net is not being sent, alone or in one alert with MTC", async () => {
+  await withEngine({ ...ENGINE_OK, artnet: { state: "failed", message: "no such interface" } });
+  const notice = () => bar().getByTestId("output-notice");
+  const alone = "Art-Net not sent: see Settings > Timecode";
+  expect(notice().textContent).toBe(alone);
+  expect(notice().getAttribute("title")).toBe(`${alone}\nno such interface`);
+  expect(notice().getAttribute("role")).toBe("alert");
+
+  act(() =>
+    useEngineStatus.setState({
+      status: { ...mtcFailed, artnet: { state: "failed", message: "no such interface" } },
+    }),
+  );
+  const both = "MTC, Art-Net not sent: see Settings > Timecode";
+  expect(notice().textContent).toBe(both);
+  expect(notice().getAttribute("title")).toBe(
+    `${both}\nMTC: sending non-sysex message failed\nArt-Net: no such interface`,
+  );
+
+  act(() => useEngineStatus.setState({ status: mtcFailed }));
+  expect(notice().textContent).toBe(MTC_FAILED);
+});
+
 test("a failed MTC is told beside a lost audio device", async () => {
   await withEngine({
     ...mtcFailed,
@@ -1165,5 +1188,5 @@ test("a failed MTC is told beside a lost audio device", async () => {
   const text = "Audio device disconnected: press Play once it is back";
   expect(device.textContent).toBe(text);
   expect(device.getAttribute("title")).toBe(`${text}\nthe device went away`);
-  expect(bar().getByTestId("mtc-notice").textContent).toBe(MTC_FAILED);
+  expect(bar().getByTestId("output-notice").textContent).toBe(MTC_FAILED);
 });

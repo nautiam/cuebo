@@ -102,7 +102,7 @@
     "deviceGoneStoppedLtc": "Thiết bị âm thanh đã ngắt, LTC trên đó cũng dừng: bấm Phát khi thiết bị trở lại",
     "ltcLost": "Thiết bị LTC đã ngắt",
     "ltcMusicLost": "Thiết bị khe {{n}} đã ngắt: nhạc và LTC của khe đã dừng",
-    "mtcFailed": "Lỗi gửi MTC: xem Cài đặt > Timecode",
+    "outputFailed": "Lỗi gửi {{outputs}}: xem Cài đặt > Timecode",
     "preparing": "Đang chuẩn bị nhạc… {{percent}}%",
     "preparingNext": "Track kế: đang chuẩn bị nhạc… {{percent}}%",
     "underrun": "Nhạc bị ngắt: không đọc kịp từ đĩa",

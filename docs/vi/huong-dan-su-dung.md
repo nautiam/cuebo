@@ -963,7 +963,8 @@ chưa có thì vẫn nhảy: nhạc im tới khi đọc xong, và thanh dưới 
   gần nhất khi bạn rời ô.
 - Mỗi nhóm có dòng trạng thái: *Đang tắt*, *Đang gửi* hoặc *Không gửi được*, kèm lý do sau
   *Không gửi được* (cổng không còn, giao diện mạng không có). Khi MTC không gửi được, thanh
-  dưới cùng cũng ghi *Lỗi gửi MTC: xem Cài đặt > Timecode*.
+  dưới cùng cũng ghi *Lỗi gửi MTC: xem Cài đặt > Timecode*, và với Art-Net cũng vậy. Cả hai
+  cùng không gửi được thì gộp một dòng: *Lỗi gửi MTC, Art-Net: xem Cài đặt > Timecode*.
 - **Đặt lại mặc định** trả mọi cài đặt timecode về như cũ: LTC ở -18 dB và không tắt, MTC và
   Art-Net tắt, cổng ảo, tự chọn giao diện mạng, broadcast, không offset, và với
   **Timecode vào**: **Nguồn** Tắt, **Follow (chỉ theo dõi)**, không offset và chạy đà 10 khung.

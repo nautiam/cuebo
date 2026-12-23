@@ -229,7 +229,7 @@ export function TransportBar() {
       ) : null}
       <UnderrunNotice />
       <LtcSlotNotice />
-      <MtcNotice />
+      <OutputNotice />
       <TimecodeInNotice />
     </>
   );
@@ -420,17 +420,29 @@ function wholeAlert(text: string, detail?: string | null) {
   return detail ? `${text}\n${detail}` : text;
 }
 
-function MtcNotice() {
+// One alert for both outputs: two would not fit in the smallest window.
+function OutputNotice() {
   const { t } = useTranslation();
   const mtc = useEngineStatus((state) => state.status?.mtc);
-  if (mtc?.state !== "failed") return null;
-  const text = t("transport.mtcFailed");
+  const artnet = useEngineStatus((state) => state.status?.artnet);
+  const failed = [
+    { name: "MTC", output: mtc },
+    { name: "Art-Net", output: artnet },
+  ].flatMap(({ name, output }) =>
+    output?.state === "failed" ? [{ name, message: output.message }] : [],
+  );
+  if (failed.length === 0) return null;
+  const text = t("transport.outputFailed", { outputs: failed.map(({ name }) => name).join(", ") });
+  const detail =
+    failed.length === 1
+      ? failed[0]?.message
+      : failed.flatMap(({ name, message }) => (message ? [`${name}: ${message}`] : [])).join("\n");
   return (
     <span
       className="transport-notice transport-notice-alert"
-      data-testid="mtc-notice"
+      data-testid="output-notice"
       role="alert"
-      title={wholeAlert(text, mtc.message)}
+      title={wholeAlert(text, detail)}
     >
       {text}
     </span>
