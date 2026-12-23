@@ -66,7 +66,8 @@ builds of `main` come from CI.
   a loop, all are sent, not only the first. Art-Net and MTC likewise send their last frame
   before a next track with another frame rate or start timecode.
 - A cue added or moved inside a playing loop sends its OSC on that pass even when another cue
-  stands at or past the end of the loop.
+  stands at or past the end of the loop, and that other cue is no longer sent twice when the
+  loop is then turned off.
 - Opening a `.cuebo` file that no longer exists, from the command line or the system, now
   says so instead of doing nothing.
 

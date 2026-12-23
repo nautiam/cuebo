@@ -90,6 +90,9 @@ const FAILURES: u32 = 3;
 const SWITCH_WINDOW_NANOS: u64 = 100_000_000;
 /// How far behind a break a sender that ran late still sends what it missed.
 const LATE_MAX_MS: i64 = 150;
+/// What is before the end of a track or a loop goes out this long before its break at the latest,
+/// wherever the smoothed line puts it: room for a sleep to wake in.
+const SPARE_NANOS: u64 = 1_000_000;
 /// How far a clock run on into may be from the line before and still go on from it.
 const RUN_ON_SLACK_MS: i64 = 15;
 
@@ -183,12 +186,10 @@ fn restart(anchor: &Anchor, smoother: &Smoother, switched: Option<(i64, u64)>) -
     (anchor.position, anchor.at_nanos, false)
 }
 
-/// Where the track before a switch ends, by the anchors themselves: the smoothed line may put a
-/// packet at that very position a little before the switch. Only a switch is told in the same
-/// callback as the anchor before it: at a pause or seek, the jitter between two would show.
-fn position_of_switch(map: &TimeMap, break_at: u64, engine_rate: u32) -> i64 {
-    let last = map.read_at(break_at.saturating_sub(1));
-    let since = break_at.saturating_sub(last.at_nanos) as f64;
+/// Where the line of `last` is at the break `then`, by the anchors themselves: the smoothed line
+/// may put a packet at that very position a little before the break.
+fn position_at_break(last: Anchor, then: Anchor, engine_rate: u32) -> i64 {
+    let since = then.at_nanos.saturating_sub(last.at_nanos) as f64;
     last.position + (since * f64::from(engine_rate) / 1e9).round() as i64
 }
 
@@ -298,7 +299,8 @@ impl<S: Schedule> Run<S> {
         let mut failures = 0;
         let mut rendered = u64::MAX;
         let mut leads = Leads::default();
-        let mut upcoming = None;
+        // A load is on its way: what the track before still had due stays unsent.
+        let mut loading = false;
         // The clock run on into, while the line before is still sent.
         let mut incoming: Option<Feed<S::Track>> = None;
         // The line before a clock run on into, until that clock's first anchor shows it goes on.
@@ -342,7 +344,6 @@ impl<S: Schedule> Run<S> {
                     generation = None;
                     rendered = u64::MAX;
                     leads = Leads::default();
-                    upcoming = None;
                     watch.new_clock();
                     before_switch.clear();
                 } else if !same_clock {
@@ -356,7 +357,6 @@ impl<S: Schedule> Run<S> {
                     switched = None;
                     rendered = u64::MAX;
                     leads = Leads::default();
-                    upcoming = None;
                     before_switch.clear();
                 } else if let Some(old) = &feed {
                     before_switch.retain(|(_, loads, _)| next.loaded <= *loads);
@@ -386,12 +386,8 @@ impl<S: Schedule> Run<S> {
             // Read ahead by no more than the wait, so the jumps of a loop come one by one.
             let ahead = self.epoch.elapsed() + LOOK;
             let InEffect {
-                anchor,
-                loop_end,
-                next_break,
+                anchor, loop_end, ..
             } = feed.map.in_effect(ahead.as_nanos() as u64);
-            // When the break the line in effect before this read ends at is heard.
-            let break_at = std::mem::replace(&mut upcoming, next_break);
             before_switch.retain(|(_, _, from)| anchor.loads < *from);
             // Rendered ahead, the switch is fed before it is heard: until then the track before
             // goes on, or what it still had due is lost.
@@ -401,8 +397,7 @@ impl<S: Schedule> Run<S> {
                 .map(|(track, _, _)| track.as_ref());
             // Nothing rendered yet, or still the track before this feed's.
             if anchor.at_nanos == 0 || (anchor.loads < feed.loads && going_on.is_none()) {
-                // A load is on its way: what the track before still had due stays unsent.
-                upcoming = None;
+                loading = true;
                 thread::sleep(IDLE);
                 continue;
             }
@@ -440,11 +435,23 @@ impl<S: Schedule> Run<S> {
             fresh = false;
             // Read ahead, a break can be seen while what is before it is still heard: all of that
             // goes out first, by the line before, never once the break is heard.
-            let broken = generation.is_some_and(|seen| seen != anchor.generation);
-            if let (true, Some(break_at), Some(schedule)) = (broken, break_at, schedule.as_mut()) {
-                let end = match switched {
-                    Some(_) => Some(position_of_switch(&feed.map, break_at, feed.engine_rate)),
-                    None => stopped_at,
+            let broken = generation
+                .filter(|seen| *seen != anchor.generation && !loading)
+                .and_then(|seen| feed.map.end_of(seen));
+            loading = false;
+            if let (Some((last, Some(then))), Some(schedule)) = (broken, schedule.as_mut()) {
+                let break_at = then.at_nanos;
+                let told = position_at_break(last, then, feed.engine_rate);
+                // Where the line ends, and whether this break is that end: a switch played into
+                // and a loop's jump are told with the last anchor before them. A pause, a seek and
+                // a seek that lands in the next track are not, and their jitter would show.
+                let (end, at_end) = match switched {
+                    Some((first, _)) if then.position == first => (Some(told), true),
+                    Some(_) => (None, false),
+                    None => (
+                        stopped_at,
+                        stopped_at.is_some_and(|b| (told - b).abs() <= 1),
+                    ),
                 };
                 let mut waiting = match pending.take() {
                     Some((_, packet, position)) => position.map(|position| (position, packet)),
@@ -453,6 +460,11 @@ impl<S: Schedule> Run<S> {
                 };
                 while let Some((position, packet)) = waiting {
                     let at = smoother.nanos_at(position);
+                    let at = if at_end {
+                        at.min(break_at.saturating_sub(SPARE_NANOS))
+                    } else {
+                        at
+                    };
                     let held = until != u64::MAX && at > until.saturating_add(leads.slack());
                     if end.is_some_and(|end| position >= end) || at >= break_at || held {
                         break;
