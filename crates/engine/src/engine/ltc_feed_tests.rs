@@ -152,6 +152,28 @@ fn a_next_track_sent_again_after_the_core_ran_on_into_it_keeps_the_number_it_run
     assert_eq!(control.ltc_feed().next.map(|next| next.from), Some(number));
 }
 
+/// Fed before the core takes the Next sent again: it may still move on by the one before.
+#[test]
+fn a_next_track_sent_again_is_promised_by_every_number_the_core_may_move_on_by() {
+    let (mut control, _renderer, _) = control_on_hand();
+    let b = TrackSpec {
+        media: None,
+        ..spec("b", 48_000)
+    };
+    control.set_next(Some(b), EndAction::PlayNext);
+    let first = control.nexts.back().unwrap().number;
+    control.send_next();
+    let promised = |control: &Control| {
+        let next = control.ltc_feed().next.unwrap();
+        (next.from, next.last, next.plays)
+    };
+    assert_eq!(promised(&control), (first, first + 1, true));
+    // It ends another way now: by the numbers before it, the core would play on.
+    control.next.as_mut().unwrap().end = EndAction::Advance;
+    control.send_next();
+    assert_eq!(promised(&control), (first + 2, first + 2, false));
+}
+
 /// Told to stand at its start instead, too late: the core plays "b" already.
 #[test]
 fn an_end_changed_after_the_core_ran_on_into_the_next_track_leaves_it_playing() {

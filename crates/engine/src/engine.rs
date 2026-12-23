@@ -3526,15 +3526,23 @@ impl Control {
             track: self.spec.as_ref().map(|spec| self.ltc_track(spec)),
             loads: self.current,
             next: self.next_fed().map(|(spec, from, end)| {
-                // Sent again, say once its music is ready, it is moved on to by its last number,
-                // unless the core already runs it under an earlier one.
+                // Sent again, say once its music is ready, the core may still move on to it by an
+                // earlier number, or run it under one already.
                 let moved_on = self.link.shared.read().loads;
-                let mut sent = self.nexts.iter().filter(|sent| sent.spec == *spec);
-                let (from, end) = sent
-                    .clone()
-                    .find(|sent| sent.number == moved_on)
-                    .or_else(|| sent.next_back())
-                    .map_or((from, end), |sent| (sent.number, sent.end));
+                let of_spec = |sent: &SentNext| sent.spec == *spec;
+                let at = self
+                    .nexts
+                    .iter()
+                    .position(|sent| sent.number == moved_on && of_spec(sent))
+                    .or_else(|| self.nexts.iter().rposition(of_spec));
+                let (from, last, end) = at.map_or((from, from, end), |at| {
+                    let end = self.nexts[at].end;
+                    let alike = |sent: &&SentNext| of_spec(sent) && sent.end == end;
+                    let before = self.nexts.range(..=at).rev().take_while(alike).last();
+                    let after = self.nexts.range(at..).take_while(alike).last();
+                    let number = |sent: Option<&SentNext>| sent.map_or(from, |sent| sent.number);
+                    (number(before), number(after), end)
+                });
                 let pre_roll = to_engine(
                     spec.pre_roll_samples as i64,
                     spec.sample_rate,
@@ -3543,6 +3551,7 @@ impl Control {
                 LtcNext {
                     track: self.ltc_track(spec),
                     from,
+                    last,
                     first: -pre_roll,
                     plays: end == EndAction::PlayNext,
                 }

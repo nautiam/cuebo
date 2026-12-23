@@ -313,6 +313,7 @@ fn the_ltc_of_another_device_does_not_allocate() {
         next: Some(LtcNext {
             track: b,
             from: 2,
+            last: 2,
             first: 0,
             plays: true,
         }),

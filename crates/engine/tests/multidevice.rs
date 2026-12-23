@@ -767,6 +767,7 @@ impl World {
             next: self.app.next.as_ref().map(|(track, number, end)| LtcNext {
                 track: to_ltc_track(track),
                 from: *number,
+                last: *number,
                 first: -track.pre_roll,
                 plays: *end == EndAction::PlayNext,
             }),
