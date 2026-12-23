@@ -67,6 +67,8 @@ builds of `main` come from CI.
   before a next track with another frame rate or start timecode.
 - A cue added or moved inside a playing loop sends its OSC on that pass even when another cue
   stands at or past the end of the loop.
+- Opening a `.cuebo` file that no longer exists, from the command line or the system, now
+  says so instead of doing nothing.
 
 ## [0.3.0] - 2026-12-22
 

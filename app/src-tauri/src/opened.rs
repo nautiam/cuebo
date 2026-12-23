@@ -22,27 +22,39 @@ impl Asked {
     fn is_empty(&self) -> bool {
         self.paths.is_empty() && self.unreadable.is_empty()
     }
+
+    fn push(&mut self, path: PathBuf) {
+        match path.into_os_string().into_string() {
+            Ok(path) => self.paths.push(path),
+            Err(path) => self.unreadable.push(path.to_string_lossy().into_owned()),
+        }
+    }
 }
 
 /// Kept until the page takes them: the first ones come before the page listens.
 #[derive(Default)]
 pub struct Requested(Mutex<Asked>);
 
-/// The existing `.cuebo` files among `paths`.
+/// The existing `.cuebo` files among `paths`, or the first missing one when none exists: the
+/// page then says that it cannot open it.
 pub fn projects_in(paths: impl IntoIterator<Item = PathBuf>) -> Asked {
     let mut asked = Asked::default();
+    let mut missing = None;
     for path in paths {
         let is_project = path
             .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("cuebo"))
-            && path.is_file();
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("cuebo"));
         if !is_project {
             continue;
         }
-        match path.into_os_string().into_string() {
-            Ok(path) => asked.paths.push(path),
-            Err(path) => asked.unreadable.push(path.to_string_lossy().into_owned()),
+        if path.is_file() {
+            asked.push(path);
+        } else if missing.is_none() && !path.exists() {
+            missing = Some(path);
         }
+    }
+    if let Some(path) = missing.filter(|_| asked.is_empty()) {
+        asked.push(path);
     }
     asked
 }
@@ -104,6 +116,28 @@ mod tests {
                 dir.path().join("LOUD.CUEBO").to_str().unwrap().to_owned(),
             ]
         );
+    }
+
+    #[test]
+    fn a_missing_cuebo_file_is_passed_on_only_when_no_other_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("show.cuebo"), "{}").unwrap();
+        std::fs::create_dir(dir.path().join("folder.cuebo")).unwrap();
+        let asked = |names: &[&str]| {
+            let args: Vec<_> = ["cuebo"].iter().chain(names).collect();
+            projects_in_args(&args, dir.path()).paths
+        };
+        let full = |name: &str| dir.path().join(name).to_str().unwrap().to_owned();
+        assert_eq!(asked(&["missing.cuebo"]), [full("missing.cuebo")]);
+        assert_eq!(
+            asked(&["gone.cuebo", "missing.cuebo"]),
+            [full("gone.cuebo")]
+        );
+        assert_eq!(
+            asked(&["missing.cuebo", "show.cuebo"]),
+            [full("show.cuebo")]
+        );
+        assert!(asked(&["folder.cuebo", "missing.wav"]).is_empty());
     }
 
     #[test]
