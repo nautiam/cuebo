@@ -498,10 +498,14 @@ impl<S: Schedule> Run<S> {
                     told
                 };
                 while let Some((position, packet)) = schedule.next_packet(Some(end)) {
-                    let mut at = smoother.nanos_at(position);
-                    if position < end {
-                        at = at.min(break_at.saturating_sub(SPARE_NANOS));
-                    }
+                    // Before what the break begins with, wherever the smoothed line puts it.
+                    let latest = if position < told {
+                        break_at.saturating_sub(SPARE_NANOS)
+                    } else {
+                        let past = (position - told) as f64 * 1e9 / f64::from(feed.engine_rate);
+                        break_at + past as u64
+                    };
+                    let at = smoother.nanos_at(position).min(latest);
                     let until = if S::PAST_BREAKS { u64::MAX } else { break_at };
                     owed.push(at, until, packet);
                     schedule.sent();

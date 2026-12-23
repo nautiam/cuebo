@@ -764,6 +764,26 @@ fn late_cues_heard_before_a_seek_go_out_after_it() {
     }
 }
 
+/// Told 3 ms early, by the line before it a cue would be heard after what the break begins with.
+#[test]
+fn a_late_cue_before_a_break_goes_before_a_late_cue_after_it() {
+    for before in [MS / 2, 2 * MS] {
+        let a = osc_off_by(40, &[(END - before, 1), (20 * END, 2)]);
+        let b = OscTrack {
+            id: "b".into(),
+            ..osc_off_by(40, &[(0, 2)])
+        };
+        let expected = [(1, 40 - before / MS), (2, 40)];
+        let switch = end_told_off_by(-3, Scene::into_next(a.clone(), b, END));
+        sends_at(&switch, &expected);
+        let seek = Scene {
+            broken_at: nanos(END - 3 * MS),
+            ..Scene::new(a, END, after(20 * END, 1))
+        };
+        sends_at(&told_with_its_end(seek), &expected);
+    }
+}
+
 /// Loaded 20 ms before the break: what is heard after that stays unsent.
 #[test]
 fn late_cues_heard_before_a_load_go_out_after_it() {

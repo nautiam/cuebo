@@ -68,12 +68,13 @@ builds of `main` come from CI.
 - A cue exactly at the end of a track that stops there is no longer sent, and one just before
   the end, a pause or a seek no longer lost, when the audio device reports its time up to 3 ms
   late or early. After the device stood still for a moment, a seek no longer sends the cues of
-  the time it stood, which nobody heard. Nor is a cue exactly at B sent when the A–B loop is turned on or moved just before B.
+  the time it stood, which nobody heard. Nor is a cue exactly at B sent when the A–B loop is
+  turned on or moved just before B.
 - An OSC destination with an **Offset (ms)** that sends later gets every cue heard before a
-  stop, a pause, the next track, a jump of the A–B loop, a seek or the load of another track:
-  before, those heard less than the offset before it were lost. One that sends earlier no
-  longer gets a cue exactly at the end of a track or at B of the loop. Changing the offset in
-  the middle of a song no longer sends a cue again.
+  stop, a pause, the next track, a jump of the A–B loop or a seek, and those heard before you
+  ask for another track: before, the ones still waiting for their time were lost. One that sends
+  earlier no longer gets a cue exactly at the end of a track or at B of the loop. Changing the
+  offset in the middle of a song no longer sends a cue again.
 - A cue added or moved inside a playing loop sends its OSC on that pass even when another cue
   stands at or past the end of the loop, and that other cue is no longer sent twice when the
   loop is then turned off.

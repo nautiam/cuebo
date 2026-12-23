@@ -1292,8 +1292,9 @@ type that does not read is red there too.
   song does not send the ones you missed.
 - When a message cannot be sent, the others still go. The destination counts what was not
   sent.
-- A destination with an offset gets the same cues, only later or earlier. One that sends later
-  still gets a cue heard just before you pause, stop, seek or load another track, after it.
+- A destination that sends later still gets a cue heard just before you pause, stop, seek or
+  load another track, after you do. One that sends earlier may already have the cues that come
+  just after that place.
 - Changing a destination's offset in the middle of a song sends nothing again. Turning Send
   OSC on, or changing a destination's address, in the middle of a song sends only the cues
   still ahead.
