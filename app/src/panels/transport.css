@@ -80,7 +80,8 @@
 /* Shrinks before the play buttons do; the dB numbers go first. */
 .transport-levels {
   flex: 0 1 auto;
-  min-width: 0;
+  /* Narrower, the controls overlap. */
+  min-width: 160px;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -147,11 +148,6 @@
 
 .region-transport:has(.transport-notice-alert) .transport-level-db {
   display: none;
-}
-
-/* Narrower, they overlap; in Show Mode an alert needs the room more. */
-.region-transport:not(:has(.show-mode-label)) .transport-levels {
-  min-width: 160px;
 }
 
 .show-mode-label {
