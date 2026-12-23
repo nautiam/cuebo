@@ -80,9 +80,11 @@ impl Stalls {
     }
 }
 
+/// When in ns from the break, and the packet.
+type Sent = (i64, Vec<u8>);
+
 struct Ran {
-    /// Each packet, and when in ns from the break.
-    sent: Vec<(i64, Vec<u8>)>,
+    sent: Vec<Sent>,
     stalled: Duration,
 }
 
@@ -131,7 +133,7 @@ impl<S: Schedule> Scene<S> {
         let now = move || epoch.elapsed().as_nanos() as u64;
         let began = 30_000_000;
         let broken = began + self.broken_at;
-        let sent: Arc<Mutex<Vec<(i64, Vec<u8>)>>> = Arc::default();
+        let sent: Arc<Mutex<Vec<Sent>>> = Arc::default();
         let stalls = Arc::new(Mutex::new(Stalls::new(broken)));
         let (record, sending) = (sent.clone(), stalls.clone());
         let send = Box::new(move |packet: &S::Packet| {
