@@ -123,6 +123,8 @@ builds of `main` come from CI.
 - Moving the playhead while chasing (a click on the timeline, a jump to a cue, an OSC goto) only
   stops the chase, as the guide says. Before, the playhead in the window jumped for a moment, and
   the music could jump there too.
+- Changing the offset or frame rate of a track just as the next one begins no longer stops
+  the music.
 
 ## [0.3.0] - 2026-12-22
 

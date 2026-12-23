@@ -37,6 +37,7 @@
     "allow-engine-status",
     "allow-engine-levels",
     "allow-transport-load",
+    "allow-transport-retime",
     "allow-transport-play",
     "allow-transport-pause",
     "allow-transport-seek",

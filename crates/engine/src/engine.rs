@@ -1571,6 +1571,7 @@ fn frames_nanos(frames: usize, rate: u32) -> u64 {
 
 enum Message {
     Load(u64, Option<TrackSpec>, Option<Box<(TrackSpec, EndAction)>>),
+    Retime(u64, TrackSpec),
     Play(u64),
     /// When it was pressed.
     Pause(u64, Instant),
@@ -1765,6 +1766,12 @@ impl Engine {
         next: Option<(TrackSpec, EndAction)>,
     ) {
         self.send(Message::Load(seq, track, next.map(Box::new)));
+    }
+
+    /// New offset or frame rate for the track the app has loaded, its music kept. Once the engine
+    /// has moved on to the next track it changes nothing: the app has yet to hear of the move.
+    pub fn retime(&self, seq: u64, track: TrackSpec) {
+        self.send(Message::Retime(seq, track));
     }
 
     pub fn play(&self, seq: u64) {
@@ -3151,6 +3158,14 @@ impl Control {
                 self.send(Command::ReturnToStart { seq, enabled });
             }
             Message::Load(seq, spec, next) => self.load(seq, spec, next.map(|next| *next)),
+            Message::Retime(seq, spec) => {
+                let moved_on = (self.spec.as_ref()).is_some_and(|current| current.id != spec.id);
+                if moved_on {
+                    self.answer(seq);
+                } else {
+                    self.load(seq, Some(spec), None);
+                }
+            }
             Message::Play(seq) => {
                 self.follow_standing();
                 self.reopen_chosen();
@@ -5355,15 +5370,20 @@ impl Control {
         }
     }
 
+    /// Answers `seq` without moving the transport.
+    fn answer(&mut self, seq: u64) {
+        self.sent_seq = seq;
+        let enabled = self.return_to_start;
+        self.send(Command::ReturnToStart { seq, enabled });
+    }
+
     fn load(&mut self, seq: u64, spec: Option<TrackSpec>, next: Option<(TrackSpec, EndAction)>) {
         // The same music with another timecode: retimed where it plays. Anything else is loaded
         // again, the same track too: the core may have run on from it already.
         let new_timecode = matches!((&spec, &self.spec), (Some(a), Some(b))
             if (a.rate, a.offset_frames) != (b.rate, b.offset_frames));
         if new_timecode && spec.as_ref().is_some_and(|spec| self.retime(spec)) {
-            self.sent_seq = seq;
-            let enabled = self.return_to_start;
-            self.send(Command::ReturnToStart { seq, enabled });
+            self.answer(seq);
             // Without one, the app's next command follows and the next track's music waits for it.
             if let Some((next, end)) = next {
                 self.set_next(Some(next), end);
