@@ -42,8 +42,8 @@ builds of `main` come from CI.
   on again.
 - Timecode in from such a MIDI port opens once **Refresh** lists it, instead of staying
   unopened until its settings change.
-- On Windows the loopMIDI hint shows only while no MIDI port is listed, not while a port
-  works.
+- On Windows the loopMIDI hint shows only while no MIDI port is listed besides the built-in
+  Microsoft GS Wavetable Synth (for MTC in: no port at all), not while a port works.
 
 ## [0.3.0] - 2026-12-22
 

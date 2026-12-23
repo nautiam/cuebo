@@ -1483,8 +1483,8 @@ impl AudioHost {
             return Vec::new();
         };
         let ports = engine.midi_ports();
-        let failed = matches!(engine.status().mtc, OutputState::Failed(_));
         let applied = lock(&self.applied);
+        let failed = matches!(engine.status().mtc, OutputState::Failed(_));
         let listed = |mtc: &MtcConfig| mtc.port.as_ref().is_some_and(|port| ports.contains(port));
         if let Some(mtc) = applied
             .as_ref()
@@ -1501,13 +1501,14 @@ impl AudioHost {
         let Some(engine) = self.engine_control() else {
             return;
         };
+        // Read under the lock: a second refresh then sees the input the first one opened.
+        let applied = lock(&self.applied);
         let unopened = engine.status().timecode_in.is_some_and(|input| {
             matches!(
                 input.problem,
                 Some(InProblem::InputDevice | InProblem::PortInUse)
             )
         });
-        let applied = lock(&self.applied);
         let listed = |input: &TimecodeIn| {
             input.source == InSource::Mtc
                 && input
@@ -1516,10 +1517,14 @@ impl AudioHost {
                     .as_ref()
                     .is_some_and(|port| ports.contains(port))
         };
-        let input = applied.as_ref().map(timecode_in_of);
-        if let Some((input, loops_back)) = input.filter(|(input, _)| unopened && listed(input)) {
+        // On the MTC out port it can never open.
+        let input = applied
+            .as_ref()
+            .map(timecode_in_of)
+            .filter(|(input, loops_back)| unopened && !loops_back && listed(input));
+        if let Some((input, _)) = input {
             engine.close_timecode_in();
-            engine.set_timecode_in(chase_setup(self, &input, loops_back));
+            engine.set_timecode_in(chase_setup(self, &input, false));
         }
     }
 
@@ -4873,19 +4878,47 @@ mod tests {
 
     #[test]
     fn an_mtc_in_port_that_would_not_open_is_opened_again_once_a_refresh_lists_it() {
-        let (mut host, fake) = input_on(
-            InSource::Mtc,
-            "loopMIDI Port cuebo-in",
-            Some(InProblem::InputDevice),
-        );
-        let opened = opening(&mut host, Ok(()));
+        // Missing at first, or held by another program that has let it go.
+        for problem in [InProblem::InputDevice, InProblem::PortInUse] {
+            let (mut host, fake) = input_on(
+                InSource::Mtc,
+                "loopMIDI Port cuebo-in",
+                Some(problem.clone()),
+            );
+            let opened = opening(&mut host, Ok(()));
+            let start = fake.calls().len();
+            host.reopen_mtc_in(&["loopMIDI Port cuebo-in".into()]);
+            assert_eq!(
+                fake.calls()[start..],
+                ["close_timecode_in", "set_timecode_in"],
+                "{problem:?}"
+            );
+            assert_eq!(*lock(&opened), [InSource::Mtc], "{problem:?}");
+        }
+    }
+
+    #[test]
+    fn a_refresh_does_not_retry_mtc_in_on_the_mtc_out_port() {
+        let (host, fake) = host();
+        let mut looped = with_input(|input| {
+            input.source = InSource::Mtc;
+            input.mtc.port = Some("loopMIDI Port cuebo".into());
+        });
+        looped.timecode.mtc.enabled = true;
+        looped.timecode.mtc.port = Some("loopMIDI Port cuebo".into());
+        host.apply_initial(looped);
+        *lock(&fake.status) = Some(EngineStatus {
+            timecode_in: Some(TimecodeInStatus {
+                state: ChaseState::NoSignal,
+                timecode: None,
+                problem: Some(InProblem::PortInUse),
+                device: None,
+            }),
+            ..fake.status()
+        });
         let start = fake.calls().len();
-        host.reopen_mtc_in(&["loopMIDI Port cuebo-in".into()]);
-        assert_eq!(
-            fake.calls()[start..],
-            ["close_timecode_in", "set_timecode_in"]
-        );
-        assert_eq!(*lock(&opened), [InSource::Mtc]);
+        host.reopen_mtc_in(&["loopMIDI Port cuebo".into()]);
+        assert!(fake.calls()[start..].is_empty());
     }
 
     #[test]

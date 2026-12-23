@@ -180,6 +180,8 @@ function MtcGroup(props: { off: boolean; ports: string[]; onRefresh(): void }) {
   const gone = mtc.port !== null && !ports.includes(mtc.port);
   const inPort = useSettings((state) => state.settings.timecodeIn.mtc.port);
   const [refused, setRefused] = useState(false);
+  // Stock Windows always lists its GS synth: on its own it is no port to send MTC to.
+  const noPort = ports.every((port) => port.startsWith("Microsoft GS"));
 
   return (
     <fieldset className="settings-group">
@@ -231,7 +233,7 @@ function MtcGroup(props: { off: boolean; ports: string[]; onRefresh(): void }) {
           {t("settings.audio.refresh")}
         </button>
       </div>
-      {virtual || ports.length > 0 ? null : (
+      {virtual || !noPort ? null : (
         <p className="settings-hint">{t("settings.timecodeOptions.loopMidi")}</p>
       )}
       {refused ? (

@@ -149,6 +149,14 @@ test("on Windows the loopMIDI hint shows only while no MIDI port is listed", asy
   expect(mtc.queryByText(hint)).toBeNull();
 });
 
+test("on Windows the built-in GS synth alone still shows the loopMIDI hint", async () => {
+  const backend = new EngineBackend();
+  backend.ports = ["Microsoft GS Wavetable Synth"];
+  const { mtc } = await openTimecode(backend, { ...RUNNING, virtualMidi: false });
+  await waitFor(() => expect(optionTexts(select(mtc, "MIDI port"))).toHaveLength(2));
+  expect(mtc.getByText(/Install loopMIDI/)).toBeTruthy();
+});
+
 test("shows no virtual port on Windows", async () => {
   const { mtc, user } = await openTimecode(new EngineBackend(), { ...RUNNING, virtualMidi: false });
   const port = select(mtc, "MIDI port");

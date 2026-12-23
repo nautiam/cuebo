@@ -121,7 +121,7 @@ test("MIDI Timecode offers the virtual port Cuebo In first, then the input ports
   expect(inGroup().queryByRole("combobox", { name: "Input device" })).toBeNull();
 });
 
-test("without a virtual MIDI port the list starts with a prompt and loopMIDI is named", async () => {
+test("without a virtual MIDI port the list starts with a prompt, and listed ports hide the loopMIDI hint", async () => {
   const backend = backendWithLists();
   const { user } = await openSettings(backend);
   act(() => backend.audio.setStatus({ virtualMidi: false }));
