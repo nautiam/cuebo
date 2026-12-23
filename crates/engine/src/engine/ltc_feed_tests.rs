@@ -144,3 +144,25 @@ fn a_next_track_sent_again_after_the_core_ran_on_into_it_keeps_the_number_it_run
     );
     assert_eq!(control.ltc_feed().next.map(|next| next.from), Some(number));
 }
+
+/// A next track cleared stands until the core takes the clearing, but not past a load, which
+/// brings its own.
+#[test]
+fn a_load_lets_go_of_the_next_track_cleared_before_it() {
+    let (mut control, _renderer, _) = control_on_hand();
+    let silent = |id: &str| TrackSpec {
+        media: None,
+        ..spec(id, 48_000)
+    };
+    control.load(1, Some(silent("a")), None);
+    control.set_next(Some(silent("b")), EndAction::PlayNext);
+    control.set_next(None, EndAction::Stop);
+    let fed = |control: &Control| control.next_fed().map(|(spec, ..)| spec.id.clone());
+    assert_eq!(fed(&control).as_deref(), Some("b"));
+    control.load(
+        2,
+        Some(silent("c")),
+        Some((silent("d"), EndAction::PlayNext)),
+    );
+    assert_eq!(fed(&control).as_deref(), Some("d"));
+}

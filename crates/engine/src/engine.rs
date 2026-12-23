@@ -5449,6 +5449,7 @@ impl Control {
         self.send_loop(false);
         // A load clears the next track on the audio side.
         self.nexts.clear();
+        self.cleared_next = None;
         if let Some(next) = self.next.as_mut() {
             next.from = None;
             self.send_next();
