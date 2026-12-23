@@ -83,11 +83,9 @@ fn media(frames: u64) -> Music {
     .into()
 }
 
-/// The core ran on into a next track sent while its music was decoded; sent again with its
-/// music before that switch is followed, the track is still promised to the LTC slots under the
-/// number the core plays it at.
-#[test]
-fn a_next_track_sent_again_after_the_core_ran_on_into_it_keeps_the_number_it_runs_at() {
+/// The core ran on into "b", sent under the number given while its music was decoded; that
+/// switch is not followed yet.
+fn ran_on_into_b() -> (Control, Renderer, u64) {
     let (mut control, mut renderer, _) = control_on_hand();
     let mut out = vec![0.0; 2 * 480];
     let a = spec("a", 24_000);
@@ -128,6 +126,15 @@ fn a_next_track_sent_again_after_the_core_ran_on_into_it_keeps_the_number_it_run
         number,
         "never ran on into b"
     );
+    (control, renderer, number)
+}
+
+/// Sent again with its music before the switch into it is followed, the track is still promised
+/// to the LTC slots under the number the core plays it at.
+#[test]
+fn a_next_track_sent_again_after_the_core_ran_on_into_it_keeps_the_number_it_runs_at() {
+    let (mut control, _renderer, number) = ran_on_into_b();
+    let b = spec("b", 96_000);
     // As once its music is ready: the next track goes again, with it.
     if let Some(next) = control.next.as_mut() {
         next.cached = Some(Cached {
@@ -143,6 +150,15 @@ fn a_next_track_sent_again_after_the_core_ran_on_into_it_keeps_the_number_it_run
         "not sent again"
     );
     assert_eq!(control.ltc_feed().next.map(|next| next.from), Some(number));
+}
+
+/// Told to stand at its start instead, too late: the core plays "b" already.
+#[test]
+fn an_end_changed_after_the_core_ran_on_into_the_next_track_leaves_it_playing() {
+    let (mut control, _renderer, number) = ran_on_into_b();
+    control.set_next(Some(spec("b", 96_000)), EndAction::Advance);
+    let next = control.ltc_feed().next.unwrap();
+    assert_eq!((next.from, next.plays), (number, true));
 }
 
 /// A next track cleared stands until the core takes the clearing, but not past a load, which

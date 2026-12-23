@@ -3530,11 +3530,11 @@ impl Control {
                 // unless the core already runs it under an earlier one.
                 let moved_on = self.link.shared.read().loads;
                 let mut sent = self.nexts.iter().filter(|sent| sent.spec == *spec);
-                let from = sent
+                let (from, end) = sent
                     .clone()
                     .find(|sent| sent.number == moved_on)
                     .or_else(|| sent.next_back())
-                    .map_or(from, |sent| sent.number);
+                    .map_or((from, end), |sent| (sent.number, sent.end));
                 let pre_roll = to_engine(
                     spec.pre_roll_samples as i64,
                     spec.sample_rate,
