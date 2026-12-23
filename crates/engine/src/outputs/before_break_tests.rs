@@ -37,6 +37,49 @@ struct Scene<S: Schedule> {
     load: Option<S::Track>,
 }
 
+/// The most the sender was held back near the break: a sleep woken late, or a wait to run.
+struct Stalls {
+    near: std::ops::Range<Duration>,
+    /// When it was last seen running, and how long it had waited to run by then.
+    seen: Option<(Duration, Option<Duration>)>,
+    worst: Duration,
+}
+
+impl Stalls {
+    fn new(broken: u64) -> Self {
+        Stalls {
+            near: Duration::from_nanos(broken - 10_000_000)..Duration::from_nanos(broken),
+            seen: None,
+            worst: Duration::ZERO,
+        }
+    }
+
+    fn most(&mut self, late: Duration) {
+        self.worst = self.worst.max(late);
+    }
+
+    fn awake(&mut self, now: Duration) {
+        let queued = waited_to_run();
+        if let Some((last, before)) = self.seen.replace((now, queued)) {
+            if last < self.near.end && now > self.near.start {
+                // Untold, all the time since: more than it was held back if it idled.
+                self.most(
+                    queued
+                        .zip(before)
+                        .map_or(now - last, |(now, last)| now - last),
+                );
+            }
+        }
+    }
+
+    fn slept(&mut self, asked: Duration, woke: Duration) {
+        if asked < self.near.end && woke > self.near.start {
+            self.most(woke.saturating_sub(asked));
+        }
+        self.seen = Some((woke, waited_to_run()));
+    }
+}
+
 struct Ran {
     /// Each packet, and when in ns from the break.
     sent: Vec<(i64, Vec<u8>)>,
@@ -89,30 +132,23 @@ impl<S: Schedule> Scene<S> {
         let began = 30_000_000;
         let broken = began + self.broken_at;
         let sent: Arc<Mutex<Vec<(i64, Vec<u8>)>>> = Arc::default();
-        let record = sent.clone();
+        let stalls = Arc::new(Mutex::new(Stalls::new(broken)));
+        let (record, sending) = (sent.clone(), stalls.clone());
         let send = Box::new(move |packet: &S::Packet| {
+            sending.lock().unwrap().awake(epoch.elapsed());
             let at = now() as i64 - broken as i64;
             record.lock().unwrap().push((at, bytes(packet)));
             Ok(())
         });
-        let stalled = Arc::new(Mutex::new(Duration::ZERO));
-        let worst = stalled.clone();
-        let near = Duration::from_nanos(broken - 10_000_000)..Duration::from_nanos(broken);
-        let (mut woke, mut queued) = (None, None);
+        let sleeping = stalls.clone();
         let wait = Box::new(move |wait: Duration| {
             let start = epoch.elapsed();
+            sleeping.lock().unwrap().awake(start);
             spin_sleep::sleep(wait);
-            let end = epoch.elapsed();
-            let waited = waited_to_run();
-            if near.contains(&start) {
-                // Since the last sleep too: held back between two, it is as late.
-                let between = start.saturating_sub(woke.unwrap_or(start));
-                let late = (end - start).saturating_sub(wait).max(between);
-                let ready = waited.zip(queued).map(|(now, last)| now - last);
-                let mut worst = worst.lock().unwrap();
-                *worst = (*worst).max(late).max(ready.unwrap_or_default());
-            }
-            (woke, queued) = (Some(end), waited);
+            sleeping
+                .lock()
+                .unwrap()
+                .slept(start + wait, epoch.elapsed());
         });
         let sender = TimecodeSender::start_waiting::<S>("test", send, epoch, wait).unwrap();
         let map = Arc::new(TimeMap::default());
@@ -145,8 +181,7 @@ impl<S: Schedule> Scene<S> {
             sender.feed(feed(loaded, self.after.loads, None));
             // Too late to stop what is due in the last few milliseconds.
             let fed = now().saturating_sub(broken - 10_000_000);
-            let mut stalled = stalled.lock().unwrap();
-            *stalled = (*stalled).max(Duration::from_nanos(fed));
+            stalls.lock().unwrap().most(Duration::from_nanos(fed));
         }
         map.publish(Anchor {
             at_nanos: broken,
@@ -156,7 +191,7 @@ impl<S: Schedule> Scene<S> {
         thread::sleep(Duration::from_nanos(after));
         drop(sender);
         let sent = std::mem::take(&mut *sent.lock().unwrap());
-        let stalled = *stalled.lock().unwrap();
+        let stalled = stalls.lock().unwrap().worst;
         Ran { sent, stalled }
     }
 
@@ -252,15 +287,16 @@ fn a_cue_at_the_end_is_not_sent_when_the_clock_jitters() {
 #[test]
 fn a_load_drops_what_the_track_before_still_had_due() {
     let a = osc("a", &[(0, 1), (END - 10 * MS, 2), (END - 2 * MS, 3)]);
-    // Another track, or the same one again.
-    for (id, first) in [("c", 4), ("a", 5)] {
-        let c = osc(id, &[(MS, first)]);
+    let load = |track, marks| {
         let scene = Scene {
-            load: Some(c),
+            load: Some(track),
             ..Scene::new(a.clone(), END, after(0, 2))
         };
-        sends(&scene, 1, &[1, first]);
-    }
+        sends(&scene, 1, marks);
+    };
+    load(osc("c", &[(MS, 4)]), &[1, 4]);
+    // The same track again: its first cue went out just now, and is not sent again.
+    load(a.clone(), &[1]);
 }
 
 #[test]

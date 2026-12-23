@@ -439,16 +439,12 @@ impl<S: Schedule> Run<S> {
             // Read ahead, a break can be seen while what is before it is still heard: all of that
             // goes out first, by the line before, never once the break is heard.
             let broken = generation.is_some_and(|seen| seen != anchor.generation);
-            if let (true, Some(break_at), Some(schedule)) = (
-                broken && (same_track || switched.is_some()),
-                break_at,
-                schedule.as_mut(),
-            ) {
+            if let (true, Some(break_at), Some(schedule)) = (broken, break_at, schedule.as_mut()) {
                 let end = position_of_break(&feed.map, break_at, feed.engine_rate);
                 let end = stopped_at.map_or(end, |b| end.min(b));
                 let mut waiting = match pending.take() {
                     Some((_, packet, position)) => position.map(|position| (position, packet)),
-                    None if playing && parked.is_none() => schedule.next_packet(),
+                    None if playing => parked.take().or_else(|| schedule.next_packet()),
                     None => None,
                 };
                 while let Some((position, packet)) = waiting {
