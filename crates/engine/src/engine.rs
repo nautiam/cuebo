@@ -5407,6 +5407,10 @@ impl Control {
         // The audio side may be on the next track before the control thread follows it there.
         self.follow(self.link.shared.read().loads);
         if (self.spec.as_ref()).is_some_and(|current| current.id != spec.id) {
+            // One change can edit the track it is on too, and the app sends that only here.
+            if let Some((next, _)) = &next {
+                self.retime(next);
+            }
             self.answer(seq);
             return;
         }

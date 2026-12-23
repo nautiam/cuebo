@@ -645,3 +645,41 @@ fn an_edit_of_the_track_the_core_ran_on_from_leaves_it_in_the_next() {
     assert_eq!(control.sent_seq, 5);
     assert!(!control.newer_seek_queued(), "still waits for its seek");
 }
+
+/// One change of the app can edit both, and it counts "b" as told once the edit is answered.
+#[test]
+fn an_edit_of_the_track_the_core_ran_on_from_retimes_the_next_it_brings() {
+    let (mut control, mut renderer, _told) = control_on_hand();
+    ran_on_into_the_next_track(&mut control, &mut renderer);
+    let a = TrackSpec {
+        ltc_channels: vec![1],
+        ..short("a")
+    };
+    let b = TrackSpec {
+        offset_frames: 1800,
+        ..short("b")
+    };
+    let next = Some(Box::new((b.clone(), EndAction::PlayNext)));
+    control.handle(Message::Edit(5, a, next, None));
+    assert_eq!(control.spec, Some(b));
+}
+
+#[test]
+fn an_edit_while_chasing_keeps_the_chase_whatever_its_resume() {
+    let (mut control, _renderer, _told) = control_on_hand();
+    control.handle(Message::Load(1, Some(short("a")), None));
+    control.set_driver(Driver::Chase);
+    let a = TrackSpec {
+        ltc_channels: vec![1],
+        ..short("a")
+    };
+    let resume = Resume {
+        position_samples: 480,
+        play: true,
+    };
+    let number = control.public.seeks.fetch_add(1, Ordering::Relaxed) + 1;
+    control.handle(Message::Edit(3, a.clone(), None, Some((resume, number))));
+    assert_eq!(control.driver, Driver::Chase);
+    assert_eq!(control.spec, Some(a));
+    assert!(!control.newer_seek_queued(), "still waits for its seek");
+}
