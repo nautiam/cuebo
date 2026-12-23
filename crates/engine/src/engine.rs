@@ -5479,6 +5479,8 @@ impl Control {
         self.waiting_play = None;
         if let Some(chase) = &mut self.chase {
             chase.held = None;
+            // What it moved was the track before: there is nothing to settle.
+            chase.moved = None;
         }
         self.media_problem = None;
         self.fault_told = None;
