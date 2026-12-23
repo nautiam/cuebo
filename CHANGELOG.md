@@ -123,6 +123,11 @@ builds of `main` come from CI.
 - Moving the playhead while chasing (a click on the timeline, a jump to a cue, an OSC goto) only
   stops the chase, as the guide says. Before, the playhead in the window jumped for a moment, and
   the music could jump there too.
+- Changing the LTC channels, the music file, or Media 2 or 3 of a track while chasing keeps the
+  chase on, and the track goes back to the timecode once it is loaded. Before, the chase could
+  turn off.
+- Chase turned on again right after it was stopped stays on. Before, a stop still on its way to the
+  engine could turn it off again while the settings said **Chase**.
 
 ## [0.3.0] - 2026-12-22
 
