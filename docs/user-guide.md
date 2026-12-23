@@ -1126,7 +1126,9 @@ says *Music dropped out: the disk could not keep up*.
 
 Cuebo follows on the selected track only and never changes track by itself. When
 the incoming timecode belongs to another track, the group says *Incoming timecode belongs
-to track …* and Cuebo waits.
+to track …* and Cuebo waits. Selecting another track yourself keeps Chase
+on, whatever **Go to the start when changing tracks** says: the incoming timecode places the
+new track.
 
 While Chase is on, the **Play** button and Space read **Stop chasing**. Pressing
 them takes Cuebo back to **Follow**, and **Mode** in the settings turns to **Follow** too.

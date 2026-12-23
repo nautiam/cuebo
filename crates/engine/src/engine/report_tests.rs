@@ -622,3 +622,26 @@ fn a_reload_of_the_track_the_core_ran_on_from_takes_its_music() {
     assert!(control.music_sent, "its music was not taken in");
     assert_eq!(control.link.shared.read().loads, control.current);
 }
+
+/// Edited by an app that has not heard the core ran on into "b", nor has the control thread.
+#[test]
+fn an_edit_of_the_track_the_core_ran_on_from_leaves_it_in_the_next() {
+    let (mut control, mut renderer, _told) = control_on_hand();
+    let mut out = vec![0.0; 2 * 480];
+    let (_, ran_on) = ran_on_into_the_next_track(&mut control, &mut renderer);
+    let a = TrackSpec {
+        ltc_channels: vec![1],
+        ..short("a")
+    };
+    let resume = Resume {
+        position_samples: 4_800,
+        play: true,
+    };
+    let number = control.public.seeks.fetch_add(1, Ordering::Relaxed) + 1;
+    control.handle(Message::Edit(5, a, None, Some((resume, number))));
+    renderer.render(&mut out, 1_040_000_000);
+    let applied = control.link.shared.read();
+    assert_eq!(applied.loads, ran_on, "back in {:?}", applied.snapshot);
+    assert_eq!(control.sent_seq, 5);
+    assert!(!control.newer_seek_queued(), "still waits for its seek");
+}

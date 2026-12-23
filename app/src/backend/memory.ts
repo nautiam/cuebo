@@ -918,8 +918,15 @@ export class MemoryAudio implements AudioPort {
     this.sent.push(next ? ["load", seq, track, next] : ["load", seq, track]);
     this.playing = false;
   }
-  retime(seq: number, track: EngineTrack): void {
-    this.sent.push(["retime", seq, track]);
+  edit(
+    seq: number,
+    track: EngineTrack,
+    next?: { next: EngineTrack | null; endAction: EndOfTrack },
+    resume?: { positionSamples: number; play: boolean },
+  ): void {
+    this.sent.push(["edit", seq, track, next, resume]);
+    // Without a next track it is only retimed.
+    if (next) this.playing = resume?.play ?? false;
   }
   play(seq: number): void {
     this.sent.push(["play", seq]);
@@ -1052,10 +1059,12 @@ export class MemoryAudio implements AudioPort {
     let show: EngineTrack[] = [];
     for (const [name, ...args] of this.sent) {
       const track = (
-        name === "load" || name === "retime" ? args[1] : name === "next" ? args[0] : null
+        name === "load" || name === "edit" ? args[1] : name === "next" ? args[0] : null
       ) as EngineTrack | null;
       const carried =
-        name === "load" ? (args[2] as { next: EngineTrack | null } | undefined) : null;
+        name === "load" || name === "edit"
+          ? (args[2] as { next: EngineTrack | null } | undefined)
+          : null;
       if (track) recent.push(track);
       if (carried?.next) recent.push(carried.next);
       if (name === "tracks") show = args[0] as EngineTrack[];

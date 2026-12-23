@@ -64,7 +64,7 @@ export function createMockTransport(now: () => number): Transport & { tick(): vo
     else stop("stopped", last());
   };
 
-  return {
+  const transport: Transport & { tick(): void } = {
     getState: () => state,
     subscribe(listener) {
       listeners.add(listener);
@@ -72,7 +72,7 @@ export function createMockTransport(now: () => number): Transport & { tick(): vo
         listeners.delete(listener);
       };
     },
-    load(next, promise) {
+    load(next, promise, resume) {
       const retimed = retimes(track, next);
       track = next;
       endAction = (next && promise?.endAction) || "stop";
@@ -84,6 +84,9 @@ export function createMockTransport(now: () => number): Transport & { tick(): vo
         positionSamples: first(),
         sampleRate: next?.sampleRate ?? IDLE_SAMPLE_RATE,
       });
+      if (!resume) return;
+      transport.seek(resume.positionSamples);
+      if (resume.play) transport.play();
     },
     play() {
       if (!track || track.frames === 0 || state.status === "playing") return;
@@ -115,4 +118,5 @@ export function createMockTransport(now: () => number): Transport & { tick(): vo
     stopChasing() {},
     tick,
   };
+  return transport;
 }

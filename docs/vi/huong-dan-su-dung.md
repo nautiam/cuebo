@@ -1066,7 +1066,9 @@ khiển, để không bao giờ chậm hơn máy kia. Sau một cú nhảy lớn
 bao nhiêu tùy đĩa, và thanh dưới cùng ghi *Nhạc bị ngắt: không đọc kịp từ đĩa*.
 
 Cuebo chỉ chạy theo trên track đang chọn và không tự đổi track. Khi timecode vào thuộc
-track khác, nhóm này ghi *Timecode vào thuộc track …* và Cuebo đứng chờ.
+track khác, nhóm này ghi *Timecode vào thuộc track …* và Cuebo đứng chờ. Khi bạn tự chọn
+track khác, Chase vẫn bật, dù **Về đầu track khi đổi track** bật hay tắt: timecode vào quyết
+định vị trí trong track mới.
 
 Khi đang Chase, nút **Phát** và phím Space đổi thành **Thôi chạy theo**. Bấm vào thì
 Cuebo về **Follow**, và **Chế độ** trong Cài đặt cũng chuyển sang **Follow**. Tạm dừng và mọi

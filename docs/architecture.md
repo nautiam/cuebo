@@ -105,9 +105,10 @@ the next track and the end action too, as the flat keys `next` and `endAction`. 
 action of Stop, or either key missing, means no next track. `transport_set_next` is still
 sent when the next track or the end action changes without a new load.
 
-A new offset or frame rate for the loaded track goes as `transport_retime`: the music plays on
-and the engine keeps its next track. When the engine has already moved on to the next track,
-it only answers the seq, and the page then follows it there.
+Any change to the loaded track goes as `transport_edit`. With only a new offset or frame rate
+the music plays on and the engine keeps its next track; with anything else the engine loads the
+track again and goes on at `resume`, when the page sent one. When the engine has already moved
+on to the next track, it only answers the seq, and the page then follows it there.
 
 ## The project in memory
 

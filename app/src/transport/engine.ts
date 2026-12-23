@@ -244,6 +244,29 @@ export function createEngineTransport(
     set({ positionSamples: guess() });
   };
 
+  const moveTo = (positionSamples: number) => {
+    const position = Math.min(Math.max(Math.round(positionSamples), first()), last());
+    startedFrom = position;
+    heard = null;
+    holdAt = state.status === "playing" || state.status === "starting" ? position : null;
+    anchorAt(position);
+    set({ positionSamples: position });
+    return position;
+  };
+
+  /** False when there is nothing to play, or it plays already. */
+  const startPlay = () => {
+    if (!track || track.frames === 0) return false;
+    if (state.status === "playing" || state.status === "starting") return false;
+    // The engine cannot play a long track until its cache on disk is made.
+    if (useEngineStatus.getState().status?.preparing?.trackId === track.id) return false;
+    startedFrom = state.positionSamples >= last() ? first() : state.positionSamples;
+    holdAt = startedFrom;
+    beforeStart = state.status;
+    set({ status: "starting" });
+    return true;
+  };
+
   const stopChasing = () => {
     audio.stopChasing();
     saveFollow();
@@ -257,15 +280,16 @@ export function createEngineTransport(
         listeners.delete(listener);
       };
     },
-    load(next, promise) {
+    load(next, promise, resume) {
       const retimed = retimes(track, next);
+      const edits = track !== null && track.id === next?.id;
       track = next;
       heard = null;
       pauseSeq = null;
       holdAt = null;
       // The engine keeps its next track on a retime: the promise goes as any other.
       if (next && retimed) {
-        audio.retime(nextSeq(), engineTrack(next));
+        audio.edit(nextSeq(), engineTrack(next));
         if (promise) transport.setNext(promise.next, promise.endAction);
         return;
       }
@@ -283,7 +307,19 @@ export function createEngineTransport(
         positionSamples: first(),
         sampleRate: next?.sampleRate ?? IDLE_SAMPLE_RATE,
       });
-      audio.load(nextSeq(), next && engineTrack(next), wanted);
+      if (!next || !edits) {
+        audio.load(nextSeq(), next && engineTrack(next), wanted);
+        return;
+      }
+      if (!resume) {
+        audio.edit(nextSeq(), engineTrack(next), wanted);
+        return;
+      }
+      const position = moveTo(resume.positionSamples);
+      const play = resume.play && startPlay();
+      // The engine answers the load with the seq before, and only the last step with this one.
+      nextSeq();
+      audio.edit(nextSeq(), engineTrack(next), wanted, { positionSamples: position, play });
     },
     setNext(next, endAction) {
       // A stop promise keeps the others: the engine may have moved on before it arrived.
@@ -302,15 +338,7 @@ export function createEngineTransport(
         stopChasing();
         return;
       }
-      if (!track || track.frames === 0) return;
-      if (state.status === "playing" || state.status === "starting") return;
-      // The engine cannot play a long track until its cache on disk is made.
-      if (useEngineStatus.getState().status?.preparing?.trackId === track.id) return;
-      startedFrom = state.positionSamples >= last() ? first() : state.positionSamples;
-      holdAt = startedFrom;
-      beforeStart = state.status;
-      set({ status: "starting" });
-      audio.play(nextSeq());
+      if (startPlay()) audio.play(nextSeq());
     },
     pause() {
       if (state.driver === "chase") {
@@ -340,12 +368,7 @@ export function createEngineTransport(
         stopChasing();
         return;
       }
-      const position = Math.min(Math.max(Math.round(positionSamples), first()), last());
-      startedFrom = position;
-      heard = null;
-      holdAt = state.status === "playing" || state.status === "starting" ? position : null;
-      anchorAt(position);
-      set({ positionSamples: position });
+      const position = moveTo(positionSamples);
       audio.seek(nextSeq(), position);
     },
     setReturnToStart(enabled) {

@@ -126,10 +126,12 @@ builds of `main` come from CI.
 - Changing the LTC channels, the music file, or Media 2 or 3 of a track while chasing keeps the
   chase on, and the track goes back to the timecode once it is loaded. Before, the chase could
   turn off.
+- Selecting another track while Cuebo chases keeps **Chase** on, also with **Go to the start when
+  changing tracks** off.
 - Chase turned on again right after it was stopped stays on. Before, a stop still on its way to the
   engine could turn it off again while the settings said **Chase**.
-- Changing the offset or frame rate of a track just as the next one begins no longer stops
-  the music.
+- Changing a track just as the next one begins (its offset, frame rate, pre-roll, LTC channel,
+  music or Media 2/3 file) no longer stops the music or goes back to the track before.
 
 ## [0.3.0] - 2026-12-22
 

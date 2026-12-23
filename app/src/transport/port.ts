@@ -51,6 +51,11 @@ export function retimes(a: LoadedTrack | null, b: LoadedTrack | null): boolean {
   );
 }
 
+export interface Resume {
+  positionSamples: number;
+  play: boolean;
+}
+
 export interface NextPromise {
   next: LoadedTrack | null;
   endAction: EndOfTrack;
@@ -63,9 +68,10 @@ export interface Transport {
   /**
    * Puts the playhead at the start of the pre-roll, stopped; the same music with another
    * timecode keeps it where it is. `next` comes with it so the engine keeps the next track's
-   * cache from the start of the load.
+   * cache from the start of the load. `resume` is where the loaded track goes on when it loads
+   * again with other music.
    */
-  load(track: LoadedTrack | null, next?: NextPromise): void;
+  load(track: LoadedTrack | null, next?: NextPromise, resume?: Resume): void;
   play(): void;
   pause(): void;
   /** Clamped to the pre-roll start and the end of the audio. */

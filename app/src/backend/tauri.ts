@@ -265,7 +265,14 @@ const engine: AudioPort = {
       next: next?.next ?? null,
       endAction: next?.endAction ?? null,
     }),
-  retime: (seq, track) => send("transport_retime", { seq, track }),
+  edit: (seq, track, next, resume) =>
+    send("transport_edit", {
+      seq,
+      track,
+      next: next?.next ?? null,
+      endAction: next?.endAction ?? null,
+      resume: resume ?? null,
+    }),
   play: (seq) => send("transport_play", { seq }),
   pause: (seq) => send("transport_pause", { seq }),
   seek: (seq, positionSamples) => send("transport_seek", { seq, positionSamples }),
