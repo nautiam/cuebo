@@ -458,6 +458,19 @@ fn pausing_and_playing_on_does_not_send_again() {
 }
 
 #[test]
+fn a_cue_heard_before_a_pause_goes_out_late_and_once() {
+    let mut show = Show::new(&[250], vec![], false);
+    show.load(vec![cue(0.2, 0, 1), cue(0.8, 0, 2)]);
+    show.play();
+    show.played_past(0.2);
+    show.pause();
+    show.wait_sent(1);
+    show.play();
+    show.wait_sent(2);
+    assert_eq!(show.marks(), [1, 2]);
+}
+
+#[test]
 fn a_cue_where_it_paused_goes_out_once_it_plays() {
     let mut show = Show::new(&[0], vec![], false);
     show.load(vec![cue(0.5, 0, 1)]);

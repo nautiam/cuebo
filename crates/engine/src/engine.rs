@@ -3485,6 +3485,7 @@ impl Control {
         OscTrack {
             id: spec.id.clone(),
             sample_rate: spec.sample_rate,
+            end: spec.frames as i64,
             events: events.unwrap_or(&self.no_osc_events).clone(),
             offsets_ms: self.osc_offsets.clone(),
         }

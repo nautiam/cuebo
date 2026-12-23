@@ -255,8 +255,17 @@ fn osc(id: &str, cues: &[(i64, u8)]) -> OscTrack {
     OscTrack {
         id: id.into(),
         sample_rate: SR,
+        end: i64::MAX,
         events: events.collect(),
         offsets_ms: [0].into(),
+    }
+}
+
+/// Sent `ms` later than they are heard; earlier when negative.
+fn osc_off_by(ms: i32, cues: &[(i64, u8)]) -> OscTrack {
+    OscTrack {
+        offsets_ms: [ms].into(),
+        ..osc("a", cues)
     }
 }
 
@@ -599,9 +608,13 @@ fn runs_into_b<S: Schedule<Track = Timecoded>>(
         .map(bytes)
         .collect();
     expected.extend(
-        std::iter::from_fn(|| schedule.next_packet())
-            .take_while(|(position, _)| *position < end)
-            .map(|(_, packet)| bytes(&packet)),
+        std::iter::from_fn(|| {
+            let next = schedule.next_packet(None);
+            schedule.sent();
+            next
+        })
+        .take_while(|(position, _)| *position < end)
+        .map(|(_, packet)| bytes(&packet)),
     );
     let last = expected.len() - 1;
     let first = S::for_track(&b, SR, 0).locate_packet(0, 0, None);
@@ -630,4 +643,99 @@ fn mtc_sends_the_last_quarter_frame_just_before_a_track_with_another_timecode() 
             MtcMessage::Quarter(bytes) => bytes.to_vec(),
         });
     }
+}
+
+/// Each packet by its mark, and when from the break it goes out, in ms: within 5 of it.
+fn sends_at(scene: &Scene<OscSchedule>, expected: &[(u8, i64)]) {
+    scene.check(mark, |ran| {
+        ran.bytes().concat() == expected.iter().map(|(mark, _)| *mark).collect::<Vec<_>>()
+            && (ran.sent.iter().zip(expected))
+                .all(|((at, _), (_, ms))| (at - ms * 1_000_000).abs() < 5_000_000)
+    });
+}
+
+/// 40 ms late: heard 30, 10 and 1 ms before the break, at it and just after it.
+fn late_cues() -> OscTrack {
+    let heard = [-30, -10, -1, 0, 5];
+    let cues: Vec<_> = (1..)
+        .zip(heard)
+        .map(|(mark, ms)| (END + ms * MS, mark))
+        .collect();
+    osc_off_by(40, &cues)
+}
+
+const HEARD: [(u8, i64); 3] = [(1, 10), (2, 30), (3, 39)];
+
+#[test]
+fn late_cues_heard_before_the_end_go_out_after_it() {
+    for stands in [END, 0] {
+        sends_at(&Scene::new(late_cues(), END, standing(stands)), &HEARD);
+    }
+}
+
+#[test]
+fn late_cues_heard_before_a_pause_go_out_after_it() {
+    for stands in [END, 0] {
+        let scene = Scene::new(late_cues(), END, standing(stands));
+        sends_at(&told_with_its_end(scene), &HEARD);
+    }
+}
+
+#[test]
+fn late_cues_heard_before_a_switch_go_out_after_it() {
+    let b = osc("b", &[(20 * MS, 9)]);
+    let expected = [(1, 10), (9, 20), (2, 30), (3, 39)];
+    sends_at(&Scene::into_next(late_cues(), b, END), &expected);
+}
+
+#[test]
+fn late_cues_heard_before_a_loop_jumps_go_out_after_it() {
+    let scene = Scene {
+        loop_end: Some(END),
+        ..Scene::new(late_cues(), END, after(0, 1))
+    };
+    sends_at(&scene, &HEARD);
+}
+
+#[test]
+fn late_cues_heard_before_a_seek_go_out_after_it() {
+    for to in [END + 500 * MS, END - 50 * MS] {
+        let cues = [(END - 30 * MS, 1), (END - 10 * MS, 2)];
+        let scene = Scene::new(osc_off_by(40, &cues), END, after(to, 1));
+        sends_at(&scene, &HEARD[..2]);
+    }
+}
+
+/// Loaded 20 ms before the break: what is heard after that stays unsent.
+#[test]
+fn late_cues_heard_before_a_load_go_out_after_it() {
+    let scene = Scene {
+        load: Some(osc("b", &[(15 * MS, 9)])),
+        ..Scene::new(late_cues(), END, after(0, 2))
+    };
+    sends_at(&scene, &[(1, 10), (9, 15)]);
+}
+
+/// 20 ms early.
+#[test]
+fn an_early_cue_at_b_is_not_sent() {
+    let scene = Scene {
+        loop_end: Some(END),
+        ..Scene::new(
+            osc_off_by(-20, &[(END - 5 * MS, 1), (END, 2)]),
+            END,
+            after(END - 60 * MS, 1),
+        )
+    };
+    // The loop is off after the jump, and plays through B.
+    sends_at(&scene, &[(1, -25), (2, 40)]);
+}
+
+#[test]
+fn an_early_cue_at_the_end_is_not_sent() {
+    let a = OscTrack {
+        end: END,
+        ..osc_off_by(-20, &[(END - 5 * MS, 1), (END, 2)])
+    };
+    sends_at(&Scene::new(a, END, standing(END)), &[(1, -25)]);
 }

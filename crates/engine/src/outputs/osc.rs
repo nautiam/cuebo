@@ -55,6 +55,8 @@ pub trait OscSink: Send {
 pub(crate) struct OscTrack {
     pub id: String,
     pub sample_rate: u32,
+    /// Its length, in its own samples: a cue there or past it is never heard.
+    pub end: i64,
     pub events: Arc<[OscEvent]>,
     pub offsets_ms: Arc<[i32]>,
 }
@@ -70,25 +72,44 @@ pub(crate) struct OscPacket {
     pub bytes: Vec<u8>,
 }
 
-struct Due {
-    /// When it goes out, with its destination's offset.
-    at: i64,
-    sample: i64,
-    event: usize,
+/// The cues of one destination, which go out in the order they are heard.
+#[derive(Default)]
+struct Lane {
+    /// How long after its cue a message goes out.
+    offset: i64,
+    /// Sample and event, by sample.
+    cues: Vec<(i64, usize)>,
+    cursor: usize,
+    /// `cues[..=handled]` are sent or behind the playhead.
+    handled: Option<usize>,
+}
+
+impl Lane {
+    /// To the first cue at `position` or after it, past what was handled.
+    fn seek(&mut self, position: i64) {
+        let first = self.cues.partition_point(|(sample, _)| *sample < position);
+        self.cursor = self.handled.map_or(first, |handled| first.max(handled + 1));
+    }
+
+    /// What was handled, matched by its place in the music.
+    fn carry(&mut self, old: &Lane) {
+        self.handled = old.handled.and_then(|handled| {
+            let at = old.cues[handled].0;
+            let before = |lane: &Lane| lane.cues.partition_point(|(sample, _)| *sample < at);
+            let same = self.cues.partition_point(|(sample, _)| *sample <= at) - before(self);
+            (before(self) + same.min(handled + 1 - before(old))).checked_sub(1)
+        });
+    }
 }
 
 pub(crate) struct OscSchedule {
     engine_rate: u32,
     track: OscTrack,
-    due: Vec<Due>,
-    /// How far before its cue an event may go out.
-    lead: i64,
-    cursor: usize,
+    lanes: Vec<Lane>,
     /// Cues before it were jumped over.
     floor: i64,
+    /// The lane `next_packet` gave from last.
     taken: Option<usize>,
-    /// `due[..=handled]` are sent or behind the playhead.
-    handled: Option<usize>,
 }
 
 fn ms_to_samples(ms: i64, engine_rate: u32) -> i64 {
@@ -100,12 +121,9 @@ impl OscSchedule {
         let mut schedule = OscSchedule {
             engine_rate,
             track: track.clone(),
-            due: Vec::new(),
-            lead: 0,
-            cursor: 0,
+            lanes: Vec::new(),
             floor: i64::MIN,
             taken: None,
-            handled: None,
         };
         schedule.build();
         schedule
@@ -113,41 +131,24 @@ impl OscSchedule {
 
     fn build(&mut self) {
         let rate = self.engine_rate;
-        let offsets = &self.track.offsets_ms;
-        let offset = |dest: u8| ms_to_samples(i64::from(offsets[usize::from(dest)]), rate);
-        self.due = (self.track.events.iter().enumerate())
-            .filter(|(_, event)| usize::from(event.dest) < offsets.len())
-            .map(|(index, event)| {
-                let sample = to_engine(event.sample, self.track.sample_rate, rate);
-                Due {
-                    at: sample + offset(event.dest),
-                    sample,
-                    event: index,
-                }
-            })
-            .collect();
-        // Stable: cues at the same moment go out in the order they were given.
-        self.due.sort_by_key(|due| due.at);
-        let earliest = offsets.iter().copied().min().unwrap_or(0).min(0);
-        self.lead = ms_to_samples(-i64::from(earliest), rate);
-    }
-
-    fn start(&self, position: i64) -> usize {
-        let first = self
-            .due
-            .partition_point(|due| due.at < position.saturating_sub(self.lead));
-        self.handled.map_or(first, |handled| first.max(handled + 1))
-    }
-
-    /// The new place of what was handled, matched by send time.
-    fn carried(&self, mark: Option<(i64, usize)>) -> Option<usize> {
-        let (at, ties) = mark?;
-        let before = self.due.partition_point(|due| due.at < at);
-        let same = self.due[before..]
-            .iter()
-            .take_while(|due| due.at == at)
-            .count();
-        (before + ties.min(same)).checked_sub(1)
+        let lane = |(dest, &offset): (usize, &i32)| {
+            let mut cues: Vec<_> = (self.track.events.iter().enumerate())
+                .filter(|(_, event)| usize::from(event.dest) == dest)
+                .filter(|(_, event)| event.sample < self.track.end)
+                .map(|(index, event)| {
+                    let sample = to_engine(event.sample, self.track.sample_rate, rate);
+                    (sample, index)
+                })
+                .collect();
+            // Stable: cues at the same moment go out in the order they were given.
+            cues.sort_by_key(|(sample, _)| *sample);
+            Lane {
+                offset: ms_to_samples(i64::from(offset), rate),
+                cues,
+                ..Lane::default()
+            }
+        };
+        self.lanes = self.track.offsets_ms.iter().enumerate().map(lane).collect();
     }
 }
 
@@ -161,21 +162,23 @@ impl Schedule for OscSchedule {
 
     fn refresh(&mut self, track: &OscTrack, heard: i64) -> bool {
         let same = Arc::ptr_eq(&self.track.events, &track.events)
-            && Arc::ptr_eq(&self.track.offsets_ms, &track.offsets_ms);
+            && Arc::ptr_eq(&self.track.offsets_ms, &track.offsets_ms)
+            && self.track.end == track.end;
         if same {
             return false;
         }
-        let mark = self.handled.map(|handled| {
-            let at = self.due[handled].at;
-            let ties = handled + 1 - self.due.partition_point(|due| due.at < at);
-            (at, ties)
-        });
         self.track = track.clone();
+        let old = std::mem::take(&mut self.lanes);
         self.build();
-        self.handled = self.carried(mark);
         self.taken = None;
-        // A cue added behind the playhead is behind it, not due now, whether or not one went out.
-        self.cursor = self.start(self.floor.max(heard));
+        for (index, lane) in self.lanes.iter_mut().enumerate() {
+            if let Some(old) = old.get(index) {
+                lane.carry(old);
+            }
+            // A cue added behind the playhead is behind it, not due now, whether or not one went
+            // out; one that goes out late may still be due.
+            lane.seek(self.floor.max(heard.saturating_sub(lane.offset.max(0))));
+        }
         true
     }
 
@@ -186,37 +189,40 @@ impl Schedule for OscSchedule {
         from: Option<i64>,
     ) -> Option<OscPacket> {
         let resend = ms_to_samples(RESEND_AFTER_MS, self.engine_rate);
-        if from.is_none_or(|from| from.saturating_sub(began) >= resend) {
-            self.handled = None;
-        }
+        let again = from.is_none_or(|from| from.saturating_sub(began) >= resend);
         // Cues between `began` and what the sender saw first are late, not jumped over.
         self.floor = began;
         self.taken = None;
-        self.cursor = self.start(began);
-        None
-    }
-
-    fn next_packet(&mut self) -> Option<(i64, OscPacket)> {
-        while let Some(due) = self.due.get(self.cursor) {
-            let index = self.cursor;
-            self.cursor += 1;
-            if due.sample < self.floor {
-                continue;
+        for lane in &mut self.lanes {
+            if again {
+                lane.handled = None;
             }
-            self.taken = Some(index);
-            let event = &self.track.events[due.event];
-            let packet = OscPacket {
-                dest: event.dest,
-                bytes: event.bytes.clone(),
-            };
-            return Some((due.at, packet));
+            lane.seek(began);
         }
         None
     }
 
+    fn next_packet(&mut self, end: Option<i64>) -> Option<(i64, OscPacket)> {
+        let next = |(index, lane): (usize, &Lane)| {
+            let &(sample, event) = lane.cues.get(lane.cursor)?;
+            let before = end.is_none_or(|end| sample < end);
+            before.then_some((sample + lane.offset, event, index))
+        };
+        let (at, event, lane) = self.lanes.iter().enumerate().filter_map(next).min()?;
+        self.taken = Some(lane);
+        let event = &self.track.events[event];
+        let packet = OscPacket {
+            dest: event.dest,
+            bytes: event.bytes.clone(),
+        };
+        Some((at, packet))
+    }
+
     fn sent(&mut self) {
-        if self.taken.is_some() {
-            self.handled = self.taken;
+        if let Some(lane) = self.taken.take() {
+            let lane = &mut self.lanes[lane];
+            lane.handled = Some(lane.cursor);
+            lane.cursor += 1;
         }
     }
 }
@@ -341,6 +347,7 @@ mod tests {
         OscTrack {
             id: "a".into(),
             sample_rate: SR,
+            end: i64::MAX,
             events: events.into(),
             offsets_ms: offsets_ms.into(),
         }
@@ -349,7 +356,7 @@ mod tests {
     /// Marks in the order they would go out, each counted as sent.
     fn drain(schedule: &mut OscSchedule) -> Vec<(i64, u8)> {
         let mut out = Vec::new();
-        while let Some((at, packet)) = schedule.next_packet() {
+        while let Some((at, packet)) = schedule.next_packet(None) {
             schedule.sent();
             out.push((at, packet.bytes[0]));
         }
@@ -412,7 +419,7 @@ mod tests {
         let events = vec![event(4_800, 0, 1), event(9_600, 0, 2)];
         let mut schedule = OscSchedule::new(&track(events, &[0]), SR);
         schedule.locate_packet(0, 0, None);
-        assert_eq!(schedule.next_packet().map(|(at, _)| at), Some(4_800));
+        assert_eq!(schedule.next_packet(None).map(|(at, _)| at), Some(4_800));
         schedule.sent();
         // 0.2 s back from 0.3 s: Chase finding its place.
         schedule.locate_packet(4_800, 4_800, Some(14_400));
@@ -426,7 +433,7 @@ mod tests {
     fn what_was_taken_but_not_sent_goes_out_after_a_break() {
         let mut schedule = OscSchedule::new(&track(vec![event(4_800, 0, 1)], &[0]), SR);
         schedule.locate_packet(0, 0, None);
-        assert!(schedule.next_packet().is_some());
+        assert!(schedule.next_packet(None).is_some());
         // Paused just before it went out, then played on from there.
         schedule.locate_packet(4_700, 4_700, Some(4_700));
         assert_eq!(marks(&drain(&mut schedule)), [1]);
@@ -437,7 +444,7 @@ mod tests {
         let first = vec![event(4_800, 0, 1), event(4_800, 0, 2), event(9_600, 0, 3)];
         let mut schedule = OscSchedule::new(&track(first, &[0]), SR);
         schedule.locate_packet(0, 0, None);
-        assert!(schedule.next_packet().is_some());
+        assert!(schedule.next_packet(None).is_some());
         schedule.sent();
         let edited = vec![
             event(2_400, 0, 4),
@@ -470,6 +477,30 @@ mod tests {
         let edited = vec![event(4_320_000, 0, 2), event(5_760_000, 0, 1)];
         assert!(schedule.refresh(&track(edited, &[0]), 2_880_000));
         assert_eq!(marks(&drain(&mut schedule)), [2, 1]);
+    }
+
+    #[test]
+    fn a_new_offset_sends_nothing_again() {
+        let events = vec![event(4_800, 0, 1), event(9_600, 0, 2)];
+        let mut schedule = OscSchedule::new(&track(events.clone(), &[0]), SR);
+        schedule.locate_packet(0, 0, None);
+        assert!(schedule.next_packet(None).is_some());
+        schedule.sent();
+        assert!(schedule.refresh(&track(events, &[100]), 5_000));
+        assert_eq!(marks(&drain(&mut schedule)), [2]);
+    }
+
+    /// 1 goes out late, after the pause; 2, on time, is where it paused.
+    #[test]
+    fn a_late_send_does_not_hide_a_cue_of_another_destination() {
+        let events = vec![event(4_700, 1, 1), event(4_800, 0, 2)];
+        let mut schedule = OscSchedule::new(&track(events, &[0, 50]), SR);
+        schedule.locate_packet(0, 0, None);
+        let (at, packet) = schedule.next_packet(Some(4_800)).unwrap();
+        assert_eq!((at, packet.bytes[0]), (7_100, 1));
+        schedule.sent();
+        schedule.locate_packet(4_800, 4_800, Some(4_800));
+        assert_eq!(marks(&drain(&mut schedule)), [2]);
     }
 
     #[test]
