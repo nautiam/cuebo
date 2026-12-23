@@ -12,7 +12,6 @@ import {
   type LoadedTrack,
   MAX_PROMISED_TRACKS,
   type NextPromise,
-  retimes,
   type Transport,
   type TransportState,
 } from "./port";
@@ -192,14 +191,17 @@ export function useTransportSync(): void {
       previous.preRollSamples === timing.preRollSamples
     ) {
       promised.current = [];
-      transport.load(timing, upcoming.current);
-      // The same music is retimed where it plays; other music is read again from there.
-      if (retimes(previous, timing)) return;
-      transport.seek(before.positionSamples);
-      if (before.status === "playing" || before.status === "starting") transport.play();
+      const play = before.status === "playing" || before.status === "starting";
+      // A chase puts it at the timecode itself.
+      const resume =
+        before.driver === "chase" ? undefined : { positionSamples: before.positionSamples, play };
+      transport.load(timing, upcoming.current, resume);
       return;
     }
-    if (timing && before.trackId && before.trackId !== timing.id) {
+    if (before.driver === "chase") {
+      // The timecode places the new track; a seek would end the chase.
+      carried.current = null;
+    } else if (timing && before.trackId && before.trackId !== timing.id) {
       carried.current = useSettings.getState().settings.tracks.skipToStartOnChange
         ? null
         : { trackId: timing.id, seconds: before.positionSamples / before.sampleRate };

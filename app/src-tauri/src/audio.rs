@@ -12,7 +12,7 @@ use cuebo_engine::{
     DeviceRef, Driver, EndAction, Engine, EngineEvent, EngineStatus, InProblem, InterfaceInfo,
     Levels, LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus, MediaReason, MtcConfig,
     MusicSlotState, MusicSlotStatus, OpenDevice, OscDestination, OscEvent, OscOutState,
-    OscOutStatus, OutputState, Problem, SlotLevels, SlotMix, Status, StreamConfig,
+    OscOutStatus, OutputState, Problem, Resume, SlotLevels, SlotMix, Status, StreamConfig,
     TimecodeInStatus, TrackSpec, TransportState,
 };
 use serde::{Deserialize, Serialize};
@@ -37,7 +37,13 @@ pub trait EngineControl: Send + Sync {
     fn set_mtc(&self, config: MtcConfig);
     fn set_artnet(&self, config: ArtnetConfig);
     fn load(&self, seq: u64, track: Option<TrackSpec>, next: Option<(TrackSpec, EndAction)>);
-    fn retime(&self, seq: u64, track: TrackSpec);
+    fn edit(
+        &self,
+        seq: u64,
+        track: TrackSpec,
+        next: Option<(TrackSpec, EndAction)>,
+        resume: Option<Resume>,
+    );
     fn play(&self, seq: u64);
     fn pause(&self, seq: u64);
     fn seek(&self, seq: u64, position_samples: i64);
@@ -91,8 +97,14 @@ impl EngineControl for Engine {
     fn load(&self, seq: u64, track: Option<TrackSpec>, next: Option<(TrackSpec, EndAction)>) {
         Engine::load_with_next(self, seq, track, next)
     }
-    fn retime(&self, seq: u64, track: TrackSpec) {
-        Engine::retime(self, seq, track)
+    fn edit(
+        &self,
+        seq: u64,
+        track: TrackSpec,
+        next: Option<(TrackSpec, EndAction)>,
+        resume: Option<Resume>,
+    ) {
+        Engine::edit(self, seq, track, next, resume)
     }
     fn play(&self, seq: u64) {
         Engine::play(self, seq)
@@ -2112,25 +2124,58 @@ pub fn load(
 ) {
     host.remember_playing(track.as_ref());
     host.remember_playing(next.as_ref());
-    let next = next
-        .zip(end_action)
-        .and_then(|(next, end)| Some((track_spec(next)?, end.into())));
+    let next = next_spec(next, end_action);
     with_engine(host, |engine| {
         engine.load(seq, track.and_then(track_spec), next)
     });
 }
 
 #[tauri::command]
-pub fn transport_retime(host: State<'_, AudioHost>, seq: u64, track: EngineTrack) {
-    retime(&host, seq, track);
+pub fn transport_edit(
+    host: State<'_, AudioHost>,
+    seq: u64,
+    track: EngineTrack,
+    next: Option<EngineTrack>,
+    end_action: Option<EndActionPayload>,
+    resume: Option<ResumePayload>,
+) {
+    edit(&host, seq, track, next, end_action, resume);
 }
 
-pub fn retime(host: &AudioHost, seq: u64, track: EngineTrack) {
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResumePayload {
+    position_samples: i64,
+    play: bool,
+}
+
+pub fn edit(
+    host: &AudioHost,
+    seq: u64,
+    track: EngineTrack,
+    next: Option<EngineTrack>,
+    end_action: Option<EndActionPayload>,
+    resume: Option<ResumePayload>,
+) {
     host.remember_playing(Some(&track));
+    host.remember_playing(next.as_ref());
+    let next = next_spec(next, end_action);
+    let resume = resume.map(|resume| Resume {
+        position_samples: resume.position_samples,
+        play: resume.play,
+    });
     with_engine(host, |engine| match track_spec(track) {
-        Some(track) => engine.retime(seq, track),
+        Some(track) => engine.edit(seq, track, next, resume),
         None => engine.load(seq, None, None),
     });
+}
+
+fn next_spec(
+    next: Option<EngineTrack>,
+    end: Option<EndActionPayload>,
+) -> Option<(TrackSpec, EndAction)> {
+    let (next, end) = next.zip(end)?;
+    Some((track_spec(next)?, end.into()))
 }
 
 #[tauri::command]
@@ -2177,6 +2222,12 @@ mod tests {
     use settings::ChannelSource as Route;
 
     type Load = (u64, Option<TrackSpec>, Option<(TrackSpec, EndAction)>);
+    type Edit = (
+        u64,
+        TrackSpec,
+        Option<(TrackSpec, EndAction)>,
+        Option<Resume>,
+    );
 
     /// A device set: its id and label.
     type Chosen = Option<(Option<String>, String)>;
@@ -2189,7 +2240,7 @@ mod tests {
         artnet: Mutex<Vec<ArtnetConfig>>,
         nexts: Mutex<Vec<(Option<TrackSpec>, EndAction)>>,
         loads: Mutex<Vec<Load>>,
-        retimes: Mutex<Vec<(u64, TrackSpec)>>,
+        edits: Mutex<Vec<Edit>>,
         osc: Mutex<Vec<(bool, bool, Vec<OscDestination>)>>,
         osc_events: Mutex<Vec<(String, Vec<OscEvent>)>>,
         /// Each with how many `set_osc` came before it.
@@ -2283,8 +2334,14 @@ mod tests {
         fn load(&self, seq: u64, track: Option<TrackSpec>, next: Option<(TrackSpec, EndAction)>) {
             lock(&self.loads).push((seq, track, next));
         }
-        fn retime(&self, seq: u64, track: TrackSpec) {
-            lock(&self.retimes).push((seq, track));
+        fn edit(
+            &self,
+            seq: u64,
+            track: TrackSpec,
+            next: Option<(TrackSpec, EndAction)>,
+            resume: Option<Resume>,
+        ) {
+            lock(&self.edits).push((seq, track, next, resume));
         }
         fn play(&self, _: u64) {}
         fn pause(&self, _: u64) {}
@@ -3557,15 +3614,38 @@ mod tests {
     }
 
     #[test]
-    fn a_retime_reaches_the_engine_as_one_not_as_a_load() {
+    fn an_edit_reaches_the_engine_as_one_not_as_a_load() {
         let (host, fake) = host();
         let a = track("30", Some("/music/a.wav"));
-        retime(&host, 1, a.clone());
-        assert_eq!(lock(&fake.retimes).clone(), [(1, track_spec(a).unwrap())]);
+        let b = track("30", Some("/music/b.wav"));
+        let resume: ResumePayload =
+            serde_json::from_str(r#"{ "positionSamples": 480, "play": true }"#).unwrap();
+        let next = Some(EndActionPayload::PlayNext);
+        edit(&host, 1, a.clone(), None, None, None);
+        edit(&host, 3, a.clone(), Some(b.clone()), next, Some(resume));
+        let (a, b) = (track_spec(a).unwrap(), track_spec(b).unwrap());
+        let resume = Resume {
+            position_samples: 480,
+            play: true,
+        };
+        assert_eq!(
+            lock(&fake.edits).clone(),
+            [
+                (1, a.clone(), None, None),
+                (3, a, Some((b, EndAction::PlayNext)), Some(resume)),
+            ]
+        );
         assert!(lock(&fake.loads).is_empty());
         // A frame rate the engine does not know is no track, as in a load.
-        retime(&host, 2, track("31", Some("/music/a.wav")));
-        assert_eq!(lock(&fake.loads).clone(), [(2, None, None)]);
+        edit(
+            &host,
+            4,
+            track("31", Some("/music/a.wav")),
+            None,
+            None,
+            None,
+        );
+        assert_eq!(lock(&fake.loads).clone(), [(4, None, None)]);
     }
 
     fn device(name: &str, channels: u16) -> OpenDevice {

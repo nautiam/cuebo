@@ -108,7 +108,7 @@ pub fn run() {
             audio::engine_status,
             audio::engine_levels,
             audio::transport_load,
-            audio::transport_retime,
+            audio::transport_edit,
             audio::transport_play,
             audio::transport_pause,
             audio::transport_seek,

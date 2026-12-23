@@ -783,6 +783,40 @@ test("commands to the engine go one at a time, in the order they were given", as
   await Promise.all([loop, mix]);
 });
 
+test("a save waits for the stop of the chase before it, so Chase turned on again stays on", async () => {
+  const audio = audioPort();
+  const backend = new TauriBackend();
+  const shell = heldShell();
+  audio.load(1, engineTrack);
+  audio.stopChasing();
+  const saved = backend.saveSettings(DEFAULT_SETTINGS);
+  await settle();
+  expect(shell.sent()).toEqual(["transport_load"]);
+  await shell.answer();
+  expect(shell.sent()).toEqual(["transport_load", "engine_stop_chasing"]);
+  await shell.answer();
+  expect(shell.sent()).toEqual(["transport_load", "engine_stop_chasing", "settings_save"]);
+  await shell.answer();
+  await saved;
+});
+
+test("a save waits for no other command to the engine, nor for a stop that failed", async () => {
+  const audio = audioPort();
+  const backend = new TauriBackend();
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  const shell = heldShell();
+  audio.stopChasing();
+  await shell.answer("no engine");
+  audio.pause(1);
+  const saved = backend.saveSettings(DEFAULT_SETTINGS);
+  await settle();
+  expect(shell.sent()).toEqual(["engine_stop_chasing", "transport_pause", "settings_save"]);
+  await shell.answer();
+  await shell.answer();
+  await saved;
+  logged.mockRestore();
+});
+
 test("the states sent over OSC go one at a time, in the order they were given", async () => {
   const audio = audioPort();
   const shell = heldShell();

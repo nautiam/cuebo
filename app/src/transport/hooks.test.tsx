@@ -7,12 +7,13 @@ import {
   DEFAULT_SETTINGS,
   type EndOfTrack,
   type EngineStatus,
+  type EngineTrack,
   type Track,
 } from "../backend/port";
 import { useDocument } from "../document/store";
 import { useSession } from "../project/session";
 import { boot, ServicesProvider } from "../services";
-import { updateSection } from "../settings/store";
+import { updateSection, useSettings } from "../settings/store";
 import { sampleProject } from "../test/app";
 import { createEngineTransport } from "./engine";
 import { initEngineStatus, useEngineStatus } from "./engineStatus";
@@ -165,22 +166,8 @@ test("a new offset for the playing track is only a load: the engine keeps its mu
 
 test("a new aux file for the playing track loads it again and plays on from the same place", async () => {
   const { transport, track } = await syncedTrack();
-  const calls: string[] = [];
-  const { load, seek, play } = transport;
-  transport.load = (...args) => {
-    calls.push("load");
-    load(...args);
-  };
-  transport.seek = (...args) => {
-    calls.push(`seek:${args[0]}`);
-    seek(...args);
-  };
-  transport.play = () => {
-    calls.push("play");
-    play();
-  };
   act(() => useDocument.getState().setVideoSlot(track.id, "aux1", "/music/song.wav"));
-  expect(calls).toEqual(["load", "seek:72000", "play"]);
+  expect(transport.getState()).toMatchObject({ status: "playing", positionSamples: 72000 });
 });
 
 test("changing only the offset while paused stays paused", async () => {
@@ -215,9 +202,9 @@ async function threeTracks(endOfTrack: EndOfTrack = "playNext") {
     nexts.push([next?.id ?? null, action, next?.offsetFrames ?? null]);
     setNext(next, action);
   };
-  transport.load = (next, promise) => {
+  transport.load = (next, promise, resume) => {
     loads.push(next?.id ?? null);
-    load(next, promise);
+    load(next, promise, resume);
   };
   const wrapper = ({ children }: { children: ReactNode }) => (
     <ServicesProvider value={services}>{children}</ServicesProvider>
@@ -553,15 +540,46 @@ async function engineTracks() {
   });
   const { sent } = backend.audio;
   const transportCommands = (from: number) =>
-    sent.slice(from).filter(([name]) => ["load", "retime", "next"].includes(name));
+    sent.slice(from).filter(([name]) => ["load", "edit", "next"].includes(name));
   // B's audio is read once A's next track is told, by a load or a next command.
   const promisesB = ([name, ...args]: [string, ...unknown[]]) =>
     name === "next"
       ? (args[0] as Track | null)?.id === b.id
       : (args[2] as { next: Track | null } | undefined)?.next?.id === b.id;
   await waitFor(() => expect(sent.some(promisesB)).toBe(true));
-  return { services, sent, transportCommands, a, b, c };
+  return { services, backend, sent, transportCommands, a, b, c };
 }
+
+test.each([
+  ["another LTC channel", (id: string) => useDocument.getState().setTrackLtcChannels(id, [1])],
+  ["another Media 2", (id: string) => useDocument.getState().setVideoSlot(id, "aux1", "/m/x.wav")],
+  ["another music file", (id: string) => useDocument.getState().setTrackMedia(id, "/music/d.wav")],
+])("%s while chasing loads the track again and leaves the chase on", async (_, change) => {
+  const { services, backend, sent, a } = await engineTracks();
+  await updateSection("timecodeIn", { mode: "chase" });
+  act(() =>
+    backend.audio.emitTransport({
+      trackId: a.id,
+      status: "playing",
+      positionSamples: 48000,
+      driver: "chase",
+    }),
+  );
+  const from = sent.length;
+  const loads = () => sent.slice(from).filter(([name]) => name === "edit");
+  const frames = () => (loads().at(-1)?.[2] as EngineTrack | undefined)?.frames;
+  act(() => change(a.id));
+  await waitFor(() => expect(frames()).toBeGreaterThan(0));
+  // Undone, the file has been read already: the track loads again with the same length at once.
+  const before = loads().length;
+  act(() => useDocument.getState().undo());
+  await waitFor(() => expect(loads().length).toBeGreaterThan(before));
+  await waitFor(() => expect(frames()).toBeGreaterThan(0));
+  const moves = sent.slice(from).map(([name]) => name);
+  expect(moves.filter((name) => ["seek", "play", "stopChasing"].includes(name))).toEqual([]);
+  expect(useSettings.getState().settings.timecodeIn.mode).toBe("chase");
+  expect(services.transport.getState().driver).toBe("chase");
+});
 
 test("a new offset sent as the engine moves on leaves the page on the next track, playing", async () => {
   const { services, sent, transportCommands, a, b, c } = await engineTracks();
@@ -577,7 +595,7 @@ test("a new offset sent as the engine moves on leaves the page on the next track
   );
   await waitFor(() => expect(transportCommands(from).length).toBeGreaterThan(0));
   const [name, seq] = transportCommands(from)[0] as [string, number];
-  expect(name).toBe("retime");
+  expect(name).toBe("edit");
   // The engine was on B already: it answers the edit from there.
   act(() => audio.emitTransport({ seq, trackId: b.id, status: "playing", positionSamples: 4800 }));
   expect(services.transport.getState()).toMatchObject({ trackId: b.id, status: "playing" });
@@ -586,6 +604,72 @@ test("a new offset sent as the engine moves on leaves the page on the next track
     expect(sent.at(-1)).toEqual(["next", expect.objectContaining({ id: c.id }), "playNext"]),
   );
   expect(transportCommands(from).filter(([command]) => command === "load")).toEqual([]);
+});
+
+test.each([true, false])(
+  "another track while chasing leaves the chase on, start of track %s",
+  async (skip) => {
+    const { services, backend, sent, a, c } = await engineTracks();
+    await updateSection("tracks", { skipToStartOnChange: skip });
+    await updateSection("timecodeIn", { mode: "chase" });
+    act(() =>
+      backend.audio.emitTransport({
+        trackId: a.id,
+        status: "playing",
+        positionSamples: 48000,
+        driver: "chase",
+      }),
+    );
+    const from = sent.length;
+    act(() => useDocument.getState().selectTrack(c.id));
+    const read = ([name, , track]: [string, ...unknown[]]) =>
+      (name === "load" || name === "edit") &&
+      (track as EngineTrack).id === c.id &&
+      (track as EngineTrack).frames > 0;
+    await waitFor(() => expect(sent.slice(from).some(read)).toBe(true));
+    const names = sent.slice(from).map(([name]) => name);
+    expect(names.filter((name) => ["seek", "play", "stopChasing"].includes(name))).toEqual([]);
+    expect(useSettings.getState().settings.timecodeIn.mode).toBe("chase");
+    expect(services.transport.getState().driver).toBe("chase");
+  },
+);
+
+test.each([
+  [
+    "a new offset and pre-roll",
+    (track: Track) =>
+      useDocument.getState().setTrackTiming(track.id, {
+        frameRate: track.frameRate,
+        offsetFrames: 1800,
+        preRollSeconds: 2,
+      }),
+  ],
+  [
+    "another LTC channel",
+    (track: Track) => useDocument.getState().setTrackLtcChannels(track.id, [1]),
+  ],
+  [
+    "another Media 2",
+    (track: Track) => useDocument.getState().setVideoSlot(track.id, "aux1", "/m/x.wav"),
+  ],
+  [
+    "another music file",
+    (track: Track) => useDocument.getState().setTrackMedia(track.id, "/music/d.wav"),
+  ],
+])("%s sent as the engine moves on does not bring the track back", async (_, change) => {
+  const { services, backend, sent, transportCommands, a, b } = await engineTracks();
+  act(() => services.transport.play());
+  const from = sent.length;
+  act(() => change(a));
+  await waitFor(() => expect(transportCommands(from).length).toBeGreaterThan(0));
+  const seq = transportCommands(from).findLast(([name]) => name === "edit")?.[1] as number;
+  act(() =>
+    backend.audio.emitTransport({ seq, trackId: b.id, status: "playing", positionSamples: 4800 }),
+  );
+  expect(services.transport.getState()).toMatchObject({ trackId: b.id, status: "playing" });
+  expect(useDocument.getState().selectedTrackId).toBe(b.id);
+  const names = sent.slice(from).map(([name]) => name);
+  expect(names.filter((name) => ["load", "seek", "play"].includes(name))).toEqual([]);
 });
 
 test("a load carries the next track already read, with no next command after it", async () => {
@@ -610,7 +694,7 @@ test("the last track's load is followed by a next command with no track", async 
   const { services, sent, transportCommands, a, c } = await engineTracks();
   // C's audio read first, so the load below is the only one.
   const readC = ([name, , track]: [string, ...unknown[]]) =>
-    name === "load" &&
+    (name === "load" || name === "edit") &&
     (track as { id: string; frames: number } | null)?.id === c.id &&
     (track as { frames: number }).frames > 0;
   act(() => useDocument.getState().selectTrack(c.id));
@@ -657,7 +741,7 @@ test("at a switch to a deleted next track, the load back carries no promise of i
   expect(carried.at(-1)).toBeUndefined();
 });
 
-test("a new offset sends only a retime: the engine keeps its next track", async () => {
+test("a new offset sends only an edit: the engine keeps its next track", async () => {
   const { sent, transportCommands, a } = await engineTracks();
   const from = sent.length;
   act(() =>
@@ -669,6 +753,12 @@ test("a new offset sends only a retime: the engine keeps its next track", async 
   );
   await waitFor(() => expect(transportCommands(from).length).toBeGreaterThan(0));
   expect(transportCommands(from)).toEqual([
-    ["retime", expect.any(Number), expect.objectContaining({ id: a.id, offsetFrames: 1800 })],
+    [
+      "edit",
+      expect.any(Number),
+      expect.objectContaining({ id: a.id, offsetFrames: 1800 }),
+      undefined,
+      undefined,
+    ],
   ]);
 });

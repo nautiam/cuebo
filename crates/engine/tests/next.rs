@@ -14,8 +14,8 @@ use cuebo_engine::outputs::{DeviceRef, Devices, Health, Opened, Renderer};
 use cuebo_engine::StreamConfig;
 use cuebo_engine::{
     ArtnetConfig, ArtnetTarget, DeviceInfo, EndAction, Engine, EngineEvent, Loader, Media,
-    MediaError, MediaInfo, MidiSink, MtcConfig, OpenDevice, PacketSink, Problem, Status, TrackSpec,
-    TransportState,
+    MediaError, MediaInfo, MidiSink, MtcConfig, OpenDevice, PacketSink, Problem, Resume, Status,
+    TrackSpec, TransportState,
 };
 use timecode::{FrameRate, Timecode};
 
@@ -925,52 +925,102 @@ fn a_late_timing_edit_reaches_the_track_after_the_switch() {
     });
 }
 
-/// The app edits the timing of A before it hears that the engine is on B already.
-fn edit_of_a_once_on_b(music_of_b: impl Fn(&Files, bool)) {
+/// The app edits A before it hears that the engine is on B already: B plays on.
+fn edit_of_a_once_on_b(change: fn(&mut TrackSpec), hold_b: bool) {
     let files = Arc::new(Files::default());
     let (engine, events) = start(&files);
+    let mut a = track(&files, "a", 0.3, 0.0, "01:00:00:00");
     let b = track(&files, "b", 4.0, 0.0, "02:00:00:00");
-    music_of_b(&files, false);
-    engine.load(1, Some(track(&files, "a", 0.3, 0.0, "01:00:00:00")));
-    engine.set_next(Some(b), EndAction::PlayNext);
+    if hold_b {
+        files.hold("b.wav");
+    }
+    engine.load(1, Some(a.clone()));
+    engine.set_next(Some(b.clone()), EndAction::PlayNext);
     engine.play(2);
     let state = wait_for(&engine, |state| state.track_id.as_deref() == Some("b"));
     assert_eq!(state.track_id.as_deref(), Some("b"), "{state:?}");
-    engine.retime(3, track(&files, "a", 0.3, 0.0, "01:00:30:00"));
-    let state = wait_for(&engine, |state| state.seq == 3);
+    change(&mut a);
+    let resume = Resume {
+        position_samples: 14_000,
+        play: true,
+    };
+    engine.edit(4, a, Some((b, EndAction::PlayNext)), Some(resume));
+    let state = wait_for(&engine, |state| state.seq == 4);
     assert_eq!(state.track_id.as_deref(), Some("b"), "{state:?}");
-    music_of_b(&files, true);
+    files.release("b.wav");
     let state = wait_for(&engine, |state| {
         on(state, "b", Status::Playing) && state.position_samples > 4_800
     });
     assert!(on(&state, "b", Status::Playing), "{state:?}");
-    assert_eq!(state.seq, 3, "{state:?}");
+    assert_eq!(state.seq, 4, "{state:?}");
     let events = events.lock().unwrap();
-    let from_b = events
+    let from_b: Vec<_> = events
         .iter()
-        .skip_while(|state| state.track_id.as_deref() != Some("b"));
+        .skip_while(|state| state.track_id.as_deref() != Some("b"))
+        .collect();
+    let stays = |state: &&TransportState| state.track_id.as_deref() == Some("b");
+    assert!(from_b.iter().all(stays), "{from_b:?}");
+    let steps = from_b.windows(2);
     assert!(
-        from_b
-            .clone()
-            .all(|state| state.track_id.as_deref() == Some("b")),
-        "{:?}",
-        from_b.collect::<Vec<_>>()
+        { steps }.all(|pair| pair[1].position_samples >= pair[0].position_samples),
+        "{from_b:?}"
     );
     assert_eq!(files.calls_for("b.wav").len(), 1);
 }
 
 #[test]
-fn a_timing_edit_of_the_track_before_leaves_the_track_after_the_switch_playing() {
-    edit_of_a_once_on_b(|_, _| {});
+fn an_edit_of_the_track_before_leaves_the_next_track_playing() {
+    let changes: [fn(&mut TrackSpec); 4] = [
+        |a| a.offset_frames += 900,
+        |a| a.ltc_channels = vec![1],
+        |a| a.media = Some("other.wav".into()),
+        |a| {
+            a.offset_frames += 900;
+            a.pre_roll_samples = 4_800;
+        },
+    ];
+    for change in changes {
+        edit_of_a_once_on_b(change, false);
+    }
 }
 
 #[test]
-fn a_timing_edit_of_the_track_before_keeps_the_play_that_waits_for_the_next_music() {
-    edit_of_a_once_on_b(|files, go| {
-        if go {
-            files.release("b.wav");
-        } else {
-            files.hold("b.wav");
-        }
+fn an_edit_of_the_track_before_keeps_the_play_that_waits_for_the_next_music() {
+    edit_of_a_once_on_b(|a| a.offset_frames += 900, true);
+    edit_of_a_once_on_b(|a| a.ltc_channels = vec![1], true);
+}
+
+/// Its answer is the last step's: the app never takes the stop of the load for it.
+#[test]
+fn an_edit_with_new_music_plays_on_where_it_was() {
+    let files = Arc::new(Files::default());
+    let (engine, events) = start(&files);
+    let mut a = track(&files, "a", 4.0, 0.0, "01:00:00:00");
+    engine.load(1, Some(a.clone()));
+    engine.play(2);
+    wait_for(&engine, |state| state.position_samples > 4_800);
+    a.ltc_channels = vec![1];
+    let resume = |play| {
+        Some(Resume {
+            position_samples: 48_000,
+            play,
+        })
+    };
+    engine.edit(4, a.clone(), None, resume(true));
+    let state = wait_for(&engine, |state| {
+        state.seq == 4 && state.position_samples > 52_800
     });
+    assert!(on(&state, "a", Status::Playing), "{state:?}");
+    let told = events.lock().unwrap().clone();
+    let answers: Vec<_> = told.iter().filter(|state| state.seq == 4).collect();
+    assert!(
+        answers.iter().all(|state| state.position_samples >= 48_000
+            && (state.status == Status::Playing || state.play_pending)),
+        "{answers:?}"
+    );
+    a.ltc_channels = vec![2];
+    engine.edit(6, a, None, resume(false));
+    let state = wait_for(&engine, |state| state.seq == 6);
+    assert_eq!(state.position_samples, 48_000, "{state:?}");
+    assert_ne!(state.status, Status::Playing, "{state:?}");
 }

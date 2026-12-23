@@ -123,8 +123,15 @@ builds of `main` come from CI.
 - Moving the playhead while chasing (a click on the timeline, a jump to a cue, an OSC goto) only
   stops the chase, as the guide says. Before, the playhead in the window jumped for a moment, and
   the music could jump there too.
-- Changing the offset or frame rate of a track just as the next one begins no longer stops
-  the music.
+- Changing the LTC channels, the music file, or Media 2 or 3 of a track while chasing keeps the
+  chase on, and the track goes back to the timecode once it is loaded. Before, the chase could
+  turn off.
+- Selecting another track while Cuebo chases keeps **Chase** on, also with **Go to the start when
+  changing tracks** off.
+- Chase turned on again right after it was stopped stays on. Before, a stop still on its way to the
+  engine could turn it off again while the settings said **Chase**.
+- Changing a track just as the next one begins (its offset, frame rate, pre-roll, LTC channel,
+  music or Media 2/3 file) no longer stops the music or goes back to the track before.
 - An A–B loop shorter than half a second sends its cues over OSC each round. Before, they went out
   in the first round only.
 - A cue already heard and waiting for its OSC destination's offset still goes out when that offset

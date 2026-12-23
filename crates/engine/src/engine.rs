@@ -1569,9 +1569,22 @@ fn frames_nanos(frames: usize, rate: u32) -> u64 {
     (frames as u128 * 1_000_000_000).div_ceil(u128::from(rate.max(1))) as u64
 }
 
+/// Where an edited track goes on once it is loaded again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Resume {
+    pub position_samples: i64,
+    pub play: bool,
+}
+
 enum Message {
     Load(u64, Option<TrackSpec>, Option<Box<(TrackSpec, EndAction)>>),
-    Retime(u64, TrackSpec),
+    /// The resume with its seek's number.
+    Edit(
+        u64,
+        TrackSpec,
+        Option<Box<(TrackSpec, EndAction)>>,
+        Option<(Resume, u64)>,
+    ),
     Play(u64),
     /// When it was pressed.
     Pause(u64, Instant),
@@ -1768,10 +1781,26 @@ impl Engine {
         self.send(Message::Load(seq, track, next.map(Box::new)));
     }
 
-    /// New offset or frame rate for the track the app has loaded, its music kept. Once the engine
-    /// has moved on to the next track it changes nothing: the app has yet to hear of the move.
-    pub fn retime(&self, seq: u64, track: TrackSpec) {
-        self.send(Message::Retime(seq, track));
+    /// The track the app has loaded, changed: retimed where it plays when only its timecode is
+    /// new, else loaded again as `load_with_next`, at `resume`. Once the engine has moved on to
+    /// the next track it changes nothing: the app has yet to hear of the move.
+    pub fn edit(
+        &self,
+        seq: u64,
+        track: TrackSpec,
+        next: Option<(TrackSpec, EndAction)>,
+        resume: Option<Resume>,
+    ) {
+        let number = match resume {
+            Some(_) => self.public.seeks.fetch_add(1, Ordering::Relaxed) + 1,
+            None => 0,
+        };
+        self.send(Message::Edit(
+            seq,
+            track,
+            next.map(Box::new),
+            resume.map(|resume| (resume, number)),
+        ));
     }
 
     pub fn play(&self, seq: u64) {
@@ -3158,13 +3187,11 @@ impl Control {
                 self.send(Command::ReturnToStart { seq, enabled });
             }
             Message::Load(seq, spec, next) => self.load(seq, spec, next.map(|next| *next)),
-            Message::Retime(seq, spec) => {
-                let moved_on = (self.spec.as_ref()).is_some_and(|current| current.id != spec.id);
-                if moved_on {
-                    self.answer(seq);
-                } else {
-                    self.load(seq, Some(spec), None);
-                }
+            Message::Edit(seq, spec, next, resume) => {
+                let number = resume.map_or(0, |(_, number)| number);
+                self.edit(seq, spec, next.map(|next| *next), resume);
+                // Even when nothing was sought: no wait may stand on it.
+                self.seek_number = self.seek_number.max(number);
             }
             Message::Play(seq) => {
                 self.follow_standing();
@@ -5367,6 +5394,38 @@ impl Control {
         match &cached.media {
             Music::Stream(stream) => Some(stream.clone()),
             Music::Memory(_) => None,
+        }
+    }
+
+    fn edit(
+        &mut self,
+        seq: u64,
+        spec: TrackSpec,
+        next: Option<(TrackSpec, EndAction)>,
+        resume: Option<(Resume, u64)>,
+    ) {
+        // The audio side may be on the next track before the control thread follows it there.
+        self.follow(self.link.shared.read().loads);
+        if (self.spec.as_ref()).is_some_and(|current| current.id != spec.id) {
+            // One change can edit the track it is on too, and the app sends that only here.
+            if let Some((next, _)) = &next {
+                self.retime(next);
+            }
+            self.answer(seq);
+            return;
+        }
+        // A chase puts it at the timecode itself.
+        let Some((resume, number)) = resume.filter(|_| self.driver == Driver::App) else {
+            self.load(seq, Some(spec), next);
+            return;
+        };
+        // Only what comes last answers `seq`: the app must not take the stop before it for it.
+        let before = seq.saturating_sub(1);
+        self.load(before, Some(spec), next);
+        let sought = if resume.play { before } else { seq };
+        self.handle(Message::Seek(sought, resume.position_samples, number));
+        if resume.play {
+            self.handle(Message::Play(seq));
         }
     }
 

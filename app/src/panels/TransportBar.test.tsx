@@ -274,7 +274,7 @@ class EngineBackend extends MemoryBackend {
     },
     onTransport: () => () => {},
     load: () => {},
-    retime: () => {},
+    edit: () => {},
     play: () => {},
     pause: () => {},
     seek: () => {},

@@ -32,7 +32,7 @@ const COMMANDS: &[&str] = &[
     "engine_status",
     "engine_levels",
     "transport_load",
-    "transport_retime",
+    "transport_edit",
     "transport_play",
     "transport_pause",
     "transport_seek",
