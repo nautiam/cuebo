@@ -204,6 +204,13 @@ fn position_at_break(last: Anchor, then: u64, engine_rate: u32) -> i64 {
     last.position + (since * f64::from(engine_rate) / 1e9).round() as i64
 }
 
+/// Where a line whose break is rendered ends: nothing from there on is heard on it.
+fn line_end(ended: Ended, engine_rate: u32) -> Option<i64> {
+    let told = position_at_break(ended.last, ended.then?.at_nanos, engine_rate);
+    // Of more jumps in a buffer than the map keeps, the first kept is rounds after B.
+    Some(ended.loop_end.map_or(told, |b| told.min(b)))
+}
+
 /// The first sample of generation `seen` not rendered, as long as nothing follows it: a device
 /// that stalled plays on from there, so what is there or past it was not heard.
 fn rendered_end(map: &TimeMap, seen: u64, engine_rate: u32) -> i64 {
@@ -408,13 +415,9 @@ impl<S: Schedule> Run<S> {
                         let mut end = smoother.position_at(now).min(rendered);
                         end = stopped_at.map_or(end, |b| end.min(b));
                         // Changed as it paused, before the pause was seen here.
-                        if let Some(Ended {
-                            last,
-                            then: Some(then),
-                            ..
-                        }) = old.map.end_of(seen)
-                        {
-                            end = end.min(position_at_break(last, then.at_nanos, old.engine_rate));
+                        let ended = old.map.end_of(seen);
+                        if let Some(at) = ended.and_then(|ended| line_end(ended, old.engine_rate)) {
+                            end = end.min(at);
                         }
                         owed.heard(schedule, &smoother, end);
                     }
@@ -521,27 +524,13 @@ impl<S: Schedule> Run<S> {
             // is owed, timed by the line before.
             let broken = generation
                 .filter(|seen| *seen != anchor.generation && !loading)
-                .and_then(|seen| feed.map.end_of(seen));
-            let ended_at = broken.and_then(|Ended { last, then, .. }| {
-                Some(position_at_break(last, then?.at_nanos, feed.engine_rate))
-            });
+                .and_then(|seen| feed.map.end_of(seen))
+                .and_then(|ended| Some((ended.then?.at_nanos, line_end(ended, feed.engine_rate)?)));
             loading = false;
-            if let (
-                Some(Ended {
-                    loop_end,
-                    then: Some(then),
-                    ..
-                }),
-                Some(told),
-                Some(schedule),
-            ) = (
+            if let (Some((break_at, told)), Some(schedule)) = (
                 broken,
-                ended_at,
                 schedule.as_mut().filter(|_| playing && pending.is_none()),
             ) {
-                let break_at = then.at_nanos;
-                // Of more jumps in a buffer than the map keeps, the first kept is rounds after B.
-                let told = loop_end.map_or(told, |b| told.min(b));
                 let end = if sure < break_at.saturating_sub(SPARE_NANOS) {
                     told.min(smoother.position_at(sure) + 1)
                 } else {
@@ -579,7 +568,7 @@ impl<S: Schedule> Run<S> {
             // after a stall, not as far as the line would be by now.
             let before = generation.map(|_| {
                 let heard = smoother.position_at(anchor.at_nanos);
-                let ends = [stopped_at, ended_at];
+                let ends = [stopped_at, broken.map(|(_, told)| told)];
                 ends.into_iter().flatten().fold(heard, i64::min)
             });
             stopped_at = loop_end;
@@ -614,11 +603,15 @@ impl<S: Schedule> Run<S> {
             }
             let on_line = playing && smoother.generation() == generation;
             let now = self.epoch.elapsed().as_nanos() as u64;
-            // The line jumps once the device renders again: what was heard keeps its time.
+            // A callback late by more than `LOOK` would put what is at the break before it.
+            let ended = generation.and_then(|seen| feed.map.end_of(seen));
+            let end = ended.and_then(|ended| line_end(ended, feed.engine_rate));
+            let end = end.into_iter().chain(loop_end).min();
             let heard_to = generation.map_or(i64::MIN, |seen| {
                 rendered_end(&feed.map, seen, feed.engine_rate)
             });
-            let heard_to = loop_end.map_or(heard_to, |b| heard_to.min(b));
+            let heard_to = end.map_or(heard_to, |end| heard_to.min(end));
+            // The line jumps once the device renders again: what was heard keeps its time.
             if S::PAST_BREAKS && on_line && now > sure.saturating_add(STALL_NANOS) {
                 owed.heard(schedule, &smoother, heard_to);
             }
@@ -633,7 +626,7 @@ impl<S: Schedule> Run<S> {
                         let (position, packet) = schedule.next_packet(end)?;
                         Some((smoother.nanos_at(position), packet, true))
                     };
-                    let next = before(loop_end);
+                    let next = before(end);
                     // Heard already, one waits for its own time only, never for a render.
                     held_at = (next.as_ref().map(|(at, ..)| *at))
                         .filter(|at| S::PAST_BREAKS && *at > sure);

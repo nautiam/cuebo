@@ -499,7 +499,7 @@ fn standing(position: i64) -> Anchor {
 }
 
 /// `ms` late, or early: A's last buffer, told with its end.
-fn end_told_off_by(ms: i64, scene: Scene<OscSchedule>) -> Scene<OscSchedule> {
+fn end_told_off_by<S: Schedule>(ms: i64, scene: Scene<S>) -> Scene<S> {
     let off = |at: u64| at.saturating_add_signed(ms * 1_000_000);
     Scene {
         line: vec![(0, 0), (END / 2, off(nanos(END / 2)))],
@@ -929,4 +929,43 @@ fn an_early_cue_at_the_end_is_not_sent() {
         ..osc_off_by(-20, &[(END - 5 * MS, 1), (END, 2)])
     };
     sends_at(&Scene::new(a, END, standing(END)), &[(1, -25)]);
+}
+
+/// Told long before it is heard, by a callback later than the sender reads ahead.
+#[test]
+fn a_cue_at_a_break_told_far_too_late_is_not_sent() {
+    let a = osc("a", &[(END - MS / 2, 1), (END, 2), (END + 2 * MS, 3)]);
+    let b = osc("b", &[(0, 4)]);
+    for ms in [5, 8, 15] {
+        let stop = Scene::new(a.clone(), END, standing(END));
+        sends(&end_told_off_by(ms, stop), 1, &[1]);
+        let next = Scene::into_next(a.clone(), b.clone(), END);
+        sends(&end_told_off_by(ms, next), 1, &[1, 4]);
+        for then in [standing(END), after(20 * END, 1)] {
+            let scene = Scene {
+                broken_at: nanos(END) + ms as u64 * 1_000_000,
+                ..Scene::new(a.clone(), END, then)
+            };
+            sends(&told_with_its_end(scene), 1, &[1]);
+        }
+    }
+}
+
+/// A's frame 3 would be at its end, where B begins.
+#[test]
+fn artnet_sends_no_frame_at_an_end_told_far_too_late() {
+    let (a, b) = ((FrameRate::F30, 0), (FrameRate::F30, 900));
+    let mut before = ArtnetSchedule::for_track(&a, SR, 0);
+    let mut expected: Vec<_> = (0..3).map(|frame| before.locate(frame * 1_600)).collect();
+    expected.push(ArtnetSchedule::for_track(&b, SR, 0).locate(0));
+    for ms in [5, 8, 15] {
+        let scene = Scene::<ArtnetSchedule>::into_next(a, b, END);
+        end_told_off_by(ms, scene).check(
+            |packet| packet.to_vec(),
+            |ran| {
+                let expected: Vec<_> = expected.iter().map(|packet| &packet[..]).collect();
+                ran.bytes().starts_with(&expected)
+            },
+        );
+    }
 }
