@@ -92,20 +92,6 @@ test("heardAtMs wins over the time of arrival", () => {
   expect(target(state, 1_000_200)).toEqual({ kind: "frame", seconds: 10.2, playing: true });
 });
 
-test("a position not heard yet holds its frame until it is", () => {
-  const ahead = input(10, { heardAtMs: 1_000_150 });
-  expect(target(ahead, 1_000_000)).toEqual({ kind: "frame", seconds: 10, playing: false });
-  expect(target(ahead, 1_000_120)).toEqual({ kind: "frame", seconds: 10, playing: false });
-  expect(target(ahead, 1_000_150)).toEqual({ kind: "frame", seconds: 10, playing: true });
-  expect(target(ahead, 1_000_250)).toEqual({ kind: "frame", seconds: 10.1, playing: true });
-});
-
-test("a position a few milliseconds ahead of its moment plays on", () => {
-  // The playhead of the page may run up to 10 ms ahead of the line heard.
-  const near = input(10, { heardAtMs: 1_000_010 });
-  expect(target(near, 1_000_000)).toEqual({ kind: "frame", seconds: 9.99, playing: true });
-});
-
 test("an unknown video length does not hold the last frame", () => {
   expect(target(input(70), 1_000_000, 0, null)).toEqual({
     kind: "frame",
@@ -189,4 +175,76 @@ test("a paused video that should play is started, and moved when far", () => {
 test("black stops a playing video and counts nothing", () => {
   expect(correction({ kind: "black" }, 5, false, 3)).toEqual({ play: false, streak: 0 });
   expect(correction({ kind: "black" }, 5, true, 3)).toEqual({ streak: 0 });
+});
+
+const T0 = 1_000_000;
+
+/**
+ * A video at `from` seconds, moved every 10 ms towards what `report` says at that moment.
+ * Returns where it was at each step, and how often it was sought.
+ */
+function follow(from: number, paused: boolean, report: (ms: number) => VideoClockInput) {
+  const video = { at: from, paused, streak: 0 };
+  const seen: { ms: number; at: number; paused: boolean }[] = [];
+  let seeks = 0;
+  for (let ms = 0; ms <= 600; ms += 10) {
+    if (ms > 0 && !video.paused) video.at += 0.01;
+    const step = correction(target(report(ms), T0 + ms), video.at, video.paused, video.streak);
+    if (step.seek !== undefined) {
+      video.at = step.seek;
+      seeks += 1;
+    }
+    if (step.play !== undefined) video.paused = !step.play;
+    video.streak = step.streak;
+    seen.push({ ms, at: video.at, paused: video.paused });
+  }
+  return { seen, seeks };
+}
+
+const backwards = (seen: { at: number }[]) =>
+  seen.some(({ at }, index) => index > 0 && at < (seen[index - 1]?.at ?? 0) - 1e-6);
+
+test("a report of what is rendered but not heard yet leaves a playing video alone", () => {
+  // As after a change that moves no music, with 100 ms of latency.
+  const { seen, seeks } = follow(10, false, (ms) =>
+    ms >= 100 && ms < 150 ? input(10.2, { heardAtMs: T0 + 200 }) : input(10, { heardAtMs: T0 }),
+  );
+  expect(seeks).toBe(0);
+  for (const { ms, at, paused } of seen) {
+    expect(paused).toBe(false);
+    expect(at).toBeCloseTo(10 + ms / 1000, 3);
+  }
+});
+
+test.each([0.1, 0.5, -0.1, -0.5])(
+  "a chase that moves playing music by %s s neither shows a later place first nor is late",
+  (moved) => {
+    // Sought at 100 ms, heard 100 ms later; the line before plays until then.
+    const { seen } = follow(10, false, (ms) =>
+      ms < 100 ? input(10) : input(10.2 + moved, { heardAtMs: T0 + 200 }),
+    );
+    for (const { ms, at } of seen) {
+      const before = 10 + ms / 1000;
+      const after = before + moved;
+      if (ms > 200) expect(at).toBeCloseTo(after, 2);
+      expect(at).toBeGreaterThan(Math.min(before, after) - 0.011);
+      expect(at).toBeLessThan(Math.max(before, after) + 0.011);
+    }
+  },
+);
+
+test("a video does not go back when its music begins later than Play", () => {
+  const { seen, seeks } = follow(10, true, () => input(10, { heardAtMs: T0 + 150 }));
+  expect(seeks).toBe(0);
+  for (const { ms, at } of seen) expect(at).toBeCloseTo(10 + Math.max(0, ms - 150) / 1000, 1);
+  expect(seen.at(-1)?.at).toBeCloseTo(10.45, 2);
+});
+
+test.each([0, 50])("a video waits while the device stands, told %s ms late", (late) => {
+  // From 100 ms on every report puts the return 100 ms later, until it comes back at 400 ms.
+  const { seen } = follow(10, false, (ms) =>
+    ms < 100 + late ? input(10) : input(10.1, { heardAtMs: T0 + Math.min(ms + 100, 400) }),
+  );
+  expect(backwards(seen)).toBe(false);
+  expect(seen.at(-1)?.at).toBeCloseTo(10.3, 1);
 });
