@@ -81,6 +81,17 @@ builds of `main` come from CI.
   on the recent list.
 - An entry of **Allowed senders** in `settings.json` that is not an IPv4 address is no longer
   dropped in silence: Settings > OSC shows it and says what each entry must be.
+- When a next track begins before its music is prepared, Media 2 and 3 come in with Media 1
+  where the track is, not a moment later.
+- Changing what follows a track just after the next one began no longer breaks the LTC of slots 2
+  and 3 off for a moment there.
+- The LTC of slots 2 and 3 runs on unbroken into the next track when that track's music is
+  ready only just before the switch; it could fall silent for a moment there.
+- Pause, then Play or a seek, just as the next track begins is no longer lost while music is
+  still loading: the track could stay paused, or go back to its start.
+- When the end of a track goes to the next one and waits there, Play or a seek right then acts on
+  that next track. While music was still loading it was lost, and the window could stay on the
+  track before.
 
 ## [0.3.0] - 2026-12-22
 

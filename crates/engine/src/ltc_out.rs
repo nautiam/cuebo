@@ -39,9 +39,17 @@ pub struct LtcTrack {
 pub struct LtcNext {
     pub track: LtcTrack,
     pub from: u64,
+    /// Sent more than once, the music device may play it at any number from `from` to this.
+    pub last: u64,
     pub first: i64,
     /// The music carries on into it; otherwise it stops at the end.
     pub plays: bool,
+}
+
+impl LtcNext {
+    fn is_at(&self, loads: u64) -> bool {
+        (self.from..=self.last).contains(&loads)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,7 +66,7 @@ impl LtcFeed {
             let next = self.next.filter(|next| next.from > loads);
             return self.track.map(|track| (track, Some(next)));
         }
-        let next = self.next.filter(|next| next.from == loads)?;
+        let next = self.next.filter(|next| next.is_at(loads))?;
         Some((next.track, None))
     }
 }
@@ -536,7 +544,7 @@ impl LtcRenderer {
             let track = old.track?;
             let next = old
                 .next
-                .filter(|next| next.plays && next.from == anchor.loads)?;
+                .filter(|next| next.plays && next.is_at(anchor.loads))?;
             (old.playing && anchor.playing).then_some((old, track, next))
         });
         let (from_nanos, line, ltc_from) = match switch {
@@ -549,6 +557,10 @@ impl LtcRenderer {
                     ..anchor
                 });
                 music.update(anchor);
+                // Ahead of the switch, the line went on into it by the first of its numbers.
+                if let Some(counter) = self.counter.as_mut().filter(|c| next.is_at(c.loads)) {
+                    counter.loads = anchor.loads;
+                }
                 let edge = frame_edge(next.first, next.track.rate, feed.engine_rate);
                 (at as f64, old.line, edge)
             }
@@ -719,6 +731,71 @@ mod tests {
     fn a_new_clock_told_after_its_first_frame_edge_goes_on_at_the_next_one() {
         // Heard from 500 ms, its first edge at 520 ms, told of at 530 ms.
         goes_on_unbroken(&across_a_new_clock(50, 53));
+    }
+
+    /// Frames heard on a 44.1 kHz LTC device across "a" into "b", which goes on from its timecode at
+    /// 1 s. "b" was sent under 2, then 3: the core moves on by `number`, told `late` blocks after.
+    fn into_a_track_sent_twice(number: u64, late: u64) -> Vec<i64> {
+        let map = Arc::new(TimeMap::default());
+        let (mut control, mut renderer) = ltc_out(map.clone(), 44_100, 1);
+        let mut routes = [ChannelSource::Mute; MAX_CHANNELS];
+        routes[0] = ChannelSource::Ltc;
+        assert!(control.send(LtcCommand::Routing(routes)));
+        let track = |origin: u64| LtcTrack {
+            rate: FrameRate::F25,
+            origin,
+            end: if origin == 0 { 48_000 } else { i64::MAX },
+        };
+        assert!(control.send(LtcCommand::Feed(LtcFeed {
+            engine_rate: 48_000,
+            track: Some(track(0)),
+            loads: 1,
+            next: Some(LtcNext {
+                track: track(25),
+                from: 2,
+                last: 3,
+                first: 0,
+                plays: true,
+            }),
+        })));
+        let mut decoder = timecode::ltc::LtcDecoder::new(44_100);
+        let mut out = vec![0.0; 441];
+        let mut frames = Vec::new();
+        for n in 0..200u64 {
+            let on_b = n >= 100 + late;
+            if on_b || n < 100 {
+                map.publish(Anchor {
+                    position: n as i64 * 480 - if on_b { 48_000 } else { 0 },
+                    at_nanos: n * 10_000_000,
+                    playing: true,
+                    generation: 4 + u64::from(on_b),
+                    loads: if on_b { number } else { 1 },
+                });
+            }
+            // The control thread follows the switch.
+            if n == 105 {
+                assert!(control.send(LtcCommand::Feed(LtcFeed {
+                    engine_rate: 48_000,
+                    track: Some(track(25)),
+                    loads: number,
+                    next: None,
+                })));
+            }
+            renderer.render(&mut out, n * 10_000_000);
+            frames.extend(decoder.push(&out).iter().map(|frame| {
+                let tc = frame.timecode;
+                i64::from(tc.seconds) * 25 + i64::from(tc.frames)
+            }));
+        }
+        frames
+    }
+
+    #[test]
+    fn a_next_track_sent_twice_goes_on_unbroken_by_either_number() {
+        for (number, late) in [(2, 0), (3, 0), (2, 2), (3, 2)] {
+            println!("moved on by {number}, told {late} blocks late");
+            goes_on_unbroken(&into_a_track_sent_twice(number, late));
+        }
     }
 
     /// Told of in block `told`, heard from `lead` ns after that block.

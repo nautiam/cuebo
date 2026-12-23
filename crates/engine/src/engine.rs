@@ -2609,6 +2609,13 @@ struct SentNext {
     coming: bool,
 }
 
+impl SentNext {
+    /// The core waits at its start: told to, or with no music to play, nor any it knows to come.
+    fn stands(&self) -> bool {
+        self.end != EndAction::PlayNext || (self.music.is_none() && !self.coming)
+    }
+}
+
 /// A Next's music, not kept alive by it: the audio side holds it once it moves on.
 struct SentMusic {
     source: Source,
@@ -2824,6 +2831,11 @@ struct Control {
     paused_load: Option<u64>,
     /// Commands sent up to the last that moves the transport.
     transport_sent: u64,
+    /// The same for the last seek.
+    seek_sent: u64,
+    /// The load that a seek for the track before moved off its start, told there until the core
+    /// has applied these commands: the app is not told of a move with no new seq.
+    put_back: Option<(u64, u64)>,
     /// When the position last reported reaches the ear, while playing.
     reported_heard: Option<Instant>,
     /// Seq of the last transport command sent to the audio side.
@@ -2978,6 +2990,8 @@ impl Control {
             told_paused: false,
             paused_load: None,
             transport_sent: 0,
+            seek_sent: 0,
+            put_back: None,
             reported_heard: None,
             sent_seq: 0,
             spec: None,
@@ -3111,6 +3125,7 @@ impl Control {
             }
             Message::Load(seq, spec, next) => self.load(seq, spec, next.map(|next| *next)),
             Message::Play(seq) => {
+                self.follow_standing();
                 self.reopen_chosen();
                 if self.run_on_due.is_some() {
                     // Playing already: the run on it waits for starts "b" on the line.
@@ -3147,6 +3162,7 @@ impl Control {
                 self.line_took_all(follows);
             }
             Message::Seek(seq, position, _) => {
+                self.follow_standing();
                 self.sent_seq = seq;
                 let follows = self.open_unheard();
                 self.turn_unheard(Some(position), None);
@@ -3540,15 +3556,23 @@ impl Control {
             track: self.spec.as_ref().map(|spec| self.ltc_track(spec)),
             loads: self.current,
             next: self.next_fed().map(|(spec, from, end)| {
-                // Sent again, say once its music is ready, it is moved on to by its last number,
-                // unless the core already runs it under an earlier one.
+                // Sent again, say once its music is ready, the core may still move on to it by an
+                // earlier number, or run it under one already.
                 let moved_on = self.link.shared.read().loads;
-                let mut sent = self.nexts.iter().filter(|sent| sent.spec == *spec);
-                let from = sent
-                    .clone()
-                    .find(|sent| sent.number == moved_on)
-                    .or_else(|| sent.next_back())
-                    .map_or(from, |sent| sent.number);
+                let of_spec = |sent: &SentNext| sent.spec == *spec;
+                let at = self
+                    .nexts
+                    .iter()
+                    .position(|sent| sent.number == moved_on && of_spec(sent))
+                    .or_else(|| self.nexts.iter().rposition(of_spec));
+                let (from, last, end) = at.map_or((from, from, end), |at| {
+                    let end = self.nexts[at].end;
+                    let alike = |sent: &&SentNext| of_spec(sent) && sent.end == end;
+                    let before = self.nexts.range(..=at).rev().take_while(alike).last();
+                    let after = self.nexts.range(at..).take_while(alike).last();
+                    let number = |sent: Option<&SentNext>| sent.map_or(from, |sent| sent.number);
+                    (number(before), number(after), end)
+                });
                 let pre_roll = to_engine(
                     spec.pre_roll_samples as i64,
                     spec.sample_rate,
@@ -3557,6 +3581,7 @@ impl Control {
                 LtcNext {
                     track: self.ltc_track(spec),
                     from,
+                    last,
                     first: -pre_roll,
                     plays: end == EndAction::PlayNext,
                 }
@@ -5036,6 +5061,8 @@ impl Control {
         self.line_sent = 0;
         self.told_on_line = 0;
         self.transport_sent = 0;
+        self.seek_sent = 0;
+        self.put_back = None;
         self.state_commands = 0;
         self.told_records = 0;
         self.backlog.clear();
@@ -5463,6 +5490,7 @@ impl Control {
         self.send_loop(false);
         // A load clears the next track on the audio side.
         self.nexts.clear();
+        self.cleared_next = None;
         if let Some(next) = self.next.as_mut() {
             next.from = None;
             self.send_next();
@@ -5753,18 +5781,22 @@ impl Control {
         let loads = self.current;
         let applied = self.link.shared.read();
         if applied.loads == loads {
-            // Built from its start: its blocks where the track is now come first.
-            for (stream, offset) in self.aux_streams() {
-                let at = applied.snapshot.position - offset;
-                stream.pin(Some(at));
-                stream.set_playhead(at);
-            }
+            self.read_aux_from(applied.snapshot.position);
         }
         self.send(Command::Attach {
             loads,
             track: Arc::new(track),
         });
         self.aux_loop();
+    }
+
+    /// Built from their start, the slots' blocks where the track is now come first.
+    fn read_aux_from(&self, position: i64) {
+        for (stream, offset) in self.aux_streams() {
+            let at = position - offset;
+            stream.pin(Some(at));
+            stream.set_playhead(at);
+        }
     }
 
     fn runs_current(&self, applied: &Applied) -> bool {
@@ -5787,6 +5819,7 @@ impl Control {
             stream.pin(Some(at));
             stream.set_playhead(at);
         }
+        self.read_aux_from(at);
         self.music_sent = plays(true, Some(&view));
         let track = self.loaded_track(&spec, &view, Some(media), aux_music(&self.aux));
         self.send(Command::Attach {
@@ -5930,7 +5963,7 @@ impl Control {
         // A Pause the core took since its install, as on a run-on: the Load alone stops it.
         let paused = self.paused_load == Some(replaced) || stands;
         // Paused past its last seek; a seek still on its way is the newer.
-        if stands && applied.commands >= self.transport_sent {
+        if stands && applied.commands >= self.seek_sent {
             let at = applied.snapshot.position;
             let track = self.to_track(self.view.as_deref(), replaced, at);
             last_seek = Some((replaced, at, track));
@@ -6273,6 +6306,16 @@ impl Control {
         }
     }
 
+    /// A play or a seek asked for once the core stands at the start of the next track, that switch
+    /// not followed yet, is for that track.
+    fn follow_standing(&mut self) {
+        let moved_on = self.link.shared.read().loads;
+        let mut sent = self.nexts.iter();
+        if sent.any(|sent| sent.number == moved_on && sent.stands()) {
+            self.follow(moved_on);
+        }
+    }
+
     /// The audio side has moved on to the track a Next numbered `number` carried.
     fn follow(&mut self, number: u64) {
         if number <= self.current {
@@ -6319,19 +6362,33 @@ impl Control {
         let asked = self.waiting_play.take();
         self.media_problem = None;
         self.fault_told = None;
-        self.seek = None;
+        let applied = self.link.shared.read();
+        let waits = applied.commands < self.seek_sent;
+        // Where it stands at its start, a seek since is followed first: this one was for the track
+        // before.
+        let sought = self.seek.take().filter(|_| waits && !sent.stands());
         self.view = self
             .views
             .iter()
             .find(|(n, _)| *n == number)
             .and_then(|(_, view)| view.clone());
+        // One the core has yet to take moves it in this track.
+        self.seek = sought.map(|(_, engine, _)| {
+            let track = self.to_track(self.view.as_deref(), number, engine);
+            (number, engine, track)
+        });
         self.music_sent = plays(sent.music.is_some(), self.view.as_deref());
         self.came_on_coming = sent.coming;
         self.spec = Some(sent.spec.clone());
         // Not when paused since: the core has moved on, but only now is that followed.
         let play = sent.end == EndAction::PlayNext && (self.plays_on || asked.is_some());
-        let asked = asked.filter(|_| play);
         self.sent_seq = self.sent_seq.max(asked.unwrap_or(0));
+        if asked.is_some() && !play {
+            // Answered without moving the transport.
+            let (seq, enabled) = (self.sent_seq, self.return_to_start);
+            self.send(Command::ReturnToStart { seq, enabled });
+        }
+        let asked = asked.filter(|_| play);
         let (cached, loading, problem, aux) = match mine {
             Some(mut next) => (
                 next.cached.take(),
@@ -6369,9 +6426,12 @@ impl Control {
                 let applied = self.link.shared.read();
                 // Run on into it while its music came: the core is past its start already.
                 if sent.coming && self.runs_current(&applied) {
+                    // A pause it has not taken yet comes before this play; one sent without the
+                    // music would not play.
+                    let again = asked.is_some() || applied.commands < self.transport_sent;
                     self.attach_main(media, applied);
-                    // A pause it has not taken yet comes before this play.
-                    if let Some(seq) = asked {
+                    if play && again {
+                        let seq = self.sent_seq;
                         self.send(Command::Play { seq });
                     }
                 } else {
@@ -6392,8 +6452,28 @@ impl Control {
                 }
             }
         }
-        if sent.music.is_some() && late {
-            self.attach_aux();
+        if sent.music.is_some() {
+            if late {
+                self.attach_aux();
+            }
+            if asked.is_some() {
+                let seq = self.sent_seq;
+                self.send(Command::Play { seq });
+            }
+        }
+        // Taken in this track all the same, that seek moves it off its start.
+        if let Some(start) = self.view.as_ref().map(|view| view.pre_roll.0) {
+            let stands = sent.stands()
+                && applied.loads == number
+                && applied.snapshot.status == Status::Stopped;
+            let moved = waits || applied.snapshot.position != start;
+            if stands && moved && self.driver == Driver::App {
+                // Loaded again with its music, it starts there.
+                if self.current == number {
+                    self.pin_and_seek(start, false, None);
+                }
+                self.put_back = Some((number, self.transport_sent));
+            }
         }
         if let Some(spec) = retimed {
             self.retime(&spec);
@@ -6651,6 +6731,9 @@ impl Control {
         self.backlog.push_back(command);
         if transport {
             self.transport_sent = self.commands_sent + self.backlog.len() as u64;
+        }
+        if seeks {
+            self.seek_sent = self.transport_sent;
         }
         if dropped {
             // Settled by this command in place of the run on it waited for.
@@ -7606,6 +7689,11 @@ impl Control {
     }
 
     fn state(&self, view: Option<&View>, applied: Applied, position: i64) -> TransportState {
+        let put_back = self
+            .put_back
+            .is_some_and(|(loads, sent)| applied.loads == loads && applied.commands < sent);
+        let start = view.filter(|_| put_back).map(|view| view.pre_roll.0);
+        let position = start.unwrap_or(position);
         TransportState {
             seq: applied.snapshot.seq,
             status: applied.snapshot.status,
