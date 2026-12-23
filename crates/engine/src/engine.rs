@@ -2595,6 +2595,12 @@ struct SentNext {
     coming: bool,
 }
 
+impl SentNext {
+    fn stands(&self) -> bool {
+        self.end != EndAction::PlayNext
+    }
+}
+
 /// A Next's music, not kept alive by it: the audio side holds it once it moves on.
 struct SentMusic {
     source: Source,
@@ -3100,17 +3106,7 @@ impl Control {
             }
             Message::Load(seq, spec, next) => self.load(seq, spec, next.map(|next| *next)),
             Message::Play(seq) => {
-                // Pressed in a track that waits at its start, that switch not followed yet: it
-                // plays that one.
-                let moved_on = self.link.shared.read().loads;
-                let stands = |sent: &SentNext| sent.end != EndAction::PlayNext;
-                if self
-                    .nexts
-                    .iter()
-                    .any(|sent| sent.number == moved_on && stands(sent))
-                {
-                    self.follow(moved_on);
-                }
+                self.follow_standing();
                 self.reopen_chosen();
                 if self.run_on_due.is_some() {
                     // Playing already: the run on it waits for starts "b" on the line.
@@ -3147,6 +3143,7 @@ impl Control {
                 self.line_took_all(follows);
             }
             Message::Seek(seq, position, _) => {
+                self.follow_standing();
                 self.sent_seq = seq;
                 let follows = self.open_unheard();
                 self.turn_unheard(Some(position), None);
@@ -6286,6 +6283,16 @@ impl Control {
         } else {
             // Sent again, the next track is moved on to by this number: slot 2 goes on by it.
             self.feed_ltc();
+        }
+    }
+
+    /// A play or a seek asked for once the core stands at the start of the next track, that switch
+    /// not followed yet, is for that track.
+    fn follow_standing(&mut self) {
+        let moved_on = self.link.shared.read().loads;
+        let mut sent = self.nexts.iter();
+        if sent.any(|sent| sent.number == moved_on && sent.stands()) {
+            self.follow(moved_on);
         }
     }
 

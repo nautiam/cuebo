@@ -333,6 +333,20 @@ fn a_play_in_a_track_advanced_to_plays_it_while_the_track_before_still_loads() {
     }
 }
 
+/// The core has no music of "b" yet: a play sent straight to it is left aside.
+#[test]
+fn a_play_in_a_track_advanced_to_before_its_music_plays_it() {
+    let (mut control, mut renderer) = switched_into_coming_b(EndAction::Advance);
+    assert!(control.loading.is_none());
+    control.handle(Message::Play(4));
+    render(&control, &mut renderer);
+    control.report();
+    render(&control, &mut renderer);
+    let now = control.link.shared.read().snapshot;
+    assert_eq!((now.status, now.seq), (Status::Playing, 4));
+    assert!(control.music_sent, "b without its music");
+}
+
 #[test]
 fn a_play_in_a_track_advanced_to_plays_it_once_its_music_comes() {
     let (mut control, mut renderer) = switched_into_coming_b(EndAction::Advance);
@@ -355,6 +369,24 @@ fn a_play_that_waited_for_the_track_before_is_answered_by_the_track_advanced_to(
         control.waiting_play = Some(4);
         control.report();
         assert_is((Status::Stopped, 0, 4), &control, &mut renderer);
+    }
+}
+
+#[test]
+fn a_seek_in_a_track_advanced_to_is_kept_when_its_music_comes() {
+    for ready in [true, false] {
+        let (mut control, mut renderer) = switched_into_coming_b(EndAction::Advance);
+        if !ready {
+            decoding_b(&mut control);
+        }
+        control.handle(Message::Seek(4, 30_000, 1));
+        render(&control, &mut renderer);
+        assert_eq!(control.link.shared.read().snapshot.position, 30_000);
+        control.report();
+        if !ready {
+            b_decoded(&mut control);
+        }
+        assert_is((Status::Stopped, 30_000, 4), &control, &mut renderer);
     }
 }
 
