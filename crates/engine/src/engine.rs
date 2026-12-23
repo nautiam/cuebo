@@ -3465,6 +3465,10 @@ impl Control {
         if moved {
             self.osc_offsets = offsets.into();
         }
+        let (old, new) = (place(&self.osc_destinations), place(&setup.destinations));
+        // Each still the one it was, or one not known before: its cues are still its own.
+        let same_order = old.len() == new.len()
+            && (old.iter().zip(&new)).all(|(was, to)| was == to || !old.contains(to));
         self.osc_destinations = setup.destinations;
         self.osc_enabled = setup.enabled;
         if same_place {
@@ -3476,7 +3480,9 @@ impl Control {
             }
             return;
         }
-        self.osc = None;
+        if !setup.enabled || !same_order {
+            self.osc = None;
+        }
         if setup.enabled && !self.osc_destinations.is_empty() {
             let (sink, opened): (Box<dyn OscSink>, Vec<bool>) = match sink {
                 Some(sink) => (sink, vec![true; self.osc_destinations.len()]),
@@ -3486,6 +3492,25 @@ impl Control {
                     (Box::new(udp), opened)
                 }
             };
+            // The sender goes on: a cue waiting for its offset goes to the new address.
+            if let Some(out) = &mut self.osc {
+                let mut sending = lock(&out.sink);
+                let old = std::mem::replace(&mut *sending, sink);
+                for count in out.counts.iter() {
+                    count.sent.store(0, Ordering::Relaxed);
+                    count.missed.store(0, Ordering::Relaxed);
+                }
+                drop(sending);
+                drop(old);
+                out.opened = opened;
+                if moved {
+                    self.feed_osc();
+                }
+                self.send_osc_state();
+                self.osc_counted = 0;
+                self.publish_status();
+                return;
+            }
             let counts: Arc<[Counts]> = opened.iter().map(|_| Counts::default()).collect();
             let muted = self.osc_muted.clone();
             let sink: SharedSink = Arc::new(Mutex::new(sink));

@@ -136,6 +136,9 @@ builds of `main` come from CI.
   in the first round only.
 - A cue already heard and waiting for its OSC destination's offset still goes out when that offset
   is lowered in the middle of a song. Before, it was never sent.
+- Such a waiting cue also goes out, on time, when the audio device stalls or another one is chosen,
+  and when the address or interface of a destination changes. Before, it was held until the device
+  ran again, or lost.
 
 ## [0.3.0] - 2026-12-22
 
