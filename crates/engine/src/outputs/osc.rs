@@ -174,13 +174,17 @@ impl Schedule for OscSchedule {
         self.taken = None;
         for (index, lane) in self.lanes.iter_mut().enumerate() {
             let mut late = lane.offset.max(0);
+            let mut unsent = None;
             if let Some(old) = old.get(index) {
                 lane.carry(old);
                 late = late.max(old.offset);
+                unsent = old.cues.get(old.cursor).map(|(sample, _)| *sample);
             }
             // A cue added behind the playhead is behind it, not due now, whether or not one went
             // out; one that goes out late, by the old offset or the new, may still be due.
-            lane.seek(self.floor.max(heard.saturating_sub(late)));
+            let behind = self.floor.max(heard.saturating_sub(late));
+            // Nor is the next one to send, though heard: its time may have come just now.
+            lane.seek(unsent.map_or(behind, |unsent| behind.min(unsent)));
         }
         true
     }
@@ -332,6 +336,7 @@ mod tests {
     use crate::outputs::stalls::{overslept_1_ms, waited_to_run};
     use crate::timemap::{Anchor, TimeMap};
     use std::io::Write;
+    use std::sync::{OnceLock, Weak};
     use std::time::Duration;
 
     const SR: u32 = 48_000;
@@ -525,6 +530,158 @@ mod tests {
         let same = track(vec![event(4_800, 0, 1)], &[0]);
         let mut schedule = OscSchedule::new(&same, SR);
         assert!(!schedule.refresh(&same.clone(), 0));
+    }
+
+    #[derive(Clone, Copy)]
+    enum FedAs {
+        /// It wakes 1 ms late for what is due this many ms in.
+        WakesLateFor(u64),
+        /// It has just sent this mark, 1 ms late.
+        Sent(u8),
+    }
+
+    /// The marks sent of `before`, fed as `after` while a cue of it is due but not sent yet.
+    fn marks_fed_while_due(before: OscTrack, after: OscTrack, fed_as: FedAs) -> Vec<u8> {
+        let epoch = Instant::now();
+        let ms = Duration::from_millis;
+        // Well ahead: a sender that starts late still sees all of it.
+        let began = ms(300);
+        let map = Arc::new(TimeMap::default());
+        map.publish(on_line(0, began.as_nanos() as u64, 1));
+        let feed = |track| Feed {
+            map: map.clone(),
+            engine_rate: SR,
+            track: Some(track),
+            offset_frames: 0,
+            loads: 0,
+            loaded: 0,
+            next: None,
+            runs_on: false,
+        };
+        let edited = Arc::new(Mutex::new(Some(feed(after))));
+        // Weak: the last one dropped waits for the sender's thread.
+        let this: Arc<OnceLock<Weak<TimecodeSender<OscTrack>>>> = Arc::default();
+        let feed_edited = {
+            let this = this.clone();
+            move || {
+                if let Some(feed) = edited.lock().unwrap().take() {
+                    this.get().unwrap().upgrade().unwrap().feed(feed);
+                }
+            }
+        };
+        let sent: Arc<Mutex<Vec<u8>>> = Arc::default();
+        let (record, feed_as_sent) = (sent.clone(), feed_edited.clone());
+        let send = Box::new(move |packet: &OscPacket| {
+            record.lock().unwrap().push(packet.bytes[0]);
+            if matches!(fed_as, FedAs::Sent(mark) if mark == packet.bytes[0]) {
+                spin_sleep::sleep(ms(1));
+                feed_as_sent();
+            }
+            Ok(())
+        });
+        let wait = Box::new(move |wait: Duration| match fed_as {
+            FedAs::WakesLateFor(due) if epoch.elapsed() + wait >= began + ms(due) => {
+                spin_sleep::sleep((began + ms(due + 1)).saturating_sub(epoch.elapsed()));
+                feed_edited();
+            }
+            _ => spin_sleep::sleep(wait),
+        });
+        let sender =
+            TimecodeSender::start_waiting::<OscSchedule>("test-osc", send, epoch, wait).unwrap();
+        let sender = Arc::new(sender);
+        this.set(Arc::downgrade(&sender)).unwrap();
+        sender.feed(feed(before));
+        std::thread::sleep((began + ms(400)).saturating_sub(epoch.elapsed()));
+        drop(sender);
+        let sent = sent.lock().unwrap().clone();
+        sent
+    }
+
+    /// Marks 1 to 3 at 50, 100 and 150 ms.
+    fn three_cues() -> Vec<OscEvent> {
+        (1..=3).map(|k| event(2_400 * k, 0, k as u8)).collect()
+    }
+
+    #[test]
+    fn a_cue_due_as_the_cues_change_is_still_sent() {
+        for offset_ms in [0, 100] {
+            // One added behind the playhead stays unsent.
+            let edited = [three_cues(), vec![event(4_560, 0, 9)]].concat();
+            let sent = marks_fed_while_due(
+                track(three_cues(), &[offset_ms]),
+                track(edited, &[offset_ms]),
+                FedAs::WakesLateFor(100 + offset_ms as u64),
+            );
+            assert_eq!(sent, [1, 2, 3], "offset {offset_ms}");
+        }
+    }
+
+    #[test]
+    fn a_cue_due_as_its_offset_changes_is_still_sent() {
+        for (from, to) in [(100, 0), (0, 100), (0, -20)] {
+            let sent = marks_fed_while_due(
+                track(three_cues(), &[from]),
+                track(three_cues(), &[to]),
+                FedAs::WakesLateFor(100 + from as u64),
+            );
+            assert_eq!(sent, [1, 2, 3], "offset {from} to {to}");
+        }
+    }
+
+    #[test]
+    fn cues_at_one_sample_are_all_sent_when_the_cues_change_between_them() {
+        let events = || (1..=4).map(|k| event(4_800, u8::from(k > 2), k)).collect();
+        let offsets = [0, 0];
+        let sent = marks_fed_while_due(
+            track(events(), &offsets),
+            track(events(), &offsets),
+            FedAs::Sent(1),
+        );
+        assert_eq!(sent, [1, 2, 3, 4]);
+    }
+
+    /// Its device late, the cue at 100 ms is not rendered when it is due.
+    #[test]
+    fn a_cue_waiting_for_a_render_as_the_cues_change_is_still_sent() {
+        let epoch = Instant::now();
+        let sleep_until = |ms: u64| {
+            let at = Duration::from_millis(ms);
+            std::thread::sleep(at.saturating_sub(epoch.elapsed()));
+        };
+        let sent: Arc<Mutex<Vec<u8>>> = Arc::default();
+        let record = sent.clone();
+        let send = Box::new(move |packet: &OscPacket| {
+            record.lock().unwrap().push(packet.bytes[0]);
+            Ok(())
+        });
+        let wait = Box::new(spin_sleep::sleep);
+        let sender =
+            TimecodeSender::start_waiting::<OscSchedule>("test-osc", send, epoch, wait).unwrap();
+        let map = Arc::new(TimeMap::default());
+        map.publish(on_line(0, 300_000_000, 1));
+        let feed = || Feed {
+            map: map.clone(),
+            engine_rate: SR,
+            track: Some(track(three_cues(), &[0])),
+            offset_frames: 0,
+            loads: 0,
+            loaded: 0,
+            next: None,
+            runs_on: false,
+        };
+        sender.feed(feed());
+        // Seen one by one, they tell the sender how far ahead the device renders.
+        for ms in (0..8).rev() {
+            map.rendered_until((399 - ms) * 1_000_000);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        sleep_until(405);
+        sender.feed(feed());
+        sleep_until(410);
+        map.rendered_until(600_000_000);
+        sleep_until(500);
+        drop(sender);
+        assert_eq!(*sent.lock().unwrap(), [1, 2, 3]);
     }
 
     /// When, which mark, and how long the sending thread had waited to run since it started.
