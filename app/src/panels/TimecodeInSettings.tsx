@@ -266,7 +266,9 @@ function MtcFields(props: { off: boolean; ports: string[]; virtual: boolean; onR
           {t("settings.audio.refresh")}
         </button>
       </div>
-      {virtual ? null : <p className="settings-hint">{t("settings.timecodeOptions.loopMidi")}</p>}
+      {virtual || ports.length > 0 ? null : (
+        <p className="settings-hint">{t("settings.timecodeOptions.loopMidi")}</p>
+      )}
       {conflict ? (
         <p className="field-error" role="alert">
           {t("timecodeIn.portConflict")}

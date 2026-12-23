@@ -1477,6 +1477,25 @@ impl AudioHost {
         let _ = self.learn.set(learn);
     }
 
+    /// A chosen MTC port that failed to open is tried again once a refresh lists it.
+    pub fn midi_ports(&self) -> Vec<String> {
+        let Some(engine) = self.engine_control() else {
+            return Vec::new();
+        };
+        let ports = engine.midi_ports();
+        let failed = matches!(engine.status().mtc, OutputState::Failed(_));
+        let applied = lock(&self.applied);
+        let listed = |mtc: &MtcConfig| mtc.port.as_ref().is_some_and(|port| ports.contains(port));
+        if let Some(mtc) = applied
+            .as_ref()
+            .map(mtc_of)
+            .filter(|mtc| failed && listed(mtc))
+        {
+            engine.set_mtc(mtc);
+        }
+        ports
+    }
+
     pub fn applied(&self) -> Option<Settings> {
         lock(&self.applied).clone()
     }
@@ -1926,7 +1945,7 @@ pub fn audio_devices(host: State<'_, AudioHost>) -> Vec<AudioDevicePayload> {
 
 #[tauri::command(async)]
 pub fn midi_ports(host: State<'_, AudioHost>) -> Vec<String> {
-    with_engine(&host, |engine| engine.midi_ports()).unwrap_or_default()
+    host.midi_ports()
 }
 
 #[tauri::command(async)]
@@ -2143,6 +2162,7 @@ mod tests {
         track_rate: Mutex<Option<u32>>,
         /// A folder whose files named 0… `clear_cache` removes; one named f… makes it fail.
         clearing: Mutex<Option<PathBuf>>,
+        midi: Mutex<Vec<String>>,
     }
 
     impl Fake {
@@ -2171,7 +2191,7 @@ mod tests {
             Vec::new()
         }
         fn midi_ports(&self) -> Vec<String> {
-            Vec::new()
+            lock(&self.midi).clone()
         }
         fn status(&self) -> EngineStatus {
             lock(&self.status).clone().unwrap_or(EngineStatus {
@@ -4542,6 +4562,45 @@ mod tests {
         let start = fake.calls().len();
         apply(&host, Some(&settings), &settings);
         assert_eq!(fake.calls()[start..], ["set_mtc", "set_artnet"]);
+    }
+
+    fn mtc_failed_on(port: &str) -> (AudioHost, Arc<Fake>) {
+        let (host, fake) = host();
+        let mut settings = Settings::default();
+        settings.timecode.mtc.enabled = true;
+        settings.timecode.mtc.port = Some(port.into());
+        host.apply_initial(settings);
+        *lock(&fake.status) = Some(EngineStatus {
+            mtc: OutputState::Failed("no MIDI output port".into()),
+            ..fake.status()
+        });
+        (host, fake)
+    }
+
+    #[test]
+    fn a_failed_mtc_port_listed_by_a_refresh_is_opened_again() {
+        let (host, fake) = mtc_failed_on("loopMIDI Port cuebo-mtc");
+        *lock(&fake.midi) = vec!["loopMIDI Port cuebo-mtc".into()];
+        let start = fake.calls().len();
+        assert_eq!(host.midi_ports(), ["loopMIDI Port cuebo-mtc"]);
+        assert_eq!(fake.calls()[start..], ["set_mtc"]);
+    }
+
+    #[test]
+    fn a_refresh_leaves_mtc_alone_while_its_port_is_missing_or_it_sends() {
+        let (host, fake) = mtc_failed_on("loopMIDI Port cuebo-mtc");
+        *lock(&fake.midi) = vec!["Microsoft GS Wavetable Synth".into()];
+        let start = fake.calls().len();
+        host.midi_ports();
+        assert!(fake.calls()[start..].is_empty());
+
+        *lock(&fake.midi) = vec!["loopMIDI Port cuebo-mtc".into()];
+        *lock(&fake.status) = Some(EngineStatus {
+            mtc: OutputState::Running,
+            ..fake.status()
+        });
+        host.midi_ports();
+        assert!(fake.calls()[start..].is_empty());
     }
 
     #[test]

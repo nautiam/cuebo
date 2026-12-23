@@ -231,7 +231,9 @@ function MtcGroup(props: { off: boolean; ports: string[]; onRefresh(): void }) {
           {t("settings.audio.refresh")}
         </button>
       </div>
-      {virtual ? null : <p className="settings-hint">{t("settings.timecodeOptions.loopMidi")}</p>}
+      {virtual || ports.length > 0 ? null : (
+        <p className="settings-hint">{t("settings.timecodeOptions.loopMidi")}</p>
+      )}
       {refused ? (
         <p className="field-error" role="alert">
           {t("timecodeIn.portConflict")}

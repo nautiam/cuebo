@@ -136,14 +136,25 @@ test("offers the virtual port first where the system has one", async () => {
   expect(mtc.queryByText(/loopMIDI/)).toBeNull();
 });
 
-test("shows the loopMIDI hint and no virtual port on Windows", async () => {
+test("on Windows the loopMIDI hint shows only while no MIDI port is listed", async () => {
+  const backend = new EngineBackend();
+  backend.ports = [];
+  const { mtc, user } = await openTimecode(backend, { ...RUNNING, virtualMidi: false });
+  const hint = "Windows has no virtual MIDI ports. Install loopMIDI and choose its port here.";
+  await waitFor(() => expect(backend.askedPorts).toBe(1));
+  expect(mtc.getByText(hint)).toBeTruthy();
+  backend.ports = ["loopMIDI Port cuebo-mtc"];
+  await user.click(mtc.getByRole("button", { name: "Refresh" }));
+  await waitFor(() => expect(optionTexts(select(mtc, "MIDI port"))).toHaveLength(2));
+  expect(mtc.queryByText(hint)).toBeNull();
+});
+
+test("shows no virtual port on Windows", async () => {
   const { mtc, user } = await openTimecode(new EngineBackend(), { ...RUNNING, virtualMidi: false });
   const port = select(mtc, "MIDI port");
   await waitFor(() => expect(port.options).toHaveLength(3));
   expect(optionTexts(port)).toEqual(["Choose a port", "IAC Bus 1", "USB MIDI"]);
-  expect(
-    mtc.getByText("Windows has no virtual MIDI ports. Install loopMIDI and choose its port here."),
-  ).toBeTruthy();
+  expect(mtc.queryByText(/loopMIDI/)).toBeNull();
   await user.selectOptions(port, "USB MIDI");
   expect(saved().mtc.port).toBe("USB MIDI");
   // Once a real port is chosen, the empty choice is gone.

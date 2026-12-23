@@ -37,6 +37,11 @@ builds of `main` come from CI.
   the up and down arrow keys then change the height of the waveform, as the guide says.
 - In the cue list, pointing at a cell shows all of its text, so a long label, note, OSC
   message or cue type name can be read when its column is too narrow.
+- A MIDI port that appears after Cuebo starts, such as a loopMIDI port, now sends MIDI
+  Timecode once **Refresh** lists it: before, MTC stayed failed until it was turned off and
+  on again.
+- On Windows the loopMIDI hint shows only while no MIDI port is listed, not while a port
+  works.
 
 ## [0.3.0] - 2026-12-22
 
