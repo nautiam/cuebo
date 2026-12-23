@@ -1130,6 +1130,10 @@ to track …* and Cuebo waits. Selecting another track yourself keeps Chase
 on, whatever **Go to the start when changing tracks** says: the incoming timecode places the
 new track.
 
+Changing the LTC channel, the audio file, or the file of Media 2 or Media 3 of the track being
+chased keeps Chase on, but the music stops for a moment and then catches up with the incoming
+timecode. A cue that falls in that moment may not be sent, so make such changes before the show.
+
 While Chase is on, the **Play** button and Space read **Stop chasing**. Pressing
 them takes Cuebo back to **Follow**, and **Mode** in the settings turns to **Follow** too.
 Pause and any move of the playhead do the same: a click on the timeline, the keys that move

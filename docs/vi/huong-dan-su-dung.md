@@ -1070,6 +1070,10 @@ track khác, nhóm này ghi *Timecode vào thuộc track …* và Cuebo đứng 
 track khác, Chase vẫn bật, dù **Về đầu track khi đổi track** bật hay tắt: timecode vào quyết
 định vị trí trong track mới.
 
+Đổi kênh LTC, file nhạc, hay file của Media 2 hoặc Media 3 của track đang chạy theo thì Chase vẫn
+bật, nhưng nhạc dừng một chút rồi mới bắt kịp timecode vào. Cue rơi đúng lúc đó có thể không được
+gửi, nên hãy sửa trước buổi diễn.
+
 Khi đang Chase, nút **Phát** và phím Space đổi thành **Thôi chạy theo**. Bấm vào thì
 Cuebo về **Follow**, và **Chế độ** trong Cài đặt cũng chuyển sang **Follow**. Tạm dừng và mọi
 lần dời kim phát cũng vậy: bấm vào dòng thời gian, các phím dời kim phát, về đầu hay về cuối,
