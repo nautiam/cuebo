@@ -32,7 +32,7 @@ The tolerances are the ones in the design (section 6 of the
 
 ## Tried on Windows without equipment
 
-On 2026-12-23, parts of this list were tried on one Windows 11 computer. The app was driven mostly
+On 2026-12-23 and 24, parts of this list were tried on one Windows 11 computer. The app was driven mostly
 by script through the web view's developer tools, and the outputs were read on the same computer.
 No console, cable, MIDI interface or second audio device was used, so every box below stays
 empty: each check still needs its run. The rows from *Long run* to the missing file were tried
@@ -40,7 +40,8 @@ on the CI build of `97fa450b`, except the missing file, which was tried on a loc
 the fix `fd10db51`. The last rows were tried on the CI build of `f73e29d9`; where they name a
 control, the same script also ran on `97fa450b`, from before the fix. Pause and then Play was
 tried again on a local build with the fix `9d428e1c`. The rows that name `8bbd4c32` were tried on
-its CI build; there the control is a local build from before those fixes.
+its CI build; there the control is a local build from before those fixes. The rows that name
+`ac468a1f` were tried on its CI build, with no control unless the row names one.
 
 | Check | What was seen | Still to do |
 |---|---|---|
@@ -64,6 +65,12 @@ its CI build; there the control is a local build from before those fixes.
 | The rows above on cues before a track change, a stop, a Pause and B, again on `8bbd4c32` | Every cue once in each of them. Pause, then Play within 40 ms: one round of 47, no Play lost, all 144 cues once. Cuebo counted all 448 OSC commands sent to it | The same as for those rows |
 | A–B loops shorter than half a second, on `8bbd4c32` | Loops of 102, 202, 302, 402 and 469 ms at 30 fps, 20 seconds each, a cue on every frame: each cue once in every round, in order, at most 1.5 ms from its time. The control sent nothing after the first round. A loop of 602 ms worked on both | Real receivers, LTC over the jump, other frame rates, a Mac with small buffers |
 | Changing the track being chased, on `8bbd4c32` | Timecode in at 30 fps from a script on the same computer, once as Art-Net and once as MTC over loopMIDI. The LTC channel, 12 changes each: used as music again, **Read LTC…** and **Apply**, undo and redo. The audio file and Media 2 and 3 (audio files), 18 changes each: another file, added, removed, the offset, undo and redo; the script answered in place of the system's file dialog. The chase stayed on through all 60; the control lost it at the second change of the LTC channel. Each change but the offset of Media 2 stopped the track for 0.1 to 0.3 seconds. After a new LTC channel or audio file it then ran 72 to 161 ms late for up to a second before it jumped to the incoming timecode; after a change of Media 2 or 3 it was on time at once. A cue that fell in the stop or in the jump was not sent: 23 of 1,008. None was sent twice | A real sender, LTC in, a video in Media 2 or 3, the system's file dialog |
+| Changing the track being chased, again on `ac468a1f` | The same 60 changes: the chase stayed on through all of them. Each change but the offset of Media 2 stopped the track for 0.1 to 0.3 seconds, and it came back on the incoming timecode at once, every cue within 5 ms. 18 of 1,057 cues, all in or at the edge of a stop, were not sent; none was sent twice | A real sender, LTC in from a real device, a video in Media 2 or 3, the system's file dialog, the sound itself |
+| Changing the track just after the chase began to play, on `ac468a1f` | Art-Net in at 30 fps from a script. The LTC channel changed by undo and redo 0 to 1 second after the play, 18 times, half of them with the input just opened again: on time again each time, every cue within 10 ms, after a stop of 0.1 to 0.3 seconds; 9 of 294 cues not sent. Only the volume of the main file, 18 times in the same way and 8 times in a longer chase: no stop, every cue sent once | The same; that the volume heard changes |
+| OSC commands sent to Cuebo, on `ac468a1f` | 2,000 commands from a script on the same computer, 1 to 61 ms apart: Cuebo counted all of them. The commands lost on Windows before the fix had come 0.7 to 3 seconds after the one before; only 25 were sent 0.3 seconds or more apart here, all counted | Many commands seconds apart, another computer, a console |
+| A–B loops shorter than half a second, again on `ac468a1f` | The six loops of 102 to 602 ms, 20 seconds each: every cue once in every round after the first, and A came round again within 1.1 ms of its time | The same as for that row |
+| Moving the playhead over a video, on `ac468a1f` | A made-up H.264 file in Media 2 (1280x720, 30 fps, 90 seconds, a key frame every 2 seconds), stopped: 60 clicks on the ruler 400 ms apart, 80 clicks 120 ms apart, and 4 drags. From the start of each seek to its picture: 11 to 23 ms in the median, 56 to 78 ms for 95 in 100, 82 ms at most, in three runs. The build of `8bbd4c32`, run once: 11 to 23, 59 to 77 and 89 ms. Cuebo itself, without the web view, used 2 to 3 % of one core with the video standing still, on both builds | Moving while playing, the video window, other codecs, longer files, two videos at once, the CPU of the web view |
+| Cues to ETC Eos, on `ac468a1f` | ETCnomad v3, Offline, on the same computer. Three cues to `127.0.0.1` arrived in 0.6 seconds, with the right times, labels and actions, and took the place of the list's four old events; a cue list linked to the list kept its link. With Eos in Blind and the address `localhost`: sent, in 2.7 seconds. Six more sends: all went through, and there were still three events. On port 3032, Cuebo said that what answered there was not an Eos console | An Eos console, Eos on another computer, Eos slow or silent partway, MTC into the new list. The trial had no way to notice the rare fault on Windows that this build fixes, so it does not show that it is gone |
 
 ## First install
 

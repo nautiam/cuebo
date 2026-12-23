@@ -238,6 +238,29 @@ Things that need the project owner or real hardware before they can be settled:
   second, until the chase jumped to the incoming timecode. A cue that fell in the stop or in that
   jump was not sent: 23 of 1,008. No cue was sent twice. Still to try: LTC in, a video in Media 2 or
   3, a real sender, and Mac and Linux.
+- The same 60 changes were made again on the CI build of `ac468a1f`, which has the fix for that late
+  return. The chase stayed on each time, and the track came back on the incoming timecode at once,
+  every cue within 5 ms. It still stopped for 0.1 to 0.3 seconds, and 18 of 1,057 cues, all in or at
+  the edge of a stop, were not sent. The LTC channel was also changed 0 to 1 second after the chase
+  began to play, 18 times: on time again each time, 9 of 294 cues not sent. A change of only the
+  volume of the main file, 26 times, never stopped the track and lost no cue. Still to try: LTC in
+  from a real device, a video in Media 2 or 3, the system's file dialog, and the sound itself, which
+  was not recorded.
+- On the same build, Cuebo counted all of 2,000 OSC commands sent 1 to 61 ms apart by a script on the
+  same computer. Commands lost on Windows before the fix had come 0.7 to 3 seconds after the one
+  before; only 25 were sent 0.3 seconds or more apart this time, and all were counted. The loops of
+  102 to 602 ms sent every cue in every round again.
+- Moving the playhead over a video in Media 2 (H.264, 1280x720, 30 fps, 90 seconds) while stopped was
+  tried on the same build, with clicks and drags on the ruler, against the build of `8bbd4c32`: the
+  picture took as long to come on both, 11 to 23 ms in the median and at most 90 ms. With the video
+  standing still, Cuebo itself used 2 to 3 % of one core on both, without the web view. Still to try:
+  moving while playing, the video window, other codecs, longer files, two videos at once, and Mac
+  and Linux.
+- Sending event lists to ETCnomad v3 was tried again on the same build: all eight sends went through,
+  one of them to `localhost` with Eos in Blind, and the list held the same three events after the
+  last. On port 3032, Cuebo said that no Eos console answered there. The fault on Windows that this
+  build fixes is rare, and this trial had no way to notice it, so it shows only that sending works.
+  Still to try: a real console, Eos on another computer, and Eos slow to answer.
 - Code signing: there is no certificate, so the installers warn on first run. It comes
   after 0.1.0.
 - Timecode in, OSC with a real console, the second and third audio device, and video on
