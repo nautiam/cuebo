@@ -1131,7 +1131,7 @@ on, whatever **Go to the start when changing tracks** says: the incoming timecod
 new track.
 
 Changing the LTC channel, the audio file, or the file of Media 2 or Media 3 of the track being
-chased keeps Chase on, but the music stops for a moment and then catches up with the incoming
+chased keeps Chase on, but the music stops for a moment and then plays on at the incoming
 timecode. A cue that falls in that moment may not be sent, so make such changes before the show.
 
 While Chase is on, the **Play** button and Space read **Stop chasing**. Pressing
