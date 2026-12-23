@@ -759,6 +759,150 @@ mod tests {
         assert!(each_once(&sent) && sent.last() >= Some(&13), "{sent:?}");
     }
 
+    const STALLED_AT: i64 = 7_680;
+
+    /// The marks sent on a device that renders each 10 ms buffer 4 ms late and stops at
+    /// `STALLED_AT` for `stall_ms`, until 150 ms after `then`: 1 to 15 were rendered, 20 to 22
+    /// come at the first sample that was not, 2 ms and 10 ms past it.
+    fn marks_at_a_stall(
+        offset_ms: i32,
+        stall_ms: u64,
+        then: impl Fn(&TimecodeSender<OscTrack>, Feed<OscTrack>, &dyn Fn() -> u64),
+    ) -> Vec<u8> {
+        let epoch = Instant::now();
+        let nanos = || epoch.elapsed().as_nanos() as u64;
+        let times: Times = Arc::default();
+        let counts: Arc<[Counts]> = vec![Counts::default()].into();
+        let sink: SharedSink = Arc::new(Mutex::new(Box::new(Clocked(epoch, times.clone()))));
+        let sender = start_sender(sink, Arc::default(), counts, epoch).unwrap();
+        let mut events: Vec<_> = (1..=15).map(|k| event(480 * k, 0, k as u8)).collect();
+        events.extend([(0, 20), (96, 21), (480, 22)].map(|(at, k)| event(STALLED_AT + at, 0, k)));
+        let map = Arc::new(TimeMap::default());
+        let feed = || Feed {
+            map: map.clone(),
+            engine_rate: SR,
+            track: Some(track(events.clone(), &[offset_ms])),
+            offset_frames: 0,
+            loads: 0,
+            loaded: 0,
+            next: None,
+            runs_on: false,
+        };
+        let began = nanos();
+        sender.feed(feed());
+        for buffer in 0..16 {
+            let at_nanos = began + buffer * 10_000_000;
+            let due = Duration::from_nanos(at_nanos + 4_000_000);
+            std::thread::sleep(due.saturating_sub(epoch.elapsed()));
+            map.publish(on_line(480 * buffer as i64, at_nanos, 1));
+            map.rendered_until(at_nanos + 10_000_000);
+        }
+        std::thread::sleep(Duration::from_millis(stall_ms));
+        then(&sender, feed(), &nanos);
+        std::thread::sleep(Duration::from_millis(150));
+        drop(sender);
+        let times = times.lock().unwrap();
+        times.iter().map(|(_, mark, _)| *mark).collect()
+    }
+
+    fn on_line(position: i64, at_nanos: u64, generation: u64) -> Anchor {
+        Anchor {
+            position,
+            at_nanos,
+            playing: true,
+            generation,
+            loads: 0,
+        }
+    }
+
+    #[test]
+    fn a_cue_the_stalled_device_did_not_render_is_left_to_the_next_one() {
+        let sent = marks_at_a_stall(100, 200, |sender, feed, nanos| {
+            let other = Arc::new(TimeMap::default());
+            other.publish(Anchor {
+                playing: false,
+                ..on_line(STALLED_AT, nanos(), 1)
+            });
+            sender.feed(Feed { map: other, ..feed });
+        });
+        assert_eq!(sent, (1..=15).collect::<Vec<u8>>());
+    }
+
+    /// Paused where it stalled and played on, told as the renderer does.
+    #[test]
+    fn a_pause_after_a_long_stall_sends_no_cue_again() {
+        for offset_ms in [0, 100] {
+            let sent = marks_at_a_stall(offset_ms, 600, |_, feed, nanos| {
+                let now = nanos();
+                feed.map.publish(on_line(STALLED_AT, now, 1));
+                feed.map.publish(Anchor {
+                    playing: false,
+                    ..on_line(STALLED_AT, now, 2)
+                });
+                feed.map.rendered_until(now + 10_000_000);
+                std::thread::sleep(Duration::from_millis(20));
+                let now = nanos();
+                feed.map.publish(on_line(STALLED_AT, now, 3));
+                feed.map.rendered_until(now + 200_000_000);
+            });
+            let expected: Vec<u8> = (1..=15).chain(20..=22).collect();
+            assert_eq!(sent, expected, "offset {offset_ms}");
+        }
+    }
+
+    #[test]
+    fn a_cue_waiting_for_its_offset_does_not_make_another_destination_late() {
+        // Again on a machine that held the sender between its look at the clock and its sleep.
+        let late: Vec<_> = std::iter::repeat_with(cues_slept_past).take(3).collect();
+        assert!(late.iter().any(|late| *late <= 2), "{late:?} of 250");
+    }
+
+    /// The device renders just as each buffer is due, so a cue on time is only sure late: how
+    /// often the sender slept past one while a cue of another destination waited for its offset.
+    fn cues_slept_past() -> usize {
+        let epoch = Instant::now();
+        let nanos = move || epoch.elapsed().as_nanos() as u64;
+        let slept: Arc<Mutex<Vec<(u64, u64)>>> = Arc::default();
+        let sleeps = slept.clone();
+        let wait = Box::new(move |most: Duration| {
+            let now = nanos();
+            let until = now + most.as_nanos() as u64;
+            sleeps.lock().unwrap().push((now, until));
+            spin_sleep::sleep(most);
+        });
+        let send = Box::new(|_: &OscPacket| Ok(()));
+        let sender =
+            TimecodeSender::start_waiting::<OscSchedule>("test-osc", send, epoch, wait).unwrap();
+        // 3.7 ms apart, so they fall anywhere in a buffer.
+        let on_time: Vec<_> = (10..260).map(|k| 178 * k).collect();
+        let waiting = (0..140).map(|k| event(350 * k, 1, 2));
+        let events = (on_time.iter().map(|&at| event(at, 0, 1))).chain(waiting);
+        let map = Arc::new(TimeMap::default());
+        sender.feed(Feed {
+            map: map.clone(),
+            engine_rate: SR,
+            track: Some(track(events.collect(), &[0, 203])),
+            offset_frames: 0,
+            loads: 0,
+            loaded: 0,
+            next: None,
+            runs_on: false,
+        });
+        let began = nanos();
+        for buffer in 0..100 {
+            let at_nanos = began + buffer * 10_000_000;
+            std::thread::sleep(Duration::from_nanos(at_nanos.saturating_sub(nanos())));
+            map.publish(on_line(480 * buffer as i64, at_nanos, 1));
+            map.rendered_until(at_nanos + 10_000_000);
+        }
+        drop(sender);
+        let slept = slept.lock().unwrap();
+        (on_time.iter())
+            .map(|at| began + *at as u64 * 1_000_000 / 48)
+            .filter(|due| (slept.iter()).any(|(from, to)| from < due && *to > due + 300_000))
+            .count()
+    }
+
     #[test]
     fn cues_waiting_for_their_offset_go_out_on_another_clock() {
         let epoch = Instant::now();
