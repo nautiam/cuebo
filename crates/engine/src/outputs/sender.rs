@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use thread_priority::{set_current_thread_priority, ThreadPriority};
 use timecode::FrameRate;
 
-use crate::timemap::{jump_nanos, Anchor, Ended, InEffect, Smoother, TimeMap};
+use crate::timemap::{Anchor, Ended, InEffect, Smoother, TimeMap};
 
 /// Which packet goes out at which engine sample, for one track.
 pub(crate) trait Schedule: Send + 'static {
@@ -349,10 +349,6 @@ impl<S: Schedule> Run<S> {
         // B of the loop the anchors last read played, or where a stall cut them off: the line read
         // never went past it.
         let mut stopped_at: Option<i64> = None;
-        // The generation last read, and until when and up to where it was rendered.
-        let mut reached: Option<(u64, u64, i64)> = None;
-        // As `reached` just before a stall, until what is rendered after it is read.
-        let mut cut_off: Option<(u64, u64, i64)> = None;
         let mut watch = SwitchWatch::default();
         let mut switched: Option<(i64, u64)> = None;
         let mut failures = 0;
@@ -461,23 +457,6 @@ impl<S: Schedule> Run<S> {
                 }
                 rendered = until;
             }
-            let reaches = generation
-                .filter(|_| playing && until != u64::MAX)
-                .map(|seen| {
-                    let end = rendered_end(&feed.map, until, seen, feed.engine_rate);
-                    (seen, until, end)
-                });
-            match (reached, reaches) {
-                (Some(before), Some((seen, until, end))) if before.0 == seen => {
-                    let took = until.saturating_sub(before.1) as f64;
-                    let moved = (end - before.2) as f64 * 1e9 / f64::from(feed.engine_rate);
-                    if took - moved > jump_nanos(moved) {
-                        cut_off = Some(before);
-                    }
-                }
-                _ => cut_off = None,
-            }
-            reached = reaches;
             // Past it nothing is rendered yet, by more than this device's buffers are heard before
             // they render: a pause would land behind it.
             let sure = until.saturating_add(leads.slack());
@@ -486,9 +465,6 @@ impl<S: Schedule> Run<S> {
             let InEffect {
                 anchor, loop_end, ..
             } = feed.map.in_effect(ahead.as_nanos() as u64);
-            // Rendered ahead again, the line before the stall would run on over what was not heard.
-            cut_off
-                .take_if(|(seen, until, _)| anchor.generation != *seen || anchor.at_nanos > *until);
             before_switch.retain(|(_, _, from)| anchor.loads < *from);
             // Rendered ahead, the switch is fed before it is heard: until then the track before
             // goes on, or what it still had due is lost.
@@ -596,9 +572,10 @@ impl<S: Schedule> Run<S> {
                 let ends = [stopped_at, broken.map(|(_, told)| told)];
                 ends.into_iter().flatten().fold(heard, i64::min)
             });
-            stopped_at = (loop_end.into_iter())
-                .chain(cut_off.map(|(.., end)| end))
-                .min();
+            // Rendered ahead again, the line before a stall would run on over what was not heard.
+            let nanos_per_sample = 1e9 / f64::from(feed.engine_rate);
+            let stall = feed.map.stall_after(&anchor, nanos_per_sample);
+            stopped_at = loop_end.into_iter().chain(stall).min();
             smoother.update(anchor);
             if generation != Some(anchor.generation) {
                 let looped =
@@ -633,11 +610,11 @@ impl<S: Schedule> Run<S> {
             // A callback late by more than `LOOK` would put what is at the break before it.
             let ended = generation.and_then(|seen| feed.map.end_of(seen));
             let end = ended.and_then(|ended| line_end(ended, feed.engine_rate));
-            let end = end.into_iter().chain(stopped_at).min();
+            let end = end.into_iter().chain(loop_end).min();
             let heard_to = generation.map_or(i64::MIN, |seen| {
                 rendered_end(&feed.map, until, seen, feed.engine_rate)
             });
-            let heard_to = end.map_or(heard_to, |end| heard_to.min(end));
+            let heard_to = end.into_iter().chain(stall).fold(heard_to, i64::min);
             // The line jumps once the device renders again: what was heard keeps its time.
             if S::PAST_BREAKS && on_line && now > sure.saturating_add(STALL_NANOS) {
                 owed.heard(schedule, &smoother, heard_to);
@@ -649,15 +626,18 @@ impl<S: Schedule> Run<S> {
             let next = match pending.take() {
                 Some((at, packet)) => Some((at, packet, false)),
                 None if on_line => {
-                    let mut before = |end| {
-                        let (position, packet) = schedule.next_packet(end)?;
-                        Some((smoother.nanos_at(position), packet, true))
-                    };
-                    let next = before(end);
+                    let timed = |(position, packet)| (smoother.nanos_at(position), packet, true);
+                    // One sent ahead of its sound is not kept by a stall before it: that sound
+                    // is still to come.
+                    let next = (schedule.next_packet(end))
+                        .filter(|(position, _)| stall.is_none_or(|stall| *position < stall))
+                        .or_else(|| schedule.next_packet(end.into_iter().chain(stall).min()))
+                        .map(timed);
                     // Heard already, one waits for its own time only, never for a render.
                     held_at = (next.as_ref().map(|(at, ..)| *at))
                         .filter(|at| S::PAST_BREAKS && *at > sure);
-                    let waiting = held_at.and_then(|_| before(Some(heard_to)));
+                    let waiting =
+                        held_at.and_then(|_| schedule.next_packet(Some(heard_to)).map(timed));
                     heard = waiting.is_some();
                     waiting.or(next)
                 }

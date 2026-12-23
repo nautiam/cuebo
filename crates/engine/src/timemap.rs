@@ -85,8 +85,9 @@ pub struct InEffect {
 const KEPT: usize = 400;
 const GAP: u64 = 10_000_000;
 /// Position, time, playing, generation, track number, B or `NO_END`, `BREAK` or when the anchors
-/// kept in this slot began, and whether a loop's jump began the generation.
-const SLOT: usize = 8;
+/// kept in this slot began, whether a loop's jump began the generation, and the position of the
+/// first anchor kept in this slot.
+const SLOT: usize = 9;
 const BREAK: u64 = u64::MAX;
 const NO_END: u64 = u64::MAX;
 
@@ -202,6 +203,9 @@ impl TimeMap {
             for (f, value) in values.into_iter().enumerate() {
                 kept[slot + f].store(value, Ordering::Relaxed);
             }
+            if !replace {
+                kept[slot + 8].store(anchor.position as u64, Ordering::Relaxed);
+            }
             let began = match (first, replace) {
                 (true, _) => BREAK,
                 (false, true) => began,
@@ -277,6 +281,36 @@ impl TimeMap {
             },
             looked,
         )
+    }
+
+    /// Where the sound of `anchor`, one that was in effect, is cut off by the next stall rendered
+    /// after it: from there on it is heard by a later line.
+    pub fn stall_after(&self, anchor: &Anchor, nanos_per_sample: f64) -> Option<i64> {
+        if !anchor.playing {
+            return None;
+        }
+        self.kept.read_with(|kept| {
+            let count = kept[0].load(Ordering::Relaxed) as usize;
+            let oldest = count.saturating_sub(KEPT);
+            // As first kept in its slot: a later one may have taken the anchor's place there.
+            let first = |index| {
+                let (at, began) = (field(kept, index, 1), field(kept, index, 6));
+                let at = if began == BREAK { at } else { began };
+                (field(kept, index, 8) as i64, at)
+            };
+            let from = (oldest..count)
+                .rev()
+                .find(|&index| first(index).1 <= anchor.at_nanos)?;
+            (from + 1..count)
+                .take_while(|&index| field(kept, index, 3) == anchor.generation)
+                .find_map(|index| {
+                    let (position, at) = first(index);
+                    let last = field(kept, index - 1, 0) as i64;
+                    let took = at as f64 - field(kept, index - 1, 1) as f64;
+                    let moved = position.saturating_sub(last) as f64 * nanos_per_sample;
+                    (took - moved > jump_nanos(moved)).then_some(position)
+                })
+        })
     }
 
     /// Where the line in effect at `nanos` is heard while a loop's jump rendered after it is not
@@ -388,7 +422,7 @@ const MAX_RATE_ERROR: f64 = 0.01;
 const JUMP_NANOS: f64 = 20e6;
 
 /// The most a line may be off, `moved` ns of sound after the last look at it, before it jumps.
-pub fn jump_nanos(moved: f64) -> f64 {
+fn jump_nanos(moved: f64) -> f64 {
     (2.0 * moved).clamp(JUMP_NANOS, 5.0 * JUMP_NANOS)
 }
 
@@ -426,6 +460,10 @@ impl Smoother {
             self.base_position = anchor.position;
             self.base_nanos = at;
             return;
+        }
+        // Two at A of a loop, where its jump is due and where a stall let it be heard.
+        if moved == 0 && at - self.base_nanos > jump_nanos(0.0) {
+            self.base_nanos = at;
         }
         if moved <= 0 {
             return;
@@ -810,6 +848,30 @@ mod tests {
                 "{back_ms} ms back"
             );
             assert!(effect.anchor.at_nanos <= at, "{back_ms} ms back");
+        }
+    }
+
+    #[test]
+    fn each_stall_is_found_at_its_sample_500_ms_ahead() {
+        for buffer in [32, 64, 128, 480, 1024] {
+            let map = TimeMap::default();
+            let nanos = |samples: i64| (samples as f64 * 1e9 / 48_000.0) as u64;
+            let count = 24_000 / buffer + 1;
+            let stalls = [count / 3, count / 3 + 1, count - 1];
+            let at = |k: i64| {
+                let stalled = stalls.iter().filter(|stall| **stall <= k).count() as u64;
+                nanos(k * buffer) + stalled * 60_000_000
+            };
+            for k in 0..count {
+                map.publish(anchor(k * buffer, at(k), 1));
+            }
+            for k in 0..count {
+                let seen = map.read_at(at(k));
+                let mut cuts = stalls.iter().map(|stall| stall * buffer);
+                let next = cuts.find(|cut| *cut > seen.position);
+                let found = map.stall_after(&seen, 1e9 / 48_000.0);
+                assert_eq!(found, next, "{buffer}: {k}");
+            }
         }
     }
 

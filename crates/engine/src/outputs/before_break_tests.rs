@@ -998,84 +998,272 @@ fn artnet_sends_no_frame_at_an_end_told_far_too_late() {
     }
 }
 
-/// A device renders 10 ms buffers 10 ms ahead, stalls for 700 ms after the 15th and plays on:
-/// when each packet went out, in ns from when that is heard.
-fn across_a_stall<S: Schedule>(track: S::Track, bytes: fn(&S::Packet) -> Vec<u8>) -> Vec<Sent> {
-    let epoch = Instant::now();
-    let now = move || epoch.elapsed().as_nanos() as u64;
-    let sent: Arc<Mutex<Vec<Sent>>> = Arc::default();
-    let record = sent.clone();
-    let send = Box::new(move |packet: &S::Packet| {
-        record.lock().unwrap().push((now() as i64, bytes(packet)));
-        Ok(())
-    });
-    let wait = Box::new(spin_sleep::sleep);
-    let sender = TimecodeSender::start_waiting::<S>("test", send, epoch, wait).unwrap();
-    let map = Arc::new(TimeMap::default());
-    sender.feed(Feed {
-        map: map.clone(),
-        engine_rate: SR,
-        track: Some(track),
-        offset_frames: 0,
-        loads: 1,
-        loaded: 1,
-        next: None,
-        runs_on: false,
-    });
-    let render = |from: u64, buffers: std::ops::Range<u64>| {
-        for buffer in buffers.clone() {
-            let at_nanos = from + (buffer - buffers.start) * 10_000_000;
-            let due = at_nanos.saturating_sub(10_000_000);
-            thread::sleep(Duration::from_nanos(due.saturating_sub(now())));
-            map.publish(Anchor {
-                position: buffer as i64 * 10 * MS,
-                at_nanos,
-                playing: true,
-                generation: 1,
-                loads: 1,
-            });
-            map.rendered_until(at_nanos + 10_000_000);
-        }
-    };
-    render(now() + 10_000_000, 0..15);
-    thread::sleep(Duration::from_millis(700));
-    let again = now() + 10_000_000;
-    render(again, 15..40);
-    thread::sleep(Duration::from_millis(20));
-    drop(sender);
-    let sent = std::mem::take(&mut *sent.lock().unwrap());
-    let from = |(at, packet)| (at - again as i64, packet);
-    sent.into_iter().map(from).collect()
+/// A device that renders `buffer` samples at a time, `lead` ms ahead, and stalls on its way.
+#[derive(Clone, Copy)]
+struct Stalling<'a> {
+    lead: u64,
+    buffer: i64,
+    /// Before which buffer, and for how many ms.
+    stalls: &'a [(i64, u64)],
+    /// Before which buffer it is sought to `SOUGHT`.
+    seek: Option<i64>,
+    /// It loops over this many buffers from 0.
+    round: Option<i64>,
+    buffers: i64,
 }
 
-/// All that was rendered before the stall went out during it: nothing more is due until the
-/// music is heard again, and then it goes on.
-fn waits_to_be_heard(what: &str, sent: &[Sent]) {
-    let early = |at: &i64| (-15_000_000..-500_000).contains(at);
-    let early = sent.iter().filter(|(at, _)| early(at)).count();
-    let after = sent.iter().filter(|(at, _)| *at >= 0).count();
-    assert!(
-        early == 0 && after > 0,
-        "{what}: {early} early, {after} after"
-    );
+const SOUGHT: i64 = 10_000 * MS;
+
+const ONCE: Stalling = Stalling {
+    lead: 10,
+    buffer: 10 * MS,
+    stalls: &[(15, 700)],
+    seek: None,
+    round: None,
+    buffers: 40,
+};
+
+const TWICE: Stalling = Stalling {
+    lead: 200,
+    stalls: &[(30, 60), (38, 60)],
+    buffers: 60,
+    ..ONCE
+};
+
+const AFTER_A_SEEK: Stalling = Stalling {
+    lead: 200,
+    stalls: &[(34, 100)],
+    seek: Some(30),
+    buffers: 60,
+    ..ONCE
+};
+
+/// When in ns from the epoch, and the packet.
+type Timed = (u64, Vec<u8>);
+
+/// What went out and what was heard, in ns: each buffer from its first sample, and the silences.
+struct Played {
+    sent: Vec<Timed>,
+    heard: Vec<(i64, u64)>,
+    silent: Vec<std::ops::Range<u64>>,
+}
+
+impl Stalling<'_> {
+    fn play<S: Schedule>(&self, track: S::Track, bytes: fn(&S::Packet) -> Vec<u8>) -> Played {
+        let epoch = Instant::now();
+        let now = move || epoch.elapsed().as_nanos() as u64;
+        let sent: Arc<Mutex<Vec<Timed>>> = Arc::default();
+        let record = sent.clone();
+        let send = Box::new(move |packet: &S::Packet| {
+            record.lock().unwrap().push((now(), bytes(packet)));
+            Ok(())
+        });
+        let wait = Box::new(spin_sleep::sleep);
+        let sender = TimecodeSender::start_waiting::<S>("test", send, epoch, wait).unwrap();
+        let map = Arc::new(TimeMap::default());
+        sender.feed(Feed {
+            map: map.clone(),
+            engine_rate: SR,
+            track: Some(track),
+            offset_frames: 0,
+            loads: 1,
+            loaded: 1,
+            next: None,
+            runs_on: false,
+        });
+        let lead = self.lead * 1_000_000;
+        let b = self.round.map(|buffers| buffers * self.buffer);
+        let (mut position, mut generation) = (0, 1);
+        let mut from = now() + lead + 10_000_000;
+        let (mut heard, mut silent) = (Vec::new(), Vec::new());
+        for buffer in 0..self.buffers {
+            let mut at_nanos = from + nanos(buffer * self.buffer);
+            for (_, ms) in self.stalls.iter().filter(|(before, _)| *before == buffer) {
+                let stopped = at_nanos;
+                from += ms * 1_000_000;
+                at_nanos += ms * 1_000_000;
+                silent.push(stopped..at_nanos);
+            }
+            thread::sleep(Duration::from_nanos(
+                (at_nanos - lead).saturating_sub(now()),
+            ));
+            let anchor = |position, at_nanos, generation| Anchor {
+                position,
+                at_nanos,
+                playing: true,
+                generation,
+                loads: 1,
+            };
+            if self.seek == Some(buffer) {
+                map.publish(anchor(position, at_nanos, generation));
+                position = SOUGHT;
+                generation += 1;
+            }
+            map.publish_in_loop(anchor(position, at_nanos, generation), b);
+            heard.push((position, at_nanos));
+            position += self.buffer;
+            let until = at_nanos + nanos(self.buffer);
+            if b == Some(position) {
+                position = 0;
+                generation += 1;
+                map.publish_wrap(anchor(0, until, generation), b);
+            }
+            map.rendered_until(until);
+        }
+        thread::sleep(Duration::from_millis(self.lead + 20));
+        drop(sender);
+        let sent = std::mem::take(&mut *sent.lock().unwrap());
+        Played {
+            sent,
+            heard,
+            silent,
+        }
+    }
+
+    /// What was heard before a stall is sent: nothing more is due until the music goes on.
+    fn timecode_waits_to_be_heard<S>(&self, what: &str, bytes: fn(&S::Packet) -> Vec<u8>)
+    where
+        S: Schedule<Track = Timecoded>,
+    {
+        let Played { sent, silent, .. } = self.play::<S>((FrameRate::F30, 0), bytes);
+        // What was due just before it may go out a little late.
+        let in_silence = |at: u64| {
+            let mut silent = silent.iter();
+            silent.any(|silent| (silent.start + 5_000_000..silent.end - 500_000).contains(&at))
+        };
+        let early = sent.iter().filter(|(at, _)| in_silence(*at)).count();
+        let after = (sent.iter())
+            .filter(|(at, _)| silent.iter().all(|silent| *at >= silent.end))
+            .count();
+        assert!(
+            early == 0 && after > 0,
+            "{what}: {early} early, {after} after"
+        );
+    }
+
+    /// Of a cue each 5 ms where it plays: which went out, and how late in ns.
+    fn cues(&self, ms: i64) -> Vec<(u8, i64)> {
+        let first = self.seek.map_or(0, |_| SOUGHT);
+        let count = self.round.map_or(200, |buffers| {
+            u8::try_from(buffers * self.buffer / (5 * MS)).unwrap()
+        });
+        // Off the edges of the buffers, where a stall cuts.
+        let sample = |mark: u8| first + (5 * i64::from(mark) + 2) * MS;
+        let cues: Vec<_> = (0..count).map(|mark| (sample(mark), mark)).collect();
+        let track = osc_off_by(ms as i32, &cues);
+        let Played { sent, heard, .. } = self.play::<OscSchedule>(track, mark);
+        // An early one goes by where it is sent, a late one waits from where it is heard.
+        let due = |mark: u8, round: usize| {
+            let at = sample(mark) + ms.min(0) * MS;
+            if at < first {
+                // Due before the music starts there: sent as soon as that is seen.
+                return None;
+            }
+            let mut rounds =
+                (heard.iter()).filter(|(from, _)| (0..self.buffer).contains(&(at - from)));
+            let (from, heard) = rounds.nth(round)?;
+            Some(heard + nanos(at - from) + ms.max(0) as u64 * 1_000_000)
+        };
+        let mut rounds = [0; 256];
+        let late = |(at, packet): Timed| {
+            let mark = packet[0];
+            let round = &mut rounds[usize::from(mark)];
+            let due = due(mark, *round);
+            *round += 1;
+            (mark, due.map_or(0, |due| at as i64 - due as i64))
+        };
+        sent.into_iter().map(late).collect()
+    }
+
+    /// Each sent once, in order and no earlier than it is due.
+    fn cues_wait_to_be_heard(&self, ms: i64) {
+        let sent = self.cues(ms);
+        let marks: Vec<u8> = sent.iter().map(|(mark, _)| *mark).collect();
+        let early = sent.iter().filter(|(_, late)| *late < -500_000).count();
+        let last = marks.iter().max().copied().filter(|_| self.round.is_some());
+        let goes_on = |two: &[u8]| two[1] == two[0] + 1 || (Some(two[0]) == last && two[1] == 0);
+        let missed = marks.windows(2).filter(|two| !goes_on(two)).count();
+        assert!(
+            early == 0 && missed == 0 && marks.len() > 20,
+            "OSC {ms} ms: {early} early, {missed} out of order: {marks:?}"
+        );
+    }
+
+    fn all_wait_to_be_heard(&self) {
+        for ms in [0, 200, -100] {
+            self.cues_wait_to_be_heard(ms);
+        }
+        self.timecode_waits_to_be_heard::<MtcSchedule>("MTC", mtc);
+        self.timecode_waits_to_be_heard::<ArtnetSchedule>("Art-Net", |packet| packet.to_vec());
+    }
 }
 
 #[test]
 fn nothing_goes_out_in_a_burst_as_a_stalled_device_plays_on() {
-    let cues: Vec<_> = (0..200).map(|k| (5 * MS * i64::from(k), k)).collect();
-    for ms in [0, 200, -100] {
-        let sent = across_a_stall::<OscSchedule>(osc_off_by(ms, &cues), mark);
-        waits_to_be_heard(&format!("OSC {ms} ms"), &sent);
-        let marks: Vec<u8> = sent.iter().map(|(_, mark)| mark[0]).collect();
-        assert!(
-            marks.windows(2).all(|two| two[1] == two[0] + 1),
-            "{marks:?}"
-        );
-    }
-    let timecode = (FrameRate::F30, 0);
-    waits_to_be_heard("MTC", &across_a_stall::<MtcSchedule>(timecode, mtc));
-    let artnet = across_a_stall::<ArtnetSchedule>(timecode, |packet| packet.to_vec());
-    waits_to_be_heard("Art-Net", &artnet);
+    ONCE.all_wait_to_be_heard();
+}
+
+#[test]
+fn nothing_goes_out_in_a_burst_when_a_device_far_ahead_stalls_twice() {
+    TWICE.all_wait_to_be_heard();
+}
+
+#[test]
+fn nothing_goes_out_in_a_burst_when_it_stalls_before_a_seek_is_heard() {
+    AFTER_A_SEEK.all_wait_to_be_heard();
+}
+
+#[test]
+fn nothing_goes_out_in_a_burst_when_it_stalls_rounds_ahead_in_a_loop() {
+    let looping = Stalling {
+        lead: 200,
+        stalls: &[(34, 100)],
+        round: Some(10),
+        buffers: 60,
+        ..ONCE
+    };
+    looping.cues_wait_to_be_heard(0);
+}
+
+/// Sent ahead of its sound, which plays once the device goes on: the stall is no reason to wait.
+#[test]
+fn a_cue_ahead_of_its_sound_is_not_held_back_by_a_stall_told_early() {
+    let on_time = || {
+        let sent = TWICE.cues(-100);
+        let late: Vec<_> = (sent.into_iter())
+            .filter(|(_, late)| *late > 15_000_000)
+            .collect();
+        eprintln!("late: {late:?}");
+        late.is_empty()
+    };
+    // Held back by the machine, a run may be late too.
+    assert!((0..3).any(|_| on_time()));
+}
+
+/// Buffers shorter than the anchors kept are apart.
+#[test]
+fn nothing_goes_out_in_a_burst_when_small_buffers_stall() {
+    let small = Stalling {
+        lead: 200,
+        buffer: 128,
+        stalls: &[(110, 60), (142, 60)],
+        buffers: 220,
+        ..ONCE
+    };
+    small.cues_wait_to_be_heard(0);
+}
+
+/// The jump is rendered to the end of a buffer, and the next one stalls: two anchors at A.
+#[test]
+fn nothing_goes_out_in_a_burst_when_it_stalls_at_a_loops_jump() {
+    let looping = Stalling {
+        lead: 40,
+        stalls: &[(30, 400)],
+        round: Some(10),
+        buffers: 60,
+        ..ONCE
+    };
+    looping.cues_wait_to_be_heard(0);
 }
 
 /// The pause is rendered but told 8 ms late, and nothing after it: a cue waiting for its offset
