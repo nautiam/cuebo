@@ -129,7 +129,10 @@ builds of `main` come from CI.
 - Selecting another track while Cuebo chases keeps **Chase** on, also with **Go to the start when
   changing tracks** off.
 - Chase turned on again right after it was stopped stays on. Before, a stop still on its way to the
-  engine could turn it off again while the settings said **Chase**.
+  engine could turn it off again while the settings said **Chase**. So could a Play, a Pause or a
+  move of the playhead made right before Chase was turned on.
+- Play and Pause pressed after dragging the playhead or a volume no longer wait for every step of
+  the drag to reach the engine, only for the last one.
 - Changing a track just as the next one begins (its offset, frame rate, pre-roll, LTC channel,
   music or Media 2/3 file) no longer stops the music or goes back to the track before.
 - An A–B loop shorter than half a second sends its cues over OSC each round. Before, they went out

@@ -184,6 +184,23 @@ type Queue = (
   after?: Promise<unknown>,
 ) => Promise<unknown>;
 
+// Each says the whole of it, so one not sent yet is of no use once a newer one follows.
+const LATEST_ONLY = ["transport_seek", "engine_levels", "engine_set_slot_mix"];
+
+// Not past any other command: a play goes from the seek before it.
+function dropSuperseded(queued: Queued[], command: string, args: Record<string, unknown>) {
+  if (!LATEST_ONLY.includes(command)) return;
+  for (let at = queued.length - 1; at >= 0; at--) {
+    const older = queued[at];
+    if (!older || !LATEST_ONLY.includes(older.command)) return;
+    if (older.command === command && older.args.trackId === args.trackId) {
+      queued.splice(at, 1);
+      older.resolve(undefined);
+      return;
+    }
+  }
+}
+
 // Each invoke is a request of its own, and nothing keeps two in order: a play that overtakes the
 // pause before it leaves Cuebo paused. So one goes only once the shell has answered the last.
 function createQueue(): Queue {
@@ -204,6 +221,7 @@ function createQueue(): Queue {
   };
   return (command, args, after) =>
     new Promise((resolve, reject) => {
+      dropSuperseded(queued, command, args);
       queued.push({ command, args, after, resolve, reject });
       void sendQueued();
     });
@@ -228,8 +246,8 @@ function send(
   );
 }
 
-// A save that turns Chase on again must not overtake it: the engine would stop that chase too.
-let stopping: Promise<void> | null = null;
+// The last command that ends a chase. A save that turns Chase on must not overtake it.
+let endsChase: Promise<void> = Promise.resolve();
 
 async function callIn<T>(queue: Queue, command: string, args: Record<string, unknown>): Promise<T> {
   try {
@@ -292,17 +310,20 @@ const engine: AudioPort = {
       endAction: next?.endAction ?? null,
       resume: resume ?? null,
     }),
-  play: (seq) => send("transport_play", { seq }, lastMessages),
-  pause: (seq) => send("transport_pause", { seq }),
-  seek: (seq, positionSamples) => send("transport_seek", { seq, positionSamples }),
+  play: (seq) => {
+    endsChase = send("transport_play", { seq }, lastMessages);
+  },
+  pause: (seq) => {
+    endsChase = send("transport_pause", { seq });
+  },
+  seek: (seq, positionSamples) => {
+    endsChase = send("transport_seek", { seq, positionSamples });
+  },
   setReturnToStart: (seq, enabled) => send("transport_return_to_start", { seq, enabled }),
   setLevels: (levels) => send("engine_levels", { levels }),
   setNext: (next, endAction) => send("transport_set_next", { next, endAction }),
   stopChasing: () => {
-    const stopped = send("engine_stop_chasing", {}).then(() => {
-      if (stopping === stopped) stopping = null;
-    });
-    stopping = stopped;
+    endsChase = send("engine_stop_chasing", {});
   },
   setOscEvents: (trackId, events) =>
     callMessages<{ refused: number }>("osc_set_events", { trackId, events }),
@@ -493,7 +514,7 @@ export class TauriBackend implements Backend {
   }
 
   async saveSettings(settings: Settings): Promise<void> {
-    if (stopping) await stopping;
+    if (settings.timecodeIn.mode === "chase") await endsChase;
     await call("settings_save", { settings });
   }
 
