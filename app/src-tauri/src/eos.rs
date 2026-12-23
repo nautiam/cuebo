@@ -14,6 +14,7 @@ const LIVE_WAIT: Duration = Duration::from_secs(2);
 /// Eos answers each command at once; this long with nothing heard ends the send.
 const QUIET: Duration = Duration::from_millis(300);
 const REPLY_LIMIT: Duration = Duration::from_secs(5);
+const POLL: Duration = Duration::from_millis(5);
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct EosMessage {
@@ -52,6 +53,18 @@ fn frame(address: &str, arg: Arg, out: &mut Vec<u8>) -> Result<(), CommandError>
     Ok(())
 }
 
+/// Runs `read` on the stream made nonblocking, and makes it blocking again for the writes.
+/// Not a read timeout: on Windows a reply that comes just as that timeout ends can be lost.
+fn nonblocking<T>(
+    stream: &mut TcpStream,
+    read: impl FnOnce(&mut TcpStream) -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    stream.set_nonblocking(true)?;
+    let result = read(stream);
+    stream.set_nonblocking(false)?;
+    result
+}
+
 /// Reads replies into `heard` until `until` says stop or `limit` passes; also, with
 /// `quiet_ends`, once nothing comes for `QUIET`. False when `limit` ran out.
 fn read_replies(
@@ -63,26 +76,32 @@ fn read_replies(
     mut until: impl FnMut(&Message) -> bool,
 ) -> Result<bool, CommandError> {
     let deadline = Instant::now() + limit;
+    let mut last_heard = Instant::now();
     let mut buf = [0; 4096];
-    while Instant::now() < deadline {
-        let n = match stream.read(&mut buf) {
-            Ok(0) => return Ok(true),
-            Ok(n) => n,
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                if quiet_ends {
-                    return Ok(true);
+    nonblocking(stream, |stream| {
+        while Instant::now() < deadline {
+            match stream.read(&mut buf) {
+                Ok(0) => return Ok(true),
+                Ok(n) => {
+                    last_heard = Instant::now();
+                    let start = heard.len();
+                    feed(decoder, &buf[..n], heard);
+                    if heard[start..].iter().any(&mut until) {
+                        return Ok(true);
+                    }
                 }
-                continue;
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    if quiet_ends && last_heard.elapsed() >= QUIET {
+                        return Ok(true);
+                    }
+                    std::thread::sleep(POLL);
+                }
+                Err(e) => return Err(e),
             }
-            Err(e) => return Err(CommandError::new("io", e)),
-        };
-        let start = heard.len();
-        feed(decoder, &buf[..n], heard);
-        if heard[start..].iter().any(&mut until) {
-            return Ok(true);
         }
-    }
-    Ok(false)
+        Ok(false)
+    })
+    .map_err(|e| CommandError::new("io", e))
 }
 
 fn feed(decoder: &mut SlipDecoder, bytes: &[u8], heard: &mut Vec<Message>) {
@@ -98,18 +117,15 @@ fn drain_ready(
     decoder: &mut SlipDecoder,
     heard: &mut Vec<Message>,
 ) -> std::io::Result<()> {
-    stream.set_nonblocking(true)?;
     let mut buf = [0; 4096];
-    let result = loop {
+    nonblocking(stream, |stream| loop {
         match stream.read(&mut buf) {
-            Ok(0) => break Ok(()),
+            Ok(0) => return Ok(()),
             Ok(n) => feed(decoder, &buf[..n], heard),
-            Err(e) if e.kind() == ErrorKind::WouldBlock => break Ok(()),
-            Err(e) => break Err(e),
+            Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(()),
+            Err(e) => return Err(e),
         }
-    };
-    stream.set_nonblocking(false)?;
-    result
+    })
 }
 
 fn text_of(message: &Message) -> Option<&str> {
@@ -163,9 +179,6 @@ fn send(host: &str, port: u16, messages: &[EosMessage]) -> Result<EosReport, Com
 
     let unreachable = |e: std::io::Error| CommandError::new("unreachable", e.to_string());
     let mut stream = connect(host, port).map_err(unreachable)?;
-    stream
-        .set_read_timeout(Some(QUIET))
-        .map_err(|e| CommandError::new("io", e))?;
     stream
         .set_write_timeout(Some(CONNECT_TIMEOUT))
         .map_err(|e| CommandError::new("io", e))?;
@@ -293,6 +306,107 @@ mod tests {
         EosMessage {
             address: address.into(),
             text: text.into(),
+        }
+    }
+
+    fn connected() -> (TcpStream, TcpStream) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let ours = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        (ours, listener.accept().unwrap().0)
+    }
+
+    /// Long enough that only a failing test waits it out.
+    const LONG: Duration = Duration::from_secs(10);
+
+    #[test]
+    fn silence_ends_the_wait_after_the_quiet_time() {
+        let (mut ours, _eos) = connected();
+        let mut decoder = SlipDecoder::default();
+        let start = Instant::now();
+        let ended = read_replies(&mut ours, &mut decoder, &mut Vec::new(), LONG, true, |_| {
+            false
+        });
+        assert!(ended.unwrap());
+        let took = start.elapsed();
+        assert!(took >= QUIET && took < LONG / 2, "{took:?}");
+    }
+
+    /// A machine that stalls between two pieces makes a real silence: then it is tried again.
+    #[test]
+    fn replies_that_come_in_pieces_are_read_whole() {
+        let mut packet = Vec::new();
+        let answer = Message {
+            address: "/eos/out/cmd".into(),
+            args: vec![Arg::Str("LIVE: Event 1".into()), Arg::Int(0)],
+        };
+        encode(&answer, &mut packet).unwrap();
+        let mut framed = Vec::new();
+        slip_encode(&packet, &mut framed);
+        for _ in 0..5 {
+            let (mut ours, mut eos) = connected();
+            let framed = framed.clone();
+            let mut last = Instant::now();
+            let sending = thread::spawn(move || {
+                let mut longest = Duration::ZERO;
+                // In all longer than the quiet time, each gap far shorter.
+                for piece in framed.chunks(framed.len().div_ceil(10)) {
+                    thread::sleep(QUIET / 6);
+                    eos.write_all(piece).unwrap();
+                    longest = longest.max(last.elapsed());
+                    last = Instant::now();
+                }
+                (eos, longest)
+            });
+            let mut heard = Vec::new();
+            let mut decoder = SlipDecoder::default();
+            let ended = read_replies(&mut ours, &mut decoder, &mut heard, LONG, true, |_| false);
+            let (_eos, longest) = sending.join().unwrap();
+            if longest < QUIET / 2 {
+                assert!(ended.unwrap());
+                assert_eq!(heard, [answer]);
+                return;
+            }
+        }
+        println!("replies in pieces not checked: the machine stalled in every run");
+    }
+
+    /// More than the buffers hold, to a console slow to read: only a blocking socket sends it all.
+    #[test]
+    fn a_long_write_goes_through_after_every_way_a_read_ends() {
+        const SENT: usize = 8 << 20;
+        for (limit, quiet_ends, answered) in [
+            (LONG, true, false),
+            (QUIET / 3, false, false),
+            (LONG, false, true),
+        ] {
+            let (mut ours, mut eos) = connected();
+            if answered {
+                reply(&mut eos, "LIVE: ", 0);
+            }
+            let mut decoder = SlipDecoder::default();
+            let mut heard = Vec::new();
+            let ended = read_replies(
+                &mut ours,
+                &mut decoder,
+                &mut heard,
+                limit,
+                quiet_ends,
+                |_| true,
+            );
+            assert_eq!(ended.unwrap(), quiet_ends || answered);
+            drain_ready(&mut ours, &mut decoder, &mut heard).unwrap();
+            let reading = thread::spawn(move || {
+                thread::sleep(Duration::from_millis(200));
+                let mut got = Vec::new();
+                eos.read_to_end(&mut got).unwrap();
+                got.len()
+            });
+            // In pieces: Windows takes one long write whole, even on a nonblocking socket.
+            for piece in vec![1; SENT].chunks(4096) {
+                ours.write_all(piece).unwrap();
+            }
+            drop(ours);
+            assert_eq!(reading.join().unwrap(), SENT);
         }
     }
 

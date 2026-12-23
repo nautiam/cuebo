@@ -154,6 +154,8 @@ builds of `main` come from CI.
   audio device reports its last buffers more than 4 ms late.
 - Changing a track's music or LTC channel during a chase brings it back right on the timecode.
   Before, it came back up to 0.16 s late, for half a second or for the rest of the run.
+- On Windows, sending cues to ETC Eos no longer now and then says that it failed although Eos had
+  the cues.
 
 ## [0.3.0] - 2026-12-22
 
