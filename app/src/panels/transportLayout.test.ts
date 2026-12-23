@@ -50,6 +50,14 @@ test("an alert is cut like any notice, but only after the sliders gave way", () 
   expect(rule(".region-transport:has(.transport-notice-alert) .transport-level-db")).toContain(
     "display: none;",
   );
-  const floor = rule(".region-transport:not(:has(.show-mode-label)) .transport-levels");
+  // In Show Mode too: OUT and Mute LTC must stay within reach during a show.
+  const floor = rule(".transport-levels");
   expect(Number(floor.match(/min-width: (\d+)px;/)?.[1])).toBeGreaterThanOrEqual(160);
+});
+
+test("in a narrow window the Show Mode label makes room for an alert beside the chasing one", () => {
+  const query = CSS.match(
+    /@media \(max-width: (\d+)px\) \{\s*\.region-transport:has\(\.chasing-label\):has\(\.transport-notice-alert\) \.show-mode-label \{\s*display: none;/,
+  );
+  expect(Number(query?.[1])).toBeGreaterThan(MIN_WIDTH);
 });

@@ -80,7 +80,8 @@
 /* Shrinks before the play buttons do; the dB numbers go first. */
 .transport-levels {
   flex: 0 1 auto;
-  min-width: 0;
+  /* Narrower, the controls overlap. */
+  min-width: 160px;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -149,11 +150,6 @@
   display: none;
 }
 
-/* Narrower, they overlap; in Show Mode an alert needs the room more. */
-.region-transport:not(:has(.show-mode-label)) .transport-levels {
-  min-width: 160px;
-}
-
 .show-mode-label {
   flex: none;
   padding: 2px var(--space-2);
@@ -166,6 +162,13 @@
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+/* The lit lock button still says Show Mode is on. */
+@media (max-width: 1200px) {
+  .region-transport:has(.chasing-label):has(.transport-notice-alert) .show-mode-label {
+    display: none;
+  }
 }
 
 .chasing-label {
