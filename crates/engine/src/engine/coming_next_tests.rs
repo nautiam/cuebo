@@ -584,3 +584,35 @@ fn slot_2_of_a_coming_next_is_read_where_its_music_joins() {
     }
     assert!(stream.holds(at), "slot 2 not read at {at}");
 }
+
+#[test]
+fn music_that_comes_with_a_seek_on_its_way_is_read_from_where_it_goes() {
+    let (mut control, _renderer) = switched_into_coming_b(EndAction::PlayNext);
+    decoding_b(&mut control);
+    control.report();
+    let to = 72_000;
+    control.handle(Message::Seek(3, to, 1));
+    let window = Window {
+        block_frames: 4_800,
+        ahead: 9_600,
+        ahead_while_building: 9_600,
+        behind: 0,
+    };
+    let Music::Memory(source) = media(96_000) else {
+        panic!("not held whole");
+    };
+    let streams = control.public.streams.clone();
+    let stream = Arc::new(BlockStream::start(source, window, streams).unwrap());
+    let info = MediaInfo {
+        sample_rate: 48_000,
+        channels: 2,
+        frames: 96_000,
+    };
+    control.current_loaded(7, Ok((Music::Stream(stream.clone()), info)));
+    assert!(control.music_sent, "b without its music");
+    let until = Instant::now() + Duration::from_secs(2);
+    while !stream.holds(to) && Instant::now() < until {
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(stream.holds(to), "read from the place before the seek");
+}
