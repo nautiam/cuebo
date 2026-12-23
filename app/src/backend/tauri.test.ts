@@ -428,7 +428,7 @@ const camel = (name: string) =>
 function calls(): Map<string, string[]> {
   const found = new Map<string, string[]>();
   for (const [, name, args] of source("./tauri.ts").matchAll(
-    /\b(?:call|send|ask|sendProject)(?:<[^>]*>)?\("(\w+)"(?:, \{([^}]*)\})?/g,
+    /\b(?:call|callInOrder|send|ask|sendProject)(?:<[^>]*>)?\("(\w+)"(?:, \{([^}]*)\})?/g,
   )) {
     const keys = (args ?? "")
       .split(",")
@@ -649,10 +649,11 @@ async function settle() {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 }
 
-test("sends each transport command with its seq", () => {
+test("sends each transport command with its seq", async () => {
   const audio = audioPort();
   vi.mocked(invoke).mockClear().mockResolvedValue(null);
   audio.load(1, engineTrack);
+  await settle();
   expect(invoke).toHaveBeenLastCalledWith("transport_load", {
     seq: 1,
     track: engineTrack,
@@ -660,14 +661,19 @@ test("sends each transport command with its seq", () => {
     endAction: null,
   });
   audio.seek(2, 480);
+  await settle();
   expect(invoke).toHaveBeenLastCalledWith("transport_seek", { seq: 2, positionSamples: 480 });
   audio.play(3);
+  await settle();
   expect(invoke).toHaveBeenLastCalledWith("transport_play", { seq: 3 });
   audio.pause(4);
+  await settle();
   expect(invoke).toHaveBeenLastCalledWith("transport_pause", { seq: 4 });
   audio.setReturnToStart(5, true);
+  await settle();
   expect(invoke).toHaveBeenLastCalledWith("transport_return_to_start", { seq: 5, enabled: true });
   audio.load(6, null);
+  await settle();
   expect(invoke).toHaveBeenLastCalledWith("transport_load", {
     seq: 6,
     track: null,
@@ -677,6 +683,7 @@ test("sends each transport command with its seq", () => {
   // The next track rides with the load, in the keys transport_set_next takes.
   const next = { ...engineTrack, id: "b" };
   audio.load(7, engineTrack, { next, endAction: "playNext" });
+  await settle();
   expect(invoke).toHaveBeenLastCalledWith("transport_load", {
     seq: 7,
     track: engineTrack,
@@ -701,6 +708,79 @@ test("the slot mix goes to the shell, and a refusal reaches the caller", async (
     code: "io",
     message: "command engine_set_slot_mix not found",
   });
+});
+
+/** Holds every command the page sends until the test answers it. */
+function heldShell() {
+  const answers: { resolve(): void; reject(reason: string): void }[] = [];
+  vi.mocked(invoke)
+    .mockClear()
+    .mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          answers.push({ resolve: () => resolve(null), reject });
+        }),
+    );
+  return {
+    sent: () => vi.mocked(invoke).mock.calls.map(([command]) => command),
+    async answer(reason?: string) {
+      const next = answers.shift();
+      if (reason === undefined) next?.resolve();
+      else next?.reject(reason);
+      await settle();
+    },
+  };
+}
+
+test("a play waits until the shell has answered the pause before it", async () => {
+  const audio = audioPort();
+  const shell = heldShell();
+  audio.pause(1);
+  audio.play(2);
+  await settle();
+  expect(shell.sent()).toEqual(["transport_pause"]);
+  await shell.answer();
+  expect(shell.sent()).toEqual(["transport_pause", "transport_play"]);
+  await shell.answer();
+});
+
+test("a transport command that fails lets the next one go", async () => {
+  const audio = audioPort();
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  const shell = heldShell();
+  audio.pause(1);
+  audio.play(2);
+  await shell.answer("no engine");
+  expect(logged).toHaveBeenCalledExactlyOnceWith("transport_pause", "no engine");
+  expect(shell.sent()).toEqual(["transport_pause", "transport_play"]);
+  await shell.answer();
+  logged.mockRestore();
+});
+
+test("commands to the engine go one at a time, in the order they were given", async () => {
+  const audio = audioPort();
+  const shell = heldShell();
+  const slot: SlotMix = { offsetSeconds: 0, gainDb: 0, muted: false };
+  audio.load(1, engineTrack);
+  const loop = audio.setLoop({ trackId: engineTrack.id, startSeconds: 1, endSeconds: 2 });
+  const mix = audio.setSlotMix(engineTrack.id, [slot, slot, slot]);
+  audio.seek(2, 480);
+  audio.setNext(null, "stop");
+  audio.play(3);
+  const order = [
+    "transport_load",
+    "engine_set_loop",
+    "engine_set_slot_mix",
+    "transport_seek",
+    "transport_set_next",
+    "transport_play",
+  ];
+  for (let sent = 1; sent <= order.length; sent++) {
+    await settle();
+    expect(shell.sent()).toEqual(order.slice(0, sent));
+    await shell.answer();
+  }
+  await Promise.all([loop, mix]);
 });
 
 test("a transport command that fails is logged, not thrown", async () => {
@@ -835,16 +915,18 @@ test("sends levels without a seq", () => {
   expect(invoke).toHaveBeenLastCalledWith("engine_levels", { levels });
 });
 
-test("sends the next track and the end action without a seq", () => {
+test("sends the next track and the end action without a seq", async () => {
   const audio = audioPort();
   vi.mocked(invoke).mockClear().mockResolvedValue(null);
   audio.setNext(engineTrack, "playNext");
+  await settle();
   expect(invoke).toHaveBeenCalledTimes(1);
   expect(invoke).toHaveBeenLastCalledWith("transport_set_next", {
     next: engineTrack,
     endAction: "playNext",
   });
   audio.setNext(null, "stop");
+  await settle();
   expect(invoke).toHaveBeenLastCalledWith("transport_set_next", { next: null, endAction: "stop" });
 });
 

@@ -70,6 +70,9 @@ builds of `main` come from CI.
   loop is then turned off.
 - Opening a `.cuebo` file that no longer exists, from the command line or the system, now
   says so instead of doing nothing.
+- Commands to the player always take effect in the order they were given. Before, a Play right
+  after a Pause, from OSC for example, could reach the player first: Cuebo then stood still
+  while its window showed it playing. The same held for a seek, a loop or a change of track.
 - Pause pressed just as the next track begins, while its music is still being prepared, holds
   there: before, the track could start again from its beginning and play once the music came.
 
