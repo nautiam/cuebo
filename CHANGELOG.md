@@ -127,6 +127,8 @@ builds of `main` come from CI.
   the music.
 - An A–B loop shorter than half a second sends its cues over OSC each round. Before, they went out
   in the first round only.
+- A cue already heard and waiting for its OSC destination's offset still goes out when that offset
+  is lowered in the middle of a song. Before, it was never sent.
 
 ## [0.3.0] - 2026-12-22
 

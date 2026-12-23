@@ -1738,6 +1738,36 @@ fn turning_osc_on_while_playing_sends_nothing_from_before() {
 }
 
 #[test]
+fn a_cue_waiting_for_its_offset_goes_out_when_the_offset_is_lowered() {
+    for lowered in [100, 0, -100] {
+        let mut show = Show::new(&[250], vec![], false);
+        show.load(vec![cue(0.3, 0, 1), cue(1.0, 0, 2)]);
+        show.play();
+        show.played_past(0.35);
+        show.engine.set_osc(true, false, vec![destination(lowered)]);
+        show.played_past(1.4);
+        assert_eq!(show.marks(), [1, 2], "{lowered}");
+    }
+}
+
+#[test]
+fn new_offsets_while_playing_send_each_cue_once() {
+    let mut show = Show::new(&[200], vec![], false);
+    let cues: Vec<_> = (1..=30)
+        .map(|k| cue(0.05 * f64::from(k), 0, k as u8))
+        .collect();
+    show.load(cues);
+    show.play();
+    for (k, offset_ms) in [0, 200, -100, 50, -200, 250, 0].into_iter().enumerate() {
+        show.played_past(0.3 + 0.15 * k as f64);
+        show.engine
+            .set_osc(true, false, vec![destination(offset_ms)]);
+    }
+    show.played_past(1.8);
+    assert_eq!(show.marks(), (1..=30).collect::<Vec<u8>>());
+}
+
+#[test]
 fn a_new_address_while_playing_sends_nothing_again() {
     let mut show = Show::new(&[0], vec![], false);
     let cues = (1..=6)
