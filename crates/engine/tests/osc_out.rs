@@ -1786,6 +1786,87 @@ fn a_new_address_while_playing_sends_nothing_again() {
     assert_eq!(all, [1, 2, 3, 4, 5, 6], "{before:?} then {after:?}");
 }
 
+#[test]
+fn a_cue_waiting_for_its_offset_goes_out_when_the_address_changes() {
+    let mut show = Show::new(&[250], vec![], false);
+    show.load(vec![cue(0.3, 0, 1), cue(1.0, 0, 2)]);
+    show.play();
+    show.played_past(0.35);
+    let before = show.sent.clone();
+    let after = show.send_to(true);
+    show.played_past(1.1);
+    let mut all = before.lock().unwrap().clone();
+    all.extend(after.lock().unwrap().iter().cloned());
+    let marks: Vec<u8> = all.iter().map(|(_, _, bytes)| bytes[0]).collect();
+    assert_eq!(marks, [1, 2]);
+}
+
+/// The second of two gets another address: each cue goes out once, to its own destination, and
+/// only what the new sink sends is counted.
+#[test]
+fn a_new_address_leaves_the_other_destination_as_it_was() {
+    let mut show = Show::new(&[200, 250], vec![], false);
+    let cues = (1..=15)
+        .flat_map(|k| [0, 1].map(|dest| cue(0.05 * f64::from(k), dest, k as u8 + 100 * dest)))
+        .collect();
+    show.load(cues);
+    show.play();
+    show.played_past(0.5);
+    let before = show.sent.clone();
+    let after: Sent = Arc::default();
+    let moved = OscDestination {
+        target: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 53_001),
+        ..destination(250)
+    };
+    let recorder = Recorder {
+        sent: after.clone(),
+        broken: vec![],
+    };
+    let destinations = vec![destination(200), moved];
+    show.engine
+        .set_osc_with(true, false, destinations, Box::new(recorder));
+    show.played_past(1.1);
+    let mut all = before.lock().unwrap().clone();
+    all.extend(after.lock().unwrap().iter().cloned());
+    for dest in [0, 1] {
+        let marks: Vec<u8> = (all.iter().filter(|(_, to, _)| *to == dest))
+            .map(|(_, _, bytes)| bytes[0] - 100 * dest)
+            .collect();
+        assert_eq!(marks, (1..=15).collect::<Vec<u8>>(), "{dest}");
+        let sent = after.lock().unwrap();
+        let sent = sent.iter().filter(|(_, to, _)| *to == dest).count();
+        assert_eq!(
+            status_sent(&show.engine)[usize::from(dest)],
+            (sent as u64, 0)
+        );
+    }
+}
+
+#[test]
+fn off_drops_a_cue_waiting_for_its_offset() {
+    let mut show = Show::new(&[250], vec![], false);
+    show.load(vec![cue(0.3, 0, 1)]);
+    show.play();
+    show.played_past(0.35);
+    let before = show.sent.clone();
+    let after = show.send_to(false);
+    show.played_past(0.8);
+    assert!(before.lock().unwrap().is_empty() && after.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_cue_waiting_for_its_offset_goes_out_when_another_device_is_chosen() {
+    let (engine, _) = on_big_buffers(512, 512);
+    let mut show = Show::on(engine, &[250], vec![], false);
+    show.load(vec![cue(0.3, 0, 1), cue(1.0, 0, 2)]);
+    show.play();
+    show.played_past(0.35);
+    show.engine.set_device(None);
+    sleep(Duration::from_millis(400));
+    assert_ne!(show.engine.state().status, Status::Playing);
+    assert_eq!(show.marks(), [1]);
+}
+
 const BUFFER: usize = 8_192;
 
 /// Renders buffers of `frames` once their first sample is due less `ahead` frames, so with no

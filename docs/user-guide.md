@@ -1304,9 +1304,9 @@ type that does not read is red there too.
 - A destination that sends later still gets a cue heard just before you pause, stop, seek or
   load another track, after you do. One that sends earlier may already have the cues that come
   just after that place.
-- Changing a destination's offset in the middle of a song sends nothing again. Turning Send
-  OSC on, or changing a destination's address, in the middle of a song sends only the cues
-  still ahead.
+- Changing a destination's offset or address in the middle of a song sends nothing again; a cue
+  still waiting for its offset goes to the new address. Turning Send OSC on, or adding or
+  removing a destination, in the middle of a song sends only the cues still ahead.
 
 ### Settings > OSC
 

@@ -1237,8 +1237,9 @@ riêng đang trống thì gửi thông điệp của loại. Ô hiện nó mờ.
   gửi được.
 - Đích gửi muộn vẫn nhận cue nghe thấy ngay trước khi bạn tạm dừng, dừng, dời kim phát hay
   nạp track khác, sau lúc đó. Đích gửi sớm có thể đã nhận các cue nằm ngay sau chỗ đó.
-- Đổi offset của một đích giữa bài không gửi lại gì. Bật Gửi OSC, hay đổi địa chỉ của một
-  đích, giữa bài thì chỉ gửi các cue còn ở phía trước.
+- Đổi offset hay địa chỉ của một đích giữa bài không gửi lại gì; cue còn đang chờ offset thì đi
+  tới địa chỉ mới. Bật Gửi OSC, hay thêm hoặc bớt một đích, giữa bài thì chỉ gửi các cue còn ở
+  phía trước.
 
 ### Cài đặt > OSC
 
