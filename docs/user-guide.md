@@ -2334,9 +2334,17 @@ remembered. **Send** is off while the address is empty.
   one event per cue at the time the console receives. The cues themselves are never recorded:
   record them on the console, or they link by number once they are there. Cue numbers work as
   for grandMA3. A list that is sent again replaces the one before.
+- The link from each cue list to its event list (Execute Timecode) is set only if the cue list
+  exists when you send. Sent before the cues are recorded, the events arrive without it: send
+  again once the cues are there.
+- The event list is made for SMPTE timecode (LTC), Source 1, External on. To run it from MIDI
+  timecode (MTC), set the list's Type to MIDI on the console. ETCnomad reads MTC from a virtual
+  port such as loopMIDI only with Setup > Device > Show Control > USB MIDI/SMPTE on.
 - Eos event lists run at 24, 25 or 30 fps, so a 29.97 drop-frame track is sent at 30. The
   dialog says so before sending, and also when a track has two cues with the same number.
-- After a send, the dialog shows any errors the console answered with, five at most.
+- When the console answers every command with no error, the dialog closes and a notice says
+  *Sent n commands to …*. Otherwise the dialog stays open: it shows the errors the console
+  answered with, five at most, or says that not every reply was read.
 
 ### Exporting an audio file with LTC
 

@@ -134,6 +134,18 @@ fn refusal(message: &Message) -> Option<String> {
     }
 }
 
+// Every address in turn: Nomad listens on IPv4 only, and Windows resolves localhost to ::1 first.
+fn connect(host: &str, port: u16) -> std::io::Result<TcpStream> {
+    let mut last = std::io::Error::from(ErrorKind::NotFound);
+    for address in (host, port).to_socket_addrs()? {
+        match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
+            Ok(stream) => return Ok(stream),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
 fn send(host: &str, port: u16, messages: &[EosMessage]) -> Result<EosReport, CommandError> {
     let mut live = Vec::new();
     frame("/eos/key/live", Arg::Float(1.0), &mut live)?;
@@ -150,12 +162,7 @@ fn send(host: &str, port: u16, messages: &[EosMessage]) -> Result<EosReport, Com
     }
 
     let unreachable = |e: std::io::Error| CommandError::new("unreachable", e.to_string());
-    let address = (host, port)
-        .to_socket_addrs()
-        .map_err(unreachable)?
-        .next()
-        .ok_or_else(|| unreachable(ErrorKind::NotFound.into()))?;
-    let mut stream = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).map_err(unreachable)?;
+    let mut stream = connect(host, port).map_err(unreachable)?;
     stream
         .set_read_timeout(Some(QUIET))
         .map_err(|e| CommandError::new("io", e))?;
@@ -318,6 +325,13 @@ mod tests {
             got,
             [live(1.0), live(0.0), text(&messages[0]), text(&messages[1])]
         );
+    }
+
+    #[test]
+    fn localhost_reaches_a_console_listening_on_ipv4_only() {
+        let (port, _heard) = fake_eos("LIVE: ");
+        let report = send("localhost", port, &[message("/eos/newcmd", "Event 1 / #")]).unwrap();
+        assert_eq!(report.sent, 1);
     }
 
     #[test]
