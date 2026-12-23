@@ -249,9 +249,8 @@ chose.
 - **A destination has an offset in milliseconds**, from -250 to 250, for a receiver that is
   early or late.
 - **A destination's host is an IPv4 address or `localhost`.** No names are looked up.
-- **A new offset while a song plays can send a cue twice.** A cue that already went can go once
-  more when its destination's offset grows. A new address or interface, or turning Send OSC on
-  in the middle of a song, sends only the cues still ahead.
+- **A new offset while a song plays sends no cue twice.** A new address or interface, or turning
+  Send OSC on in the middle of a song, sends only the cues still ahead.
 
 ## Not there yet
 

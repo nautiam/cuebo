@@ -173,12 +173,14 @@ impl Schedule for OscSchedule {
         self.build();
         self.taken = None;
         for (index, lane) in self.lanes.iter_mut().enumerate() {
+            let mut late = lane.offset.max(0);
             if let Some(old) = old.get(index) {
                 lane.carry(old);
+                late = late.max(old.offset);
             }
             // A cue added behind the playhead is behind it, not due now, whether or not one went
-            // out; one that goes out late may still be due.
-            lane.seek(self.floor.max(heard.saturating_sub(lane.offset.max(0))));
+            // out; one that goes out late, by the old offset or the new, may still be due.
+            lane.seek(self.floor.max(heard.saturating_sub(late)));
         }
         true
     }
@@ -489,6 +491,22 @@ mod tests {
         schedule.sent();
         assert!(schedule.refresh(&track(events, &[100]), 5_000));
         assert_eq!(marks(&drain(&mut schedule)), [2]);
+    }
+
+    #[test]
+    fn a_lowered_offset_still_sends_what_waited_for_the_old_one() {
+        // 1 went out; 2 is heard 100 ms ago and waits for its 200 ms.
+        let events = vec![event(0, 0, 1), event(9_600, 0, 2), event(96_000, 0, 3)];
+        for (offset_ms, at) in [(150, 16_800), (0, 9_600), (-100, 4_800)] {
+            let mut schedule = OscSchedule::new(&track(events.clone(), &[200]), SR);
+            schedule.locate_packet(0, 0, None);
+            assert_eq!(schedule.next_packet(None).map(|(at, _)| at), Some(9_600));
+            schedule.sent();
+            assert!(schedule.refresh(&track(events.clone(), &[offset_ms]), 14_400));
+            let sent = drain(&mut schedule);
+            assert_eq!(marks(&sent), [2, 3], "{offset_ms}");
+            assert_eq!(sent[0].0, at, "{offset_ms}");
+        }
     }
 
     /// 1 goes out late, after the pause; 2, on time, is where it paused.
