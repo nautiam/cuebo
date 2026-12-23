@@ -74,7 +74,7 @@ builds of `main` come from CI.
   there: before, the track could start again from its beginning and play once the music came.
 - When a next track begins before its music is prepared, Media 2 and 3 come in with Media 1
   where the track is, not a moment later.
-- Changing what follows a track just as the next one begins no longer breaks the LTC of slots 2
+- Changing what follows a track just after the next one began no longer breaks the LTC of slots 2
   and 3 off for a moment there.
 - The LTC of slots 2 and 3 runs on unbroken into the next track when that track's music is
   ready only just before the switch; it could fall silent for a moment there.
