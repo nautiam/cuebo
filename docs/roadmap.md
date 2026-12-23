@@ -14,7 +14,7 @@ The full design, with the reasons, is the spec in
 | 0. Hardware probe | The tool is built. Waiting for runs on real Windows and Mac hardware. |
 | 1A. Programming | Done in the code: projects, tracks, waveform (down to the samples at a deep zoom), cues and cue types, templates, CSV and TAB import and export, backups, settings, both languages, audio playback, timecode out, channel routing, level meters, the A–B loop, cue types per track, tracks up to 4 hours, the macOS menu bar and the new look. The audio has not yet been measured on real Windows, Mac or Linux hardware. |
 | 1B. Running a show | Done in the code: what a track does at its end, the next track read ahead, Show Mode. Not yet measured on real Windows, Mac or Linux hardware. Released in 0.1.0, a pre-release. |
-| 2. Console export | In progress: follow-on cues and the audio file with LTC are done in the code. Reaper markers and the ChamSys MagicQ export are done in the code. The other consoles and XML import are not started. |
+| 2. Console export | In progress: follow-on cues and the audio file with LTC are done in the code. Reaper markers, the export to ChamSys MagicQ, grandMA2, grandMA3 and ETC Eos, and XML import from grandMA2 and grandMA3 are done in the code. Hog 4 and Avolites are not started. |
 | 3. Two-way sync | In progress: receiving timecode and chasing it, OSC in and out, reading LTC that is already in an audio file and three device slots are done in the code. A device that goes away is opened again by itself when it is plugged back in, done in the code (plan 22, part 1). Music on slots 2 and 3 is done in the code (plan 20). Running on while slot 1 is lost is done in the code too (plan 22, part 2). The rest is not started. |
 | 4. Video | Done in the code (plan 13): the video slots, the video area, the video window, the Notes Overlay and the engine's moment of hearing (`heardAtMs`). Audio in the extra slots, now **Media 2** and **Media 3**, is done in the code too (plan 18). Not yet tried on real hardware. |
 
@@ -84,7 +84,7 @@ it (see [`releasing.md`](releasing.md), *Before the first public release* and *A
 | ChamSys MagicQ cue export (CSV, imported with Import TC Timings) | Done in the code; the file layout was measured on MagicQ 1.9.8.3, and timecode from a live source has not yet been tried |
 | grandMA3 timecode export (XML, imported with Import Timecode; one Goto per cue) | Done in the code; the file layout was tried on grandMA3 onPC 2.5.1.1 |
 | grandMA2 timecode export (XML: a sequence and a timecode per track, imported with Import At Sequence and Import At Timecode) | Done in the code; tried on grandMA2 onPC 3.9.63.11 with its own clock; timecode from an outside source not tried |
-| ETC Eos: event lists sent over OSC on TCP 3037, from the Export Cues dialog; cues are not recorded | Done in the code; the event lists were tried on ETCnomad 3.3.11.29 on Windows; not yet tried on an Eos console |
+| ETC Eos: event lists sent over OSC on TCP 3037, from the Export Cues dialog; cues are not recorded | Done in the code; the event lists were tried on ETCnomad 3.3.11.29 on Windows, where MTC from Cuebo over loopMIDI fired the events once the list's Type was set to MIDI by hand; not yet tried on an Eos console |
 | Hog 4 and Avolites. The order depends on which consoles are at hand to test with. | Not started |
 | Reaper markers | Done in the code; the file layout has not yet been tried on REAPER itself |
 | XML import from grandMA2, grandMA3 and Hog 4 | grandMA3 done in the code (a timecode it exported, through Import Cues…; the reading was tried on files from grandMA3 onPC 2.5.1.1); grandMA2 done in the code (a timecode it exported, with an optional sequence file for the cue numbers; tried on files from grandMA2 onPC 3.9.63.11); Hog 4 not started |
@@ -157,7 +157,10 @@ Left out on purpose, unless the project owner changes their mind:
 Things that need the project owner or real hardware before they can be settled:
 
 - The three probe reports from real Windows and Mac machines.
-- The app has not yet been operated by hand on Windows or macOS. In particular, the
+- On Windows, parts of the app have been operated in trials, through screen automation:
+  adding tracks and cues, sending event lists to ETCnomad, sending MTC and opening an MTC
+  input over loopMIDI, and exporting audio files with LTC and reading them back. The app
+  has not yet been operated by hand on macOS. In particular, the
   macOS *Quit* fix and the menu shortcuts are untested there, and so are Cmd+Option+L,
   Cmd+Option+P and Cmd+C, V, A, Z, which the macOS menu may take before the page does.
 - Cues, import, export, templates and backups were tried by hand in a browser page; the
@@ -171,4 +174,3 @@ Things that need the project owner or real hardware before they can be settled:
 - Timecode in, OSC with a real console, the second and third audio device, and video on
   each system are in the code and in the [hardware checklist](hardware-checklist.md); none of
   that has been run on real hardware yet.
-- Which console to support first in Phase 2.
