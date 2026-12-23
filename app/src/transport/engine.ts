@@ -85,7 +85,8 @@ export function createEngineTransport(
   // the engine itself and on a load with no next track: the engine keeps the old next track's
   // music until a next command says there is none.
   let sent: { next: EngineTrack | null; endAction: EndOfTrack } | null = null;
-  let anchor = { positionSamples: 0, at: 0 };
+  // The playhead passes `positionSamples` at `at`, and until then waits at `from` at least.
+  let anchor = { positionSamples: 0, at: 0, from: 0 };
   // The engine's last word on when a position is heard. Every position shown, guessed or held,
   // is paired with the moment this line gives it, so the video reads one consistent clock.
   let heard: { positionSamples: number; atMs: number } | null = null;
@@ -123,15 +124,36 @@ export function createEngineTransport(
     return seq;
   };
   const anchorAt = (positionSamples: number) => {
-    anchor = { positionSamples, at: now() };
+    anchor = { positionSamples, at: now(), from: positionSamples };
   };
   // Held at the end: the engine says when playback stops.
   const guess = () =>
     holdAt ??
     Math.min(
-      anchor.positionSamples + Math.round(((now() - anchor.at) * state.sampleRate) / 1000),
+      Math.max(
+        anchor.from,
+        anchor.positionSamples + Math.round(((now() - anchor.at) * state.sampleRate) / 1000),
+      ),
       last(),
     );
+
+  const waitMs = ({ status, heardAtMs }: EngineTransportState) =>
+    status === "playing" ? Math.max(0, (heardAtMs ?? 0) - Date.now()) : 0;
+  /** Where the line of `event` is now: before its position while that is not heard yet. */
+  const dueNow = (event: EngineTransportState) =>
+    event.positionSamples - Math.round((waitMs(event) * state.sampleRate) / 1000);
+  /**
+   * Goes on by `event`; returns where the playhead is. What played before may sound until then,
+   * so a playhead not yet at the new position neither jumps to it nor goes back.
+   */
+  const goOnBy = (event: EngineTransportState) => {
+    const from =
+      state.status === "playing"
+        ? Math.min(Math.max(guess(), dueNow(event)), event.positionSamples)
+        : event.positionSamples;
+    anchor = { positionSamples: event.positionSamples, at: now() + waitMs(event), from };
+    return from;
+  };
 
   // A play the engine holds until the music is prepared is a play still starting.
   const shownStatus = (event: EngineTransportState): TransportState["status"] => {
@@ -153,6 +175,7 @@ export function createEngineTransport(
     pauseSeq = null;
     startedFrom = event.positionSamples;
     anchorAt(event.positionSamples);
+    anchor.at += waitMs(event);
     hear(event);
     set({
       status: shownStatus(event),
@@ -173,11 +196,11 @@ export function createEngineTransport(
       else set({ driver });
       return;
     }
+    const positionSamples = goOnBy(event);
     holdAt = null;
     pauseSeq = null;
-    anchorAt(event.positionSamples);
     hear(event);
-    set({ status: event.status, positionSamples: event.positionSamples, driver });
+    set({ status: event.status, positionSamples, driver });
   };
 
   const onEvent = (event: EngineTransportState) => {
@@ -203,18 +226,17 @@ export function createEngineTransport(
         set({ status: "playing", positionSamples: holdAt });
         return;
       }
+      const positionSamples = goOnBy(event);
       holdAt = null;
-      anchorAt(event.positionSamples);
-      set({ status: "playing", positionSamples: event.positionSamples });
+      set({ status: "playing", positionSamples });
       return;
     }
     if (event.status !== "playing") holdAt = null;
     if (event.status === "playing") {
       // Corrections under 10 ms are left alone, so the playhead neither shakes nor steps back.
-      const off = Math.abs(event.positionSamples - guess());
+      const off = Math.abs(dueNow(event) - guess());
       if (changed || off > state.sampleRate / 100) {
-        anchorAt(event.positionSamples);
-        set({ status: "playing", positionSamples: event.positionSamples });
+        set({ status: "playing", positionSamples: goOnBy(event) });
       } else {
         set({});
       }

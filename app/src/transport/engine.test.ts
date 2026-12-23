@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   type AudioPort,
   DEFAULT_SETTINGS,
@@ -889,6 +889,66 @@ test("the playhead follows a chase that moves it while it stands, with no new se
   fake.emit({ seq: 0, status: "paused", positionSamples: 4800, driver: "app" });
   fake.transport.play();
   expect(fake.transport.getState()).toMatchObject({ status: "starting", positionSamples: 4800 });
+});
+
+describe.each(["chase", "app"] as const)("a position not heard yet, driven by %s", (driver) => {
+  beforeEach(() => {
+    vi.spyOn(Date, "now").mockImplementation(() => 1_000_000 + clock);
+  });
+  afterEach(() => {
+    vi.mocked(Date.now).mockRestore();
+  });
+
+  const playing = () => {
+    const fake = setup();
+    fake.transport.seek(0);
+    fake.transport.play();
+    fake.emit({ status: "playing", positionSamples: 4800, driver, heardAtMs: 1_000_000 });
+    return fake;
+  };
+
+  test("the playhead waits there from the first play on", () => {
+    const fake = setup();
+    fake.transport.seek(4800);
+    fake.transport.play();
+    fake.emit({ status: "playing", positionSamples: 4800, driver, heardAtMs: 1_000_100 });
+    for (clock = 0; clock <= 100; clock += 10) {
+      fake.transport.tick();
+      expect(fake.transport.getState().positionSamples).toBe(4800);
+    }
+    clock = 150;
+    fake.transport.tick();
+    expect(fake.transport.getState().positionSamples).toBe(7200);
+  });
+
+  test.each([7200, 9600])("it stands with the device until %s is heard, never back", (at) => {
+    const fake = playing();
+    // Every report tells the place the music comes back at, and when.
+    const seen: number[] = [];
+    for (clock = 50; clock <= 300; clock += 10) {
+      if (clock < 250 && clock % 50 === 0) {
+        fake.emit({ status: "playing", positionSamples: at, driver, heardAtMs: 1_000_250 });
+      }
+      fake.transport.tick();
+      seen.push(fake.transport.getState().positionSamples);
+    }
+    expect(seen).toEqual([...seen].sort((a, b) => a - b));
+    expect(seen.slice(0, 15)).toEqual(Array(15).fill(7200));
+    expect(seen[20]).toBe(at);
+    expect(seen.at(-1)).toBe(at + 2400);
+  });
+
+  test("the playhead goes on evenly past a report of what is rendered, not heard yet", () => {
+    const fake = playing();
+    for (clock = 10; clock <= 200; clock += 10) {
+      // As after a change that moves no music, with 100 ms of latency.
+      if (clock === 50) {
+        fake.emit({ status: "playing", positionSamples: 12000, driver, heardAtMs: 1_000_150 });
+      }
+      fake.transport.tick();
+      expect(fake.transport.getState().positionSamples).toBe(4800 + clock * 48);
+    }
+  });
 });
 
 const savedMode = () => useSettings.getState().settings.timecodeIn.mode;

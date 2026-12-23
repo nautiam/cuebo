@@ -20,7 +20,15 @@ export interface VideoClockInput {
   receivedAtMs: number;
 }
 
-export type VideoTarget = { kind: "black" } | { kind: "frame"; seconds: number; playing: boolean };
+export type VideoTarget =
+  | { kind: "black" }
+  | {
+      kind: "frame";
+      seconds: number;
+      playing: boolean;
+      /** Where the music comes in, while that is not heard yet: `seconds` is still before it. */
+      comesInAt?: number;
+    };
 
 export interface VideoStep {
   seek?: number;
@@ -59,8 +67,15 @@ export function videoTarget(
   if (videoSeconds !== null && seconds >= videoSeconds) {
     return { kind: "frame", seconds: videoSeconds - LAST_FRAME_MARGIN, playing: false };
   }
-  const ended = music >= trackSeconds;
-  return { kind: "frame", seconds, playing: state.status === "playing" && !ended };
+  const playing = state.status === "playing" && music < trackSeconds;
+  return {
+    kind: "frame",
+    seconds,
+    playing,
+    ...(playing && music < heard
+      ? { comesInAt: Math.min(heard, trackSeconds) - offsetSeconds }
+      : {}),
+  };
 }
 
 /** What to do to the video element so that it follows `target`; pure, the caller keeps `streak`. */
@@ -79,11 +94,16 @@ export function correction(
       streak: 0,
     };
   }
+  // Ahead of music that stands or has yet to begin, it waits for it: going back would show.
+  const waits =
+    currentTime > target.seconds &&
+    currentTime <= (target.comesInAt ?? target.seconds) + DRIFT_SEEK_SECONDS;
+  if (paused && waits) return { streak: 0 };
   const start = paused ? { play: true } : {};
-  if (drift > DRIFT_SEEK_SECONDS) return { seek: target.seconds, ...start, streak: 0 };
-  if (drift >= DRIFT_TOLERATED_SECONDS) {
-    if (streak + 1 >= DRIFT_STREAK) return { seek: target.seconds, ...start, streak: 0 };
+  if (drift < DRIFT_TOLERATED_SECONDS) return { ...start, streak: 0 };
+  if (drift <= DRIFT_SEEK_SECONDS && streak + 1 < DRIFT_STREAK) {
     return { ...start, streak: streak + 1 };
   }
-  return { ...start, streak: 0 };
+  if (waits && target.comesInAt !== undefined) return { play: false, streak: 0 };
+  return { seek: target.seconds, ...start, streak: 0 };
 }
