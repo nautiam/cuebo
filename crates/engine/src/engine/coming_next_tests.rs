@@ -625,9 +625,7 @@ fn music_that_comes_with_a_seek_on_its_way_is_read_from_where_it_goes() {
     assert_read_at(72_000, &stream);
 }
 
-#[test]
-fn slot_2_that_comes_with_a_seek_on_its_way_is_read_from_where_it_goes() {
-    let (mut control, _renderer) = switched_into_b(EndAction::PlayNext, true);
+fn slot_2_decoding(control: &mut Control) {
     control.report();
     let b = control.spec.as_mut().unwrap();
     b.aux[0] = Some(AuxSpec {
@@ -637,8 +635,30 @@ fn slot_2_that_comes_with_a_seek_on_its_way_is_read_from_where_it_goes() {
     let mut aux = Aux::new("aux.wav".into(), 48_000);
     aux.loading = loading(8, b);
     control.aux[0] = Some(aux);
+}
+
+#[test]
+fn slot_2_that_comes_with_a_seek_on_its_way_is_read_from_where_it_goes() {
+    let (mut control, _renderer) = switched_into_b(EndAction::PlayNext, true);
+    slot_2_decoding(&mut control);
     control.handle(Message::Seek(3, 72_000, 1));
     let stream = streamed(&control);
     control.loaded(8, Ok((Music::Stream(stream.clone()), STREAMED)));
     assert_read_at(72_000, &stream);
+}
+
+#[test]
+fn slot_2_moved_with_a_seek_on_its_way_is_read_from_where_it_goes() {
+    let (mut control, _renderer) = switched_into_b(EndAction::PlayNext, true);
+    slot_2_decoding(&mut control);
+    let stream = streamed(&control);
+    control.loaded(8, Ok((Music::Stream(stream.clone()), STREAMED)));
+    control.handle(Message::Seek(3, 72_000, 1));
+    let slot_2 = SlotMix {
+        offset_samples: 36_000,
+        ..SlotMix::default()
+    };
+    let id = control.spec.as_ref().unwrap().id.clone();
+    control.set_slot_mix(&id, [SlotMix::default(), slot_2, SlotMix::default()], 1);
+    assert_read_at(36_000, &stream);
 }

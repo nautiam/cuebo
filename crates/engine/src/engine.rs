@@ -5794,7 +5794,7 @@ impl Control {
         let mix = engine_mix(spec, self.engine_rate);
         // A slot moved far plays where nothing was read ahead: its blocks there come first.
         let applied = self.link.shared.read();
-        let position = applied.snapshot.position;
+        let position = self.place(&applied);
         let moved: Vec<(Arc<BlockStream>, i64)> = before
             .into_iter()
             .zip(self.aux_streams())
