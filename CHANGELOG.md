@@ -133,8 +133,8 @@ builds of `main` come from CI.
   move of the playhead made right before Chase was turned on.
 - Play and Pause pressed after dragging the playhead or a volume no longer wait for every step of
   the drag to reach the engine, only for the last one.
-- A move of the playhead made just as the music of the next track is ready no longer leaves a
-  short silence at the new place.
+- A move of the playhead made just as the music of the next track, or of Media 2 or 3, is ready no
+  longer leaves a short silence at the new place. Nor does moving Media 2 or 3 right after it.
 - Changing a track just as the next one begins (its offset, frame rate, pre-roll, LTC channel,
   music or Media 2/3 file) no longer stops the music or goes back to the track before.
 - An A–B loop shorter than half a second sends its cues over OSC each round. Before, they went out

@@ -5819,7 +5819,7 @@ impl Control {
         let mix = engine_mix(spec, self.engine_rate);
         // A slot moved far plays where nothing was read ahead: its blocks there come first.
         let applied = self.link.shared.read();
-        let position = applied.snapshot.position;
+        let position = self.place(&applied);
         let moved: Vec<(Arc<BlockStream>, i64)> = before
             .into_iter()
             .zip(self.aux_streams())
@@ -5915,9 +5915,7 @@ impl Control {
         let track = self.loaded_track(&spec, &view, self.main_media(&spec), aux_music(&self.aux));
         let loads = self.current;
         let applied = self.link.shared.read();
-        if applied.loads == loads {
-            self.read_aux_from(applied.snapshot.position);
-        }
+        self.read_aux_from(self.place(&applied));
         self.send(Command::Attach {
             loads,
             track: Arc::new(track),
@@ -5934,6 +5932,21 @@ impl Control {
         }
     }
 
+    /// Where the current track is, or goes once the core has taken what was sent.
+    fn place(&self, applied: &Applied) -> i64 {
+        match self.seek {
+            // On its way still: the snapshot is from before it.
+            Some((number, engine, _))
+                if number == self.current && applied.commands < self.seek_sent =>
+            {
+                engine
+            }
+            _ if applied.loads == self.current => applied.snapshot.position,
+            Some((number, engine, _)) if number == self.current => engine,
+            _ => 0,
+        }
+    }
+
     fn runs_current(&self, applied: &Applied) -> bool {
         self.attaching(applied)
             || (applied.loads == self.current && applied.snapshot.status == Status::Playing)
@@ -5945,15 +5958,7 @@ impl Control {
             return;
         };
         let loads = self.current;
-        let at = match self.seek {
-            // On its way still: the snapshot is from before it.
-            Some((number, engine, _)) if number == loads && applied.commands < self.seek_sent => {
-                engine
-            }
-            _ if applied.loads == loads => applied.snapshot.position,
-            Some((number, engine, _)) if number == loads => engine,
-            _ => 0,
-        };
+        let at = self.place(&applied);
         if let Music::Stream(stream) = &media {
             stream.pin(Some(at));
             stream.set_playhead(at);
