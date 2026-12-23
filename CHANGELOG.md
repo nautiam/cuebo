@@ -88,6 +88,9 @@ builds of `main` come from CI.
 - Commands to the player always take effect in the order they were given. Before, a Play right
   after a Pause, from OSC for example, could reach the player first: Cuebo then stood still
   while its window showed it playing. The same held for a seek, a loop or a change of track.
+- The transport, volume and loop states sent over OSC go out in the order they came about, and
+  the last edit of the cues is the one whose OSC messages are sent: before, an older one could
+  arrive last and stay.
 - Pause pressed just as the next track begins, while its music is still being prepared, holds
   there: before, the track could start again from its beginning and play once the music came.
 - Copying cues with an Alt/Option-drag shows only the copies that will be made, and

@@ -428,7 +428,7 @@ const camel = (name: string) =>
 function calls(): Map<string, string[]> {
   const found = new Map<string, string[]>();
   for (const [, name, args] of source("./tauri.ts").matchAll(
-    /\b(?:call|callInOrder|send|ask|sendProject)(?:<[^>]*>)?\("(\w+)"(?:, \{([^}]*)\})?/g,
+    /\b(?:call|callInOrder|callOsc|send|ask|sendProject)(?:<[^>]*>)?\("(\w+)"(?:, \{([^}]*)\})?/g,
   )) {
     const keys = (args ?? "")
       .split(",")
@@ -781,6 +781,51 @@ test("commands to the engine go one at a time, in the order they were given", as
     await shell.answer();
   }
   await Promise.all([loop, mix]);
+});
+
+test("what goes out over OSC goes one at a time, in the order it was given", async () => {
+  const audio = audioPort();
+  const shell = heldShell();
+  const status = { playing: true, volume: 128, chasing: false };
+  const given = [
+    audio.sendStatus(status),
+    audio.sendStatus({ ...status, playing: false }),
+    audio.sendLoopState({ on: true, startSeconds: 1, endSeconds: 2 }),
+    audio.setOscEvents("t1", []),
+  ];
+  const order = ["osc_send_status", "osc_send_status", "osc_send_loop_state", "osc_set_events"];
+  for (let sent = 1; sent <= order.length; sent++) {
+    await settle();
+    expect(shell.sent()).toEqual(order.slice(0, sent));
+    await shell.answer();
+  }
+  expect(invoke).toHaveBeenNthCalledWith(1, "osc_send_status", { status });
+  await Promise.all(given);
+});
+
+test("an OSC command that fails reaches its caller and lets the next one go", async () => {
+  const audio = audioPort();
+  const shell = heldShell();
+  const refused = audio.sendLoopState({ on: true, startSeconds: 2, endSeconds: 1 });
+  const heard = expect(refused).rejects.toEqual({ code: "io", message: "no loop" });
+  const events = audio.setOscEvents("t1", []);
+  await shell.answer("no loop");
+  await heard;
+  expect(shell.sent()).toEqual(["osc_send_loop_state", "osc_set_events"]);
+  await shell.answer();
+  await events;
+});
+
+test("a pause does not wait for the messages of a track", async () => {
+  const audio = audioPort();
+  const shell = heldShell();
+  const events = audio.setOscEvents("t1", []);
+  audio.pause(1);
+  await settle();
+  expect(shell.sent()).toEqual(["osc_set_events", "transport_pause"]);
+  await shell.answer();
+  await shell.answer();
+  await events;
 });
 
 test("a transport command that fails is logged, not thrown", async () => {
