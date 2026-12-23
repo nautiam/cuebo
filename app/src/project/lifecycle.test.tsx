@@ -497,8 +497,11 @@ test.each<[BackendErrorCode, string]>([
   expect(useSettings.getState().settings.recentProjects).toEqual(["/shows/a.cuebo"]);
 });
 
-/** Saves /shows/a.cuebo, holding the write until `change` has replaced the document. */
-async function saveFinishingAfter(change: (lifecycle: Lifecycle) => Promise<boolean>) {
+/** Saves /shows/a.cuebo, or as `copy`, holding the write until `change` has replaced the document. */
+async function saveFinishingAfter(
+  change: (lifecycle: Lifecycle) => Promise<boolean>,
+  copy?: string,
+) {
   const backend = new MemoryBackend();
   backend.seedProject("/shows/a.cuebo", sampleProject([null]));
   backend.seedProject("/shows/b.cuebo", sampleProject([null, null]));
@@ -509,7 +512,8 @@ async function saveFinishingAfter(change: (lifecycle: Lifecycle) => Promise<bool
   vi.spyOn(backend, "saveProject").mockImplementationOnce(
     (...args) => new Promise((resolve) => (finish = () => resolve(write(...args)))),
   );
-  const saved = services.lifecycle.save();
+  if (copy) backend.queuePick(copy);
+  const saved = copy ? services.lifecycle.saveAs() : services.lifecycle.save();
   await act(() => change(services.lifecycle));
   if (useSession.getState().screen === "project") edit();
   await act(async () => {
@@ -538,6 +542,34 @@ test.each<[string, (lifecycle: Lifecycle) => Promise<boolean>]>([
 ])("a save that ends after %s took its place gives it no path", async (_, change) => {
   await saveFinishingAfter(change);
   expect(useSession.getState().path).toBeNull();
+});
+
+test("a Save As that ends after another project opened is still a recent project", async () => {
+  const { backend } = await saveFinishingAfter(
+    (lifecycle) => lifecycle.openProject("/shows/b.cuebo"),
+    "/shows/copy.cuebo",
+  );
+  expect((await backend.loadSettings()).recentProjects).toEqual([
+    "/shows/b.cuebo",
+    "/shows/copy.cuebo",
+    "/shows/a.cuebo",
+  ]);
+  expect(useSession.getState().path).toBe("/shows/b.cuebo");
+  expect(useDocument.getState().dirty).toBe(true);
+  expect(backend.title).toBe("• b.cuebo — Cuebo");
+});
+
+test("a Save As that ends after a new project took its place is a recent project", async () => {
+  const { backend } = await saveFinishingAfter(
+    (lifecycle) => lifecycle.newProject(),
+    "/shows/copy.cuebo",
+  );
+  expect((await backend.loadSettings()).recentProjects).toEqual([
+    "/shows/copy.cuebo",
+    "/shows/a.cuebo",
+  ]);
+  expect(useSession.getState().path).toBeNull();
+  expect(backend.title).toBe("• Untitled — Cuebo");
 });
 
 test("a recent project that no longer exists can be removed from the list", async () => {

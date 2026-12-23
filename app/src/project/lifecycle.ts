@@ -81,9 +81,11 @@ export function createLifecycle(backend: Backend) {
     };
   }
 
-  const addRecent = (path: string) => {
-    const others = useSettings.getState().settings.recentProjects.filter((p) => p !== path);
-    return updateSettings({ recentProjects: [path, ...others].slice(0, MAX_RECENT) });
+  const addRecent = (...paths: string[]) => {
+    const others = useSettings
+      .getState()
+      .settings.recentProjects.filter((path) => !paths.includes(path));
+    return updateSettings({ recentProjects: [...paths, ...others].slice(0, MAX_RECENT) });
   };
 
   // `changed` is thrown, not shown: only the caller knows if someone is there to answer.
@@ -104,7 +106,12 @@ export function createLifecycle(backend: Backend) {
         if ((mode === "create" && code === "exists") || code === "changed") throw reason;
         return fail("save", path, reason);
       }
-      if (written !== generation) return true;
+      if (written !== generation) {
+        // The project open by now stays the newest.
+        const open = useSession.getState().path;
+        await (open === null || open === path ? addRecent(path) : addRecent(open, path));
+        return true;
+      }
       // Edits made while the file was being written stay unsaved.
       useDocument.getState().markSaved(document);
       useSession.setState({ path, stamp, backupOf: null, backupBase: null, notice: null });
