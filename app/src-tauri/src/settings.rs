@@ -398,8 +398,10 @@ pub struct Mtc {
 pub enum ArtnetMode {
     Unicast,
     #[default]
-    #[serde(other)]
     Broadcast,
+    // A mode from a newer Cuebo: repaired to Art-Net off, never sent where nobody chose.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1064,6 +1066,10 @@ impl Settings {
         short_name(&mut timecode.mtc.port);
         offset_in_range(&mut timecode.mtc.offset_frames);
         let artnet = &mut timecode.artnet;
+        if artnet.mode == ArtnetMode::Unknown {
+            artnet.mode = ArtnetMode::Broadcast;
+            artnet.enabled = false;
+        }
         short_name(&mut artnet.interface);
         offset_in_range(&mut artnet.offset_frames);
         if artnet.address.chars().count() > MAX_ADDRESS_CHARS {
@@ -2176,8 +2182,30 @@ mod tests {
             Some("Space")
         );
         assert_eq!(settings.timecode.ltc.level_db, -12.0);
-        assert!(settings.timecode.artnet.enabled);
-        assert_eq!(settings.timecode.artnet.mode, ArtnetMode::Broadcast);
+    }
+
+    #[test]
+    fn an_art_net_mode_from_a_newer_cuebo_turns_art_net_off() {
+        let (settings, dir) = load_text(
+            r#"{ "timecode": { "ltc": { "levelDb": -12 },
+                 "artnet": { "enabled": true, "interface": "eth0", "mode": "multicast",
+                             "address": "10.0.0.20", "offsetFrames": 3 } } }"#,
+        );
+        let kept = Artnet {
+            enabled: false,
+            interface: Some("eth0".into()),
+            mode: ArtnetMode::Broadcast,
+            address: "10.0.0.20".into(),
+            offset_frames: 3,
+        };
+        assert_eq!(settings.timecode.artnet, kept);
+        assert_eq!(settings.timecode.ltc.level_db, -12.0);
+        save(dir.path(), &settings).unwrap();
+        assert_eq!(load(dir.path()).timecode.artnet, kept);
+
+        let (older, _dir) = load_text(r#"{ "timecode": { "artnet": { "enabled": true } } }"#);
+        assert!(older.timecode.artnet.enabled);
+        assert_eq!(older.timecode.artnet.mode, ArtnetMode::Broadcast);
     }
 
     #[test]
