@@ -124,10 +124,15 @@ fn a_chase_seek_for_the_track_before_is_put_right_in_the_next_and_teaches_no_lea
         let off = (now.position as f64 - 480.0 - timecode) / 1_920.0;
         assert_eq!(now.status, Status::Playing, "{end:?}");
         assert!(off.abs() < 2.0, "{end:?}: {off} frames off");
+        // As a device plays: what a thread that woke late left out would be learnt as lead.
+        let mut rendered = Instant::now();
         for _ in 0..40 {
             thread::sleep(Duration::from_millis(10));
             control.tick();
-            render(&control, &mut renderer);
+            while rendered.elapsed() >= Duration::from_millis(10) {
+                render(&control, &mut renderer);
+                rendered += Duration::from_millis(10);
+            }
         }
         let chase = control.chase.as_ref().unwrap();
         assert!(chase.learnt && chase.lead < 0.15, "{end:?}: {}", chase.lead);
