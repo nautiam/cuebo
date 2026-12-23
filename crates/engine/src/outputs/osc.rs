@@ -542,8 +542,24 @@ mod tests {
         Sent(u8),
     }
 
-    /// The marks sent of `before`, fed as `after` while a cue of it is due but not sent yet.
-    fn marks_fed_while_due(before: OscTrack, after: OscTrack, fed_as: FedAs) -> Vec<u8> {
+    /// What was sent once there are `count`: a machine that holds the sender only delays them.
+    fn once_sent(sent: &Mutex<Vec<u8>>, count: usize) -> Vec<u8> {
+        let asked = Instant::now();
+        while sent.lock().unwrap().len() < count && asked.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let sent = sent.lock().unwrap().clone();
+        sent
+    }
+
+    /// The marks sent of `before`, fed as `after` while a cue of it is due but not sent yet, once
+    /// there are `count`; and the most the machine held the sender back by then.
+    fn marks_fed_while_due(
+        before: OscTrack,
+        after: OscTrack,
+        fed_as: FedAs,
+        count: usize,
+    ) -> (Vec<u8>, Duration) {
         let epoch = Instant::now();
         let ms = Duration::from_millis;
         // Well ahead: a sender that starts late still sees all of it.
@@ -564,7 +580,7 @@ mod tests {
         // Weak: the last one dropped waits for the sender's thread.
         let this: Arc<OnceLock<Weak<TimecodeSender<OscTrack>>>> = Arc::default();
         let feed_edited = {
-            let this = this.clone();
+            let (this, edited) = (this.clone(), edited.clone());
             move || {
                 if let Some(feed) = edited.lock().unwrap().take() {
                     this.get().unwrap().upgrade().unwrap().feed(feed);
@@ -581,12 +597,15 @@ mod tests {
             }
             Ok(())
         });
+        let stalls = Arc::new(Mutex::new(Stalls::new(began..began + ms(400))));
+        let sleeping = stalls.clone();
         let wait = Box::new(move |wait: Duration| match fed_as {
             FedAs::WakesLateFor(due) if epoch.elapsed() + wait >= began + ms(due) => {
-                spin_sleep::sleep((began + ms(due + 1)).saturating_sub(epoch.elapsed()));
+                let late = (began + ms(due + 1)).saturating_sub(epoch.elapsed());
+                sleep_watched(&sleeping, epoch, late);
                 feed_edited();
             }
-            _ => spin_sleep::sleep(wait),
+            _ => sleep_watched(&sleeping, epoch, wait),
         });
         let sender =
             TimecodeSender::start_waiting::<OscSchedule>("test-osc", send, epoch, wait).unwrap();
@@ -594,9 +613,22 @@ mod tests {
         this.set(Arc::downgrade(&sender)).unwrap();
         sender.feed(feed(before));
         std::thread::sleep((began + ms(400)).saturating_sub(epoch.elapsed()));
+        let sent = once_sent(&sent, count);
+        // Not fed from now on: the sender's own thread may not be the one to drop it.
+        edited.lock().unwrap().take();
         drop(sender);
-        let sent = sent.lock().unwrap().clone();
-        sent
+        let held = stalls.lock().unwrap().worst();
+        (sent, held)
+    }
+
+    /// Held for long, the cue before is still to send as well when the cues change.
+    fn sends_three_fed_while_due(before: &OscTrack, after: &OscTrack, due_ms: u64) {
+        not_held_back(Duration::from_millis(20), || {
+            let late = FedAs::WakesLateFor(due_ms);
+            let (sent, held) = marks_fed_while_due(before.clone(), after.clone(), late, 3);
+            let seen = format!("fed {due_ms} ms in: {sent:?}");
+            (sent == [1, 2, 3], seen, held)
+        });
     }
 
     /// Marks 1 to 3 at 50, 100 and 150 ms.
@@ -609,24 +641,19 @@ mod tests {
         for offset_ms in [0, 100] {
             // One added behind the playhead stays unsent.
             let edited = [three_cues(), vec![event(4_560, 0, 9)]].concat();
-            let sent = marks_fed_while_due(
+            let (before, after) = (
                 track(three_cues(), &[offset_ms]),
                 track(edited, &[offset_ms]),
-                FedAs::WakesLateFor(100 + offset_ms as u64),
             );
-            assert_eq!(sent, [1, 2, 3], "offset {offset_ms}");
+            sends_three_fed_while_due(&before, &after, 100 + offset_ms as u64);
         }
     }
 
     #[test]
     fn a_cue_due_as_its_offset_changes_is_still_sent() {
         for (from, to) in [(100, 0), (0, 100), (0, -20)] {
-            let sent = marks_fed_while_due(
-                track(three_cues(), &[from]),
-                track(three_cues(), &[to]),
-                FedAs::WakesLateFor(100 + from as u64),
-            );
-            assert_eq!(sent, [1, 2, 3], "offset {from} to {to}");
+            let (before, after) = (track(three_cues(), &[from]), track(three_cues(), &[to]));
+            sends_three_fed_while_due(&before, &after, 100 + from as u64);
         }
     }
 
@@ -634,11 +661,8 @@ mod tests {
     fn cues_at_one_sample_are_all_sent_when_the_cues_change_between_them() {
         let events = || (1..=4).map(|k| event(4_800, u8::from(k > 2), k)).collect();
         let offsets = [0, 0];
-        let sent = marks_fed_while_due(
-            track(events(), &offsets),
-            track(events(), &offsets),
-            FedAs::Sent(1),
-        );
+        let (before, after) = (track(events(), &offsets), track(events(), &offsets));
+        let (sent, _) = marks_fed_while_due(before, after, FedAs::Sent(1), 4);
         assert_eq!(sent, [1, 2, 3, 4]);
     }
 
@@ -682,8 +706,9 @@ mod tests {
         sleep_until(410);
         map.rendered_until(600_000_000);
         sleep_until(500);
+        let sent = once_sent(&sent, 3);
         drop(sender);
-        assert_eq!(*sent.lock().unwrap(), [1, 2, 3]);
+        assert_eq!(sent, [1, 2, 3]);
     }
 
     /// When, which mark, and how long the sending thread had waited to run since it started.
