@@ -1,6 +1,7 @@
 //! OSC of the cues on the silent clock: each cue once, when it is heard.
 
 use std::any::Any;
+use std::cell::Cell;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -148,6 +149,8 @@ struct Show {
     sent: Sent,
     seq: u64,
     probe: Probe,
+    /// The most a sleep of `wait` ran over.
+    overslept: Cell<Duration>,
 }
 
 /// How much this machine oversleeps 1 ms while a test runs: one that stalls threads cannot show
@@ -214,7 +217,13 @@ impl Show {
             sent,
             seq: 0,
             probe: Probe::start(),
+            overslept: Cell::default(),
         }
+    }
+
+    /// The most a thread of this test was held back, as far as its sleeps show.
+    fn held(&mut self) -> Duration {
+        self.probe.worst() + self.overslept.get()
     }
 
     /// Two sends `ms` apart within 2 ms, and within what the sender waited to run where the
@@ -293,7 +302,10 @@ impl Show {
         let until = Instant::now() + WAIT;
         while !done(&self.engine.state()) {
             assert!(Instant::now() < until, "{:?}", self.engine.state());
-            sleep(Duration::from_millis(2));
+            let (asked, step) = (Instant::now(), Duration::from_millis(2));
+            sleep(step);
+            let over = asked.elapsed().saturating_sub(step);
+            self.overslept.set(self.overslept.get().max(over));
         }
     }
 
@@ -1125,11 +1137,37 @@ fn mtc_runs_on_through_the_end_of_a_on_a_device_that_renders_far_ahead() {
     });
 }
 
+/// `what` came `late` for what it checks: by the machine if without the time it `held` this
+/// thread and the device's it would have come within `most`.
+fn too_late(what: &str, late: Duration, held: Duration, most: Duration) -> Timing {
+    let why = format!("{what} {late:?} after A's cue, held back {held:?}");
+    if late.saturating_sub(held) <= most {
+        Timing::Stalled(why)
+    } else {
+        Timing::Unseen(why)
+    }
+}
+
+/// How late the first buffer after `asked` was rendered, on a device that renders `ahead` samples
+/// before it is heard.
+fn next_render_late(asked: Instant, ahead: u64, starts: &Starts, rendered: &Starts) -> Duration {
+    let ahead = Duration::from_nanos(ahead * 1_000_000_000 / u64::from(SR));
+    let (starts, rendered) = (starts.lock().unwrap(), rendered.lock().unwrap());
+    let next = starts
+        .iter()
+        .zip(rendered.iter())
+        .find(|(_, at)| **at > asked);
+    next.map_or(Duration::ZERO, |(start, at)| {
+        at.saturating_duration_since(*start - ahead)
+    })
+}
+
 /// Loaded by the app before the switch into it is rendered, B is a new load, not that switch.
 #[test]
 fn loading_the_next_track_itself_drops_the_rest_of_a() {
     timed(|| {
-        let mut show = Show::on(on_big_buffers(BUFFER, 8_192).0, &[0], vec![], false);
+        let (engine, starts, rendered, _) = on_big_buffers_with(BUFFER, 8_192, |_| {});
+        let mut show = Show::on(engine, &[0], vec![], false);
         show.engine
             .set_osc_events("a", vec![cue(0.2, 0, 5), cue(0.4, 0, 1)]);
         show.engine.set_osc_events("b", vec![cue(0.0, 0, 2)]);
@@ -1142,6 +1180,7 @@ fn loading_the_next_track_itself_drops_the_rest_of_a() {
         show.wait_sent(1);
         show.seq += 1;
         let seq = show.seq;
+        let asked = Instant::now();
         show.engine.load(seq, Some(track("b", "b.wav", 30.0)));
         show.wait(|state| state.seq >= seq);
         let loaded = Instant::now();
@@ -1153,8 +1192,13 @@ fn loading_the_next_track_itself_drops_the_rest_of_a() {
         }
         // Fed to the sender by then, the load comes before A's cue at 0.4 s is due, 200 ms later.
         let late = loaded.duration_since(show.when(5).at);
-        if late > Duration::from_millis(190) {
-            return vec![Timing::Unseen(format!("B loaded {late:?} after A's 0.2 s"))];
+        let most = Duration::from_millis(190);
+        if late > most {
+            // The load is taken by the next buffer, and told by the control thread.
+            let held = asked.duration_since(show.when(5).at)
+                + next_render_late(asked, 8_192, &starts, &rendered)
+                + show.held();
+            return vec![too_late("B loaded", late, held, most)];
         }
         let marks = show.marks();
         if marks != [5, 2] {
@@ -1181,6 +1225,7 @@ fn a_new_load_before_the_switch_is_heard_drops_the_rest_of_a() {
         show.play();
         // Rendered at least 170 ms ahead, the switch to B is fed once 0.15 s of A is heard.
         show.wait_sent(1);
+        let asked = Instant::now();
         show.seq += 1;
         show.engine.load(show.seq, Some(track("c", "b.wav", 30.0)));
         show.wait(|state| state.track_id.as_deref() == Some("c"));
@@ -1202,10 +1247,10 @@ fn a_new_load_before_the_switch_is_heard_drops_the_rest_of_a() {
             .contains(&5)
             .then(|| loaded.duration_since(show.when(5).at));
         // A's cue at 0.27 s is heard 120 ms after the one at 0.15 s.
-        if let Some(late) = late.filter(|late| *late > Duration::from_millis(110)) {
-            return vec![Timing::Unseen(format!(
-                "C loaded {late:?} after A's 0.15 s"
-            ))];
+        let most = Duration::from_millis(110);
+        if let Some(late) = late.filter(|late| *late > most) {
+            let held = asked.duration_since(show.when(5).at) + show.held();
+            return vec![too_late("C loaded", late, held, most)];
         }
         if marks != [5, 4] {
             return vec![Timing::Off(format!("sent {marks:?}"))];
@@ -1621,7 +1666,10 @@ fn a_load_of_the_next_track_just_cleared_drops_the_rest_of_a() {
         // Heard at least 170 ms after it is loaded, the load would leave A's cue at 0.4 s due.
         let late = loaded.duration_since(show.when(5).at);
         if late > Duration::from_millis(80) {
-            return vec![Timing::Unseen(format!("B loaded {late:?} after A's 0.3 s"))];
+            // Nothing but this thread's own sleeps comes between.
+            return vec![Timing::Stalled(format!(
+                "B loaded {late:?} after A's 0.3 s"
+            ))];
         }
         let marks = show.marks();
         if marks != [5] {

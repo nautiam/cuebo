@@ -1,6 +1,5 @@
 //! What is due in the last milliseconds before a break, which the sender reads ahead of.
 
-use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -11,7 +10,7 @@ use super::artnet::ArtnetSchedule;
 use super::mtc::{MtcMessage, MtcSchedule};
 use super::osc::{OscEvent, OscPacket, OscSchedule, OscTrack};
 use super::sender::{Feed, Schedule, TimecodeSender, Timecoded};
-use super::stalls::waited_to_run;
+use super::stalls::{not_held_back, sleep_watched, Stalls, HELD};
 use crate::timemap::{Anchor, TimeMap};
 
 const SR: u32 = 48_000;
@@ -51,49 +50,10 @@ struct Scene<S: Schedule> {
     rendered_past: Option<u64>,
 }
 
-/// The most the sender was held back near what a test times: a sleep woken late, or a wait to run.
-struct Stalls {
-    near: std::ops::Range<Duration>,
-    /// When it was last seen running, and how long it had waited to run by then.
-    seen: Option<(Duration, Option<Duration>)>,
-    worst: Duration,
-}
-
-impl Stalls {
-    /// `timed`: in ms from the break, the first and last packets a test times.
-    fn new(broken: u64, timed: (i64, i64)) -> Self {
-        let at = |ms: i64| Duration::from_nanos(broken.saturating_add_signed(ms * 1_000_000));
-        Stalls {
-            near: at(timed.0.min(0) - 10)..at(timed.1.max(0) + 5),
-            seen: None,
-            worst: Duration::ZERO,
-        }
-    }
-
-    fn most(&mut self, late: Duration) {
-        self.worst = self.worst.max(late);
-    }
-
-    fn awake(&mut self, now: Duration) {
-        let queued = waited_to_run();
-        if let Some((last, before)) = self.seen.replace((now, queued)) {
-            if last < self.near.end && now > self.near.start {
-                // Untold, all the time since: more than it was held back if it idled.
-                self.most(
-                    queued
-                        .zip(before)
-                        .map_or(now - last, |(now, last)| now - last),
-                );
-            }
-        }
-    }
-
-    fn slept(&mut self, asked: Duration, woke: Duration, queued: Option<Duration>) {
-        if asked < self.near.end && woke > self.near.start {
-            self.most(woke.saturating_sub(asked));
-        }
-        self.seen = Some((woke, queued));
-    }
+/// `timed`: in ms from the break, the first and last packets a test times.
+fn stalls_near(broken: u64, timed: (i64, i64)) -> Stalls {
+    let at = |ms: i64| Duration::from_nanos(broken.saturating_add_signed(ms * 1_000_000));
+    Stalls::new(at(timed.0.min(0) - 10)..at(timed.1.max(0) + 5))
 }
 
 /// When in ns from the break, and the packet.
@@ -157,7 +117,7 @@ impl<S: Schedule> Scene<S> {
         let began = 30_000_000;
         let broken = began + self.broken_at;
         let sent: Arc<Mutex<Vec<Sent>>> = Arc::default();
-        let stalls = Arc::new(Mutex::new(Stalls::new(broken, timed)));
+        let stalls = Arc::new(Mutex::new(stalls_near(broken, timed)));
         let (record, sending) = (sent.clone(), stalls.clone());
         let send = Box::new(move |packet: &S::Packet| {
             sending.lock().unwrap().awake(epoch.elapsed());
@@ -172,14 +132,9 @@ impl<S: Schedule> Scene<S> {
         });
         let wait = Box::new(move |wait: Duration| {
             let start = epoch.elapsed();
-            sleeping.lock().unwrap().awake(start);
             let held = held.take_if(|held| start + wait > held.start);
             let wait = held.map_or(wait, |held| held.end.saturating_sub(start));
-            spin_sleep::sleep(wait);
-            let queued = waited_to_run();
-            // Read last: what holds it back from the sleep's end on is counted as late.
-            let woke = epoch.elapsed();
-            sleeping.lock().unwrap().slept(start + wait, woke, queued);
+            sleep_watched(&sleeping, epoch, wait);
         });
         let sender = TimecodeSender::start_waiting::<S>("test", send, epoch, wait).unwrap();
         let map = Arc::new(TimeMap::default());
@@ -257,7 +212,7 @@ impl<S: Schedule> Scene<S> {
         thread::sleep(Duration::from_nanos(after));
         drop(sender);
         let sent = std::mem::take(&mut *sent.lock().unwrap());
-        let stalled = stalls.lock().unwrap().worst;
+        let stalled = stalls.lock().unwrap().worst();
         Ran { sent, stalled }
     }
 
@@ -272,20 +227,10 @@ impl<S: Schedule> Scene<S> {
         timed: (i64, i64),
         good: impl Fn(&Ran) -> bool,
     ) {
-        for run in 1..=3 {
+        not_held_back(LATE, || {
             let ran = self.run(bytes, timed);
-            if good(&ran) {
-                return;
-            }
-            assert!(ran.stalled >= LATE, "{:?} {:?}", ran.stalled, ran.sent);
-            eprintln!("run {run}: held back {:?}: {:?}", ran.stalled, ran.sent);
-        }
-        // Past libtest's capture, which shows only what failing tests print.
-        let test = thread::current().name().unwrap_or("?").to_string();
-        let _ = writeln!(
-            std::io::stderr(),
-            "{test} not checked: the sender was held back in every run"
-        );
+            (good(&ran), format!("{:?}", ran.sent), ran.stalled)
+        });
     }
 }
 
@@ -1046,6 +991,8 @@ struct Played {
     sent: Vec<Timed>,
     heard: Vec<(i64, u64)>,
     silent: Vec<std::ops::Range<u64>>,
+    /// The most the machine held back the sender, or the thread that renders.
+    held: Duration,
 }
 
 impl Stalling<'_> {
@@ -1053,12 +1000,14 @@ impl Stalling<'_> {
         let epoch = Instant::now();
         let now = move || epoch.elapsed().as_nanos() as u64;
         let sent: Arc<Mutex<Vec<Timed>>> = Arc::default();
-        let record = sent.clone();
+        let stalls = Arc::new(Mutex::new(Stalls::new(Duration::ZERO..Duration::MAX)));
+        let (record, sending, sleeping) = (sent.clone(), stalls.clone(), stalls.clone());
         let send = Box::new(move |packet: &S::Packet| {
+            sending.lock().unwrap().awake(epoch.elapsed());
             record.lock().unwrap().push((now(), bytes(packet)));
             Ok(())
         });
-        let wait = Box::new(spin_sleep::sleep);
+        let wait = Box::new(move |wait| sleep_watched(&sleeping, epoch, wait));
         let sender = TimecodeSender::start_waiting::<S>("test", send, epoch, wait).unwrap();
         let map = Arc::new(TimeMap::default());
         sender.feed(Feed {
@@ -1083,10 +1032,18 @@ impl Stalling<'_> {
                 from += ms * 1_000_000;
                 at_nanos += ms * 1_000_000;
                 silent.push(stopped..at_nanos);
+                stalls.lock().unwrap().idles_from(stopped);
             }
             thread::sleep(Duration::from_nanos(
                 (at_nanos - lead).saturating_sub(now()),
             ));
+            if buffer == 0 {
+                let mut stalls = stalls.lock().unwrap();
+                stalls.starts(epoch.elapsed());
+                if let Some(b) = b {
+                    stalls.idles_from(from + nanos(b));
+                }
+            }
             let anchor = |position, at_nanos, generation| Anchor {
                 position,
                 at_nanos,
@@ -1095,6 +1052,7 @@ impl Stalling<'_> {
                 loads: 1,
             };
             if self.seek == Some(buffer) {
+                stalls.lock().unwrap().idles_from(at_nanos - lead);
                 map.publish(anchor(position, at_nanos, generation));
                 position = SOUGHT;
                 generation += 1;
@@ -1109,14 +1067,18 @@ impl Stalling<'_> {
                 map.publish_wrap(anchor(0, until, generation), b);
             }
             map.rendered_until(until);
+            let late = now().saturating_sub(at_nanos - lead);
+            stalls.lock().unwrap().most(Duration::from_nanos(late));
         }
         thread::sleep(Duration::from_millis(self.lead + 20));
         drop(sender);
         let sent = std::mem::take(&mut *sent.lock().unwrap());
+        let held = stalls.lock().unwrap().worst();
         Played {
             sent,
             heard,
             silent,
+            held,
         }
     }
 
@@ -1125,24 +1087,26 @@ impl Stalling<'_> {
     where
         S: Schedule<Track = Timecoded>,
     {
-        let Played { sent, silent, .. } = self.play::<S>((FrameRate::F30, 0), bytes);
-        // What was due just before it may go out a little late.
-        let in_silence = |at: u64| {
-            let mut silent = silent.iter();
-            silent.any(|silent| (silent.start + 5_000_000..silent.end - 500_000).contains(&at))
-        };
-        let early = sent.iter().filter(|(at, _)| in_silence(*at)).count();
-        let after = (sent.iter())
-            .filter(|(at, _)| silent.iter().all(|silent| *at >= silent.end))
-            .count();
-        assert!(
-            early == 0 && after > 0,
-            "{what}: {early} early, {after} after"
-        );
+        not_held_back(HELD, || {
+            let played = self.play::<S>((FrameRate::F30, 0), bytes);
+            let (sent, silent) = (played.sent, played.silent);
+            // What was due just before it may go out a little late.
+            let in_silence = |at: u64| {
+                let mut silent = silent.iter();
+                silent.any(|silent| (silent.start + 5_000_000..silent.end - 500_000).contains(&at))
+            };
+            let early = sent.iter().filter(|(at, _)| in_silence(*at)).count();
+            let after = (sent.iter())
+                .filter(|(at, _)| silent.iter().all(|silent| *at >= silent.end))
+                .count();
+            let seen = format!("{what}: {early} early, {after} after");
+            (early == 0 && after > 0, seen, played.held)
+        });
     }
 
-    /// Of a cue each 5 ms where it plays: which went out, and how late in ns.
-    fn cues(&self, ms: i64) -> Vec<(u8, i64)> {
+    /// Of a cue each 5 ms where it plays: which went out, and how late in ns. With them, the most
+    /// the machine held the run back.
+    fn cues(&self, ms: i64) -> (Vec<(u8, i64)>, Duration) {
         let first = self.seek.map_or(0, |_| SOUGHT);
         let count = self.round.map_or(200, |buffers| {
             u8::try_from(buffers * self.buffer / (5 * MS)).unwrap()
@@ -1151,7 +1115,9 @@ impl Stalling<'_> {
         let sample = |mark: u8| first + (5 * i64::from(mark) + 2) * MS;
         let cues: Vec<_> = (0..count).map(|mark| (sample(mark), mark)).collect();
         let track = osc_off_by(ms as i32, &cues);
-        let Played { sent, heard, .. } = self.play::<OscSchedule>(track, mark);
+        let Played {
+            sent, heard, held, ..
+        } = self.play::<OscSchedule>(track, mark);
         // An early one goes by where it is sent, a late one waits from where it is heard.
         let due = |mark: u8, round: usize| {
             let at = sample(mark) + ms.min(0) * MS;
@@ -1172,21 +1138,22 @@ impl Stalling<'_> {
             *round += 1;
             (mark, due.map_or(0, |due| at as i64 - due as i64))
         };
-        sent.into_iter().map(late).collect()
+        (sent.into_iter().map(late).collect(), held)
     }
 
     /// Each sent once, in order and no earlier than it is due.
     fn cues_wait_to_be_heard(&self, ms: i64) {
-        let sent = self.cues(ms);
-        let marks: Vec<u8> = sent.iter().map(|(mark, _)| *mark).collect();
-        let early = sent.iter().filter(|(_, late)| *late < -500_000).count();
-        let last = marks.iter().max().copied().filter(|_| self.round.is_some());
-        let goes_on = |two: &[u8]| two[1] == two[0] + 1 || (Some(two[0]) == last && two[1] == 0);
-        let missed = marks.windows(2).filter(|two| !goes_on(two)).count();
-        assert!(
-            early == 0 && missed == 0 && marks.len() > 20,
-            "OSC {ms} ms: {early} early, {missed} out of order: {marks:?}"
-        );
+        not_held_back(HELD, || {
+            let (sent, held) = self.cues(ms);
+            let marks: Vec<u8> = sent.iter().map(|(mark, _)| *mark).collect();
+            let early = sent.iter().filter(|(_, late)| *late < -500_000).count();
+            let last = marks.iter().max().copied().filter(|_| self.round.is_some());
+            let goes_on =
+                |two: &[u8]| two[1] == two[0] + 1 || (Some(two[0]) == last && two[1] == 0);
+            let missed = marks.windows(2).filter(|two| !goes_on(two)).count();
+            let seen = format!("OSC {ms} ms: {early} early, {missed} out of order: {marks:?}");
+            (early == 0 && missed == 0 && marks.len() > 20, seen, held)
+        });
     }
 
     fn all_wait_to_be_heard(&self) {
@@ -1228,16 +1195,13 @@ fn nothing_goes_out_in_a_burst_when_it_stalls_rounds_ahead_in_a_loop() {
 /// Sent ahead of its sound, which plays once the device goes on: the stall is no reason to wait.
 #[test]
 fn a_cue_ahead_of_its_sound_is_not_held_back_by_a_stall_told_early() {
-    let on_time = || {
-        let sent = TWICE.cues(-100);
+    not_held_back(HELD, || {
+        let (sent, held) = TWICE.cues(-100);
         let late: Vec<_> = (sent.into_iter())
             .filter(|(_, late)| *late > 15_000_000)
             .collect();
-        eprintln!("late: {late:?}");
-        late.is_empty()
-    };
-    // Held back by the machine, a run may be late too.
-    assert!((0..3).any(|_| on_time()));
+        (late.is_empty(), format!("late: {late:?}"), held)
+    });
 }
 
 /// Buffers shorter than the anchors kept are apart.
