@@ -29,6 +29,7 @@ use crate::video::window::VideoFeedState;
 pub trait EngineControl: Send + Sync {
     fn devices(&self) -> Vec<DeviceInfo>;
     fn midi_ports(&self) -> Vec<String>;
+    fn midi_ports_listed(&self, ports: Vec<String>);
     fn status(&self) -> EngineStatus;
     fn set_device(&self, device: Option<DeviceRef>);
     fn set_routing(&self, map: &[cuebo_engine::ChannelSource]);
@@ -64,6 +65,9 @@ impl EngineControl for Engine {
     }
     fn midi_ports(&self) -> Vec<String> {
         Engine::midi_ports(self)
+    }
+    fn midi_ports_listed(&self, ports: Vec<String>) {
+        Engine::midi_ports_listed(self, ports)
     }
     fn status(&self) -> EngineStatus {
         Engine::status(self)
@@ -1477,22 +1481,13 @@ impl AudioHost {
         let _ = self.learn.set(learn);
     }
 
-    /// A chosen MTC port that failed to open is tried again once a refresh lists it.
+    /// The engine hears what a refresh lists: a chosen MTC port may have to be opened again.
     pub fn midi_ports(&self) -> Vec<String> {
         let Some(engine) = self.engine_control() else {
             return Vec::new();
         };
         let ports = engine.midi_ports();
-        let applied = lock(&self.applied);
-        let failed = matches!(engine.status().mtc, OutputState::Failed(_));
-        let listed = |mtc: &MtcConfig| mtc.port.as_ref().is_some_and(|port| ports.contains(port));
-        if let Some(mtc) = applied
-            .as_ref()
-            .map(mtc_of)
-            .filter(|mtc| failed && listed(mtc))
-        {
-            engine.set_mtc(mtc);
-        }
+        engine.midi_ports_listed(ports.clone());
         ports
     }
 
@@ -2197,6 +2192,7 @@ mod tests {
         /// A folder whose files named 0… `clear_cache` removes; one named f… makes it fail.
         clearing: Mutex<Option<PathBuf>>,
         midi: Mutex<Vec<String>>,
+        listed: Mutex<Vec<Vec<String>>>,
     }
 
     impl Fake {
@@ -2226,6 +2222,9 @@ mod tests {
         }
         fn midi_ports(&self) -> Vec<String> {
             lock(&self.midi).clone()
+        }
+        fn midi_ports_listed(&self, ports: Vec<String>) {
+            lock(&self.listed).push(ports);
         }
         fn status(&self) -> EngineStatus {
             lock(&self.status).clone().unwrap_or(EngineStatus {
@@ -4598,43 +4597,12 @@ mod tests {
         assert_eq!(fake.calls()[start..], ["set_mtc", "set_artnet"]);
     }
 
-    fn mtc_failed_on(port: &str) -> (AudioHost, Arc<Fake>) {
+    #[test]
+    fn a_refresh_tells_the_engine_which_midi_ports_it_lists() {
         let (host, fake) = host();
-        let mut settings = Settings::default();
-        settings.timecode.mtc.enabled = true;
-        settings.timecode.mtc.port = Some(port.into());
-        host.apply_initial(settings);
-        *lock(&fake.status) = Some(EngineStatus {
-            mtc: OutputState::Failed("no MIDI output port".into()),
-            ..fake.status()
-        });
-        (host, fake)
-    }
-
-    #[test]
-    fn a_failed_mtc_port_listed_by_a_refresh_is_opened_again() {
-        let (host, fake) = mtc_failed_on("loopMIDI Port cuebo-mtc");
         *lock(&fake.midi) = vec!["loopMIDI Port cuebo-mtc".into()];
-        let start = fake.calls().len();
         assert_eq!(host.midi_ports(), ["loopMIDI Port cuebo-mtc"]);
-        assert_eq!(fake.calls()[start..], ["set_mtc"]);
-    }
-
-    #[test]
-    fn a_refresh_leaves_mtc_alone_while_its_port_is_missing_or_it_sends() {
-        let (host, fake) = mtc_failed_on("loopMIDI Port cuebo-mtc");
-        *lock(&fake.midi) = vec!["Microsoft GS Wavetable Synth".into()];
-        let start = fake.calls().len();
-        host.midi_ports();
-        assert!(fake.calls()[start..].is_empty());
-
-        *lock(&fake.midi) = vec!["loopMIDI Port cuebo-mtc".into()];
-        *lock(&fake.status) = Some(EngineStatus {
-            mtc: OutputState::Running,
-            ..fake.status()
-        });
-        host.midi_ports();
-        assert!(fake.calls()[start..].is_empty());
+        assert_eq!(*lock(&fake.listed), [["loopMIDI Port cuebo-mtc"]]);
     }
 
     #[test]
