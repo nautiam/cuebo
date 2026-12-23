@@ -2205,10 +2205,12 @@ fn a_chase_dragged_along_while_it_stands_tells_the_window_no_oftener_than_playin
     );
 }
 
+type Move = fn(&Engine);
+
 /// Held at frame 100, then moved by the operator with the chase off; the timecode never moves.
 #[test]
 fn a_chase_turned_on_again_goes_back_to_timecode_that_has_not_moved() {
-    let away: [(&str, fn(&Engine)); 2] = [
+    let away: [(&str, Move); 2] = [
         ("seek", |engine| engine.seek(9, 40 * 1_920)),
         ("play", |engine| {
             engine.play(9);
