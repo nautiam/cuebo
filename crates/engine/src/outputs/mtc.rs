@@ -25,6 +25,7 @@ pub trait MidiSink: Send {
 const PIECES: i64 = 8;
 
 /// Which message goes out at which engine sample, for one track.
+#[derive(Clone)]
 pub struct MtcSchedule {
     rate: FrameRate,
     engine_rate: u32,
@@ -114,9 +115,14 @@ impl Schedule for MtcSchedule {
         Some(MtcMessage::Full(self.locate(position.max(began))))
     }
 
-    fn next_packet(&mut self) -> Option<(i64, MtcMessage)> {
-        let (position, message) = self.next();
-        Some((position, MtcMessage::Quarter(message)))
+    fn next_packet(&mut self, end: Option<i64>) -> Option<(i64, MtcMessage)> {
+        let (position, message) = self.clone().next();
+        let before = end.is_none_or(|end| position < end);
+        before.then_some((position, MtcMessage::Quarter(message)))
+    }
+
+    fn sent(&mut self) {
+        self.next += 1;
     }
 }
 

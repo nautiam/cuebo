@@ -16,6 +16,9 @@ pub(crate) trait Schedule: Send + 'static {
     type Packet: Send + 'static;
     /// What a feed names a track by: frame rate and the timecode frame of its first sample.
     type Track: Clone + PartialEq + Send + 'static;
+    /// What was heard before a break still goes out once the break is heard. A timecode does not:
+    /// it would read as a jump back.
+    const PAST_BREAKS: bool = false;
 
     fn for_track(track: &Self::Track, engine_rate: u32, offset_frames: i32) -> Self;
     /// A new feed with an equal track; true when what is waiting to be sent changed. `heard`: where
@@ -32,9 +35,11 @@ pub(crate) trait Schedule: Send + 'static {
         began: i64,
         from: Option<i64>,
     ) -> Option<Self::Packet>;
-    fn next_packet(&mut self) -> Option<(i64, Self::Packet)>;
-    /// The packet `next_packet` gave last went out, or failed to.
-    fn sent(&mut self) {}
+    /// The next packet of what is heard before `end`, and the sample it goes out at, which may be
+    /// past `end`. The same one again until it is `sent`.
+    fn next_packet(&mut self, end: Option<i64>) -> Option<(i64, Self::Packet)>;
+    /// The packet `next_packet` gave last went out, failed to, or is kept to go out in time.
+    fn sent(&mut self);
 }
 
 /// The track of a timecode output: frame rate and the timecode frame of its first sample.
@@ -188,8 +193,8 @@ fn restart(anchor: &Anchor, smoother: &Smoother, switched: Option<(i64, u64)>) -
     (anchor.position, anchor.at_nanos, false)
 }
 
-/// Where the line of `last` is at the break `then`, by the anchors themselves: the smoothed line
-/// may put a packet at that very position a little before the break.
+/// Where the line of `last` ended at the break `then`: each break is told with the last anchor
+/// before it, while the smoothed line may put a packet at that very position a little before it.
 fn position_at_break(last: Anchor, then: Anchor, engine_rate: u32) -> i64 {
     let since = then.at_nanos.saturating_sub(last.at_nanos) as f64;
     last.position + (since * f64::from(engine_rate) / 1e9).round() as i64
@@ -255,6 +260,25 @@ struct Run<S: Schedule> {
     failed: Arc<Mutex<Option<String>>>,
 }
 
+/// What was heard before a break and goes out by the line before it: when, and until when.
+struct Owed<P>(Vec<(u64, u64, P)>);
+
+impl<P> Owed<P> {
+    fn push(&mut self, at: u64, until: u64, packet: P) {
+        let after = self.0.partition_point(|(other, ..)| *other <= at);
+        self.0.insert(after, (at, until, packet));
+    }
+
+    fn next(&self) -> Option<u64> {
+        self.0.first().map(|(at, ..)| *at)
+    }
+
+    fn due(&mut self, now: u64) -> Option<P> {
+        self.0.retain(|(_, until, _)| now < *until);
+        (self.next()? <= now).then(|| self.0.remove(0).2)
+    }
+}
+
 #[derive(Default)]
 struct Leads {
     lows: [i64; LEADS],
@@ -290,10 +314,9 @@ impl<S: Schedule> Run<S> {
         let mut smoother = Smoother::new(48_000);
         let mut generation = None;
         let mut playing = false;
-        // When, what, and for a packet from `next_packet` the position it is timed by.
-        let mut pending: Option<(u64, S::Packet, Option<i64>)> = None;
-        // A packet at or past B of a loop, kept until the jump back is published or the loop ends.
-        let mut parked: Option<(i64, S::Packet)> = None;
+        // The packet of a break, and when.
+        let mut pending: Option<(u64, S::Packet)> = None;
+        let mut owed = Owed(Vec::new());
         // B of the loop the anchors last read played, which the generation never went past.
         let mut stopped_at: Option<i64> = None;
         let mut watch = SwitchWatch::default();
@@ -312,6 +335,9 @@ impl<S: Schedule> Run<S> {
         let mut before_switch: Vec<(Option<S::Track>, u64, u64)> = Vec::new();
         let mut after_track = false;
         while !self.stop.load(Ordering::Acquire) {
+            while let Some(packet) = owed.due(self.epoch.elapsed().as_nanos() as u64) {
+                self.deliver(&packet, &mut failures);
+            }
             let soon = self.epoch.elapsed() + LOOK;
             let heard = incoming.take_if(|waiting| runs_on_heard(waiting, soon, playing));
             let inbox = std::iter::from_fn(|| self.inbox.try_recv().ok());
@@ -354,7 +380,6 @@ impl<S: Schedule> Run<S> {
                     following = None;
                     generation = None;
                     pending = None;
-                    parked = None;
                     watch = SwitchWatch::default();
                     switched = None;
                     rendered = u64::MAX;
@@ -385,7 +410,10 @@ impl<S: Schedule> Run<S> {
                 }
                 rendered = until;
             }
-            // Read ahead by no more than the wait, so the jumps of a loop come one by one.
+            // Past it nothing is rendered yet, by more than this device's buffers are heard before
+            // they render: a pause would land behind it.
+            let sure = until.saturating_add(leads.slack());
+            // No further ahead than this, so the jumps of a loop come one by one.
             let ahead = self.epoch.elapsed() + LOOK;
             let InEffect {
                 anchor, loop_end, ..
@@ -399,18 +427,29 @@ impl<S: Schedule> Run<S> {
                 .map(|(track, _, _)| track.as_ref());
             // Nothing rendered yet, or still the track before this feed's.
             if anchor.at_nanos == 0 || (anchor.loads < feed.loads && going_on.is_none()) {
+                let line = S::PAST_BREAKS && playing && !loading && generation.is_some();
+                if let Some(schedule) = schedule.as_mut().filter(|_| line) {
+                    let now = self.epoch.elapsed().as_nanos() as u64;
+                    let heard = smoother.position_at(now.min(sure));
+                    let end = stopped_at.map_or(heard, |b| heard.min(b));
+                    while let Some((position, packet)) = schedule.next_packet(Some(end)) {
+                        owed.push(smoother.nanos_at(position), u64::MAX, packet);
+                        schedule.sent();
+                    }
+                }
                 loading = true;
-                thread::sleep(IDLE);
+                self.rest(IDLE, owed.next());
                 continue;
             }
-            if let Some(line) = line_before.take() {
+            // What was waiting goes out by the new line: nothing sent twice or jumped over. Off it,
+            // the break below locates anew.
+            let went_on = line_before.take().filter(|line| {
                 let off = line.position_at(anchor.at_nanos) - anchor.position;
                 let slack = i64::from(feed.engine_rate) * RUN_ON_SLACK_MS / 1000;
-                // What was waiting goes out by the new line: nothing sent twice or jumped over.
-                // Off it, the break below locates anew.
-                if anchor.playing && playing && off.abs() <= slack {
-                    generation = Some(anchor.generation);
-                }
+                anchor.playing && playing && off.abs() <= slack
+            });
+            if went_on.is_some() {
+                generation = Some(anchor.generation);
             }
             if let Some(seen) = watch.see(feed, anchor) {
                 switched = Some(seen);
@@ -423,7 +462,8 @@ impl<S: Schedule> Run<S> {
             let same_track = following.as_ref().map(Option::as_ref) == Some(wanted);
             if same_track && fresh {
                 let heard = generation.map_or(i64::MIN, |_| {
-                    smoother.position_at(self.epoch.elapsed().as_nanos() as u64)
+                    let line = went_on.as_ref().unwrap_or(&smoother);
+                    line.position_at(self.epoch.elapsed().as_nanos() as u64)
                 });
                 let refreshed = schedule
                     .as_mut()
@@ -431,12 +471,11 @@ impl<S: Schedule> Run<S> {
                     .is_some_and(|(schedule, track)| schedule.refresh(track, heard));
                 if refreshed {
                     pending = None;
-                    parked = None;
                 }
             }
             fresh = false;
             // Read ahead, a break can be seen while what is before it is still heard: all of that
-            // goes out first, by the line before, never once the break is heard.
+            // is owed, timed by the line before.
             let broken = generation
                 .filter(|seen| *seen != anchor.generation && !loading)
                 .and_then(|seen| feed.map.end_of(seen));
@@ -448,45 +487,31 @@ impl<S: Schedule> Run<S> {
                     then: Some(then),
                 }),
                 Some(schedule),
-            ) = (broken, schedule.as_mut())
-            {
+            ) = (
+                broken,
+                schedule.as_mut().filter(|_| playing && pending.is_none()),
+            ) {
                 let break_at = then.at_nanos;
                 let told = position_at_break(last, then, feed.engine_rate);
-                // Where the line ends, and whether this break is that end: a stand, a switch played
-                // into and a loop's jump are told with the last anchor before them. A seek, also
-                // one that lands in the next track, is not, and its jitter would show.
-                let (end, at_end) = match switched {
-                    Some((first, _)) if then.position == first => (Some(told), true),
-                    Some(_) => (None, false),
-                    None if !then.playing => (Some(told), true),
-                    None => (loop_end, loop_end.is_some_and(|b| (told - b).abs() <= 1)),
+                // Of more jumps in a buffer than the map keeps, the first kept is rounds after B.
+                let told = loop_end.map_or(told, |b| told.min(b));
+                let end = if sure < break_at.saturating_sub(SPARE_NANOS) {
+                    told.min(smoother.position_at(sure) + 1)
+                } else {
+                    told
                 };
-                let mut waiting = match pending.take() {
-                    Some((_, packet, position)) => position.map(|position| (position, packet)),
-                    None if playing => parked.take().or_else(|| schedule.next_packet()),
-                    None => None,
-                };
-                while let Some((position, packet)) = waiting {
-                    let at = smoother.nanos_at(position);
-                    let at = if at_end {
-                        at.min(break_at.saturating_sub(SPARE_NANOS))
+                while let Some((position, packet)) = schedule.next_packet(Some(end)) {
+                    // Before what the break begins with, wherever the smoothed line puts it.
+                    let latest = if position < told {
+                        break_at.saturating_sub(SPARE_NANOS)
                     } else {
-                        at
+                        let past = (position - told) as f64 * 1e9 / f64::from(feed.engine_rate);
+                        break_at + past as u64
                     };
-                    let held = until != u64::MAX && at > until.saturating_add(leads.slack());
-                    if end.is_some_and(|end| position >= end) || at >= break_at || held {
-                        break;
-                    }
-                    let now = self.epoch.elapsed().as_nanos() as u64;
-                    if at > now {
-                        (self.wait)(Duration::from_nanos(at - now));
-                    }
-                    if self.epoch.elapsed().as_nanos() as u64 >= break_at {
-                        break;
-                    }
-                    self.deliver(&packet, &mut failures);
+                    let at = smoother.nanos_at(position).min(latest);
+                    let until = if S::PAST_BREAKS { u64::MAX } else { break_at };
+                    owed.push(at, until, packet);
                     schedule.sent();
-                    waiting = schedule.next_packet();
                 }
             }
             if !same_track {
@@ -500,7 +525,7 @@ impl<S: Schedule> Run<S> {
                 pending = None;
             }
             let Some(schedule) = schedule.as_mut() else {
-                thread::sleep(IDLE);
+                self.rest(IDLE, owed.next());
                 continue;
             };
             // Where the transport was heard until this anchor, if it is a break of the same track.
@@ -515,7 +540,6 @@ impl<S: Schedule> Run<S> {
                 playing = anchor.playing;
                 let (position, at, at_switch) = restart(&anchor, &smoother, switched.take());
                 let late_track = std::mem::take(&mut after_track);
-                parked = None;
                 let began = match feed.map.began(anchor.generation) {
                     Some(began) if !at_switch => {
                         // A sender that saw no break before this one started in the middle of
@@ -535,41 +559,49 @@ impl<S: Schedule> Run<S> {
                 };
                 pending = schedule
                     .locate_packet(position, began, before)
-                    .map(|packet| (at, packet, None));
+                    .map(|packet| (at, packet));
             }
-            if pending.is_none() && playing && smoother.generation() == generation {
-                let next = parked.take().or_else(|| schedule.next_packet());
-                match next {
-                    Some((position, packet)) if loop_end.is_some_and(|b| position >= b) => {
-                        parked = Some((position, packet));
-                    }
-                    next => {
-                        pending = next.map(|(position, packet)| (0, packet, Some(position)));
-                    }
-                }
-            }
-            let Some((at, packet, scheduled)) = &pending else {
-                thread::sleep(IDLE);
+            // Timed by the line as it is now: after a jump, by where the sound is heard.
+            let next = match pending.take() {
+                Some((at, packet)) => Some((at, packet, false)),
+                None if playing && smoother.generation() == generation => schedule
+                    .next_packet(loop_end)
+                    .map(|(position, packet)| (smoother.nanos_at(position), packet, true)),
+                None => None,
+            };
+            let Some((at, packet, scheduled)) = next else {
+                self.rest(IDLE, owed.next());
                 continue;
             };
-            // Timed by the line as it is now: after a jump, by where the sound is heard.
-            let at = scheduled.map_or(*at, |position| smoother.nanos_at(position));
             let now = self.epoch.elapsed().as_nanos() as u64;
-            if at > now {
-                (self.wait)(Duration::from_nanos(at - now).min(STEP));
+            let after_owed = owed.next().is_some_and(|owed| owed <= at);
+            if at > now || at > sure || after_owed {
+                if at > now || after_owed {
+                    let at = owed.next().map_or(at, |owed| owed.min(at));
+                    (self.wait)(Duration::from_nanos(at.saturating_sub(now)).min(STEP));
+                } else {
+                    self.rest(IDLE, owed.next());
+                }
+                if !scheduled {
+                    pending = Some((at, packet));
+                }
                 continue;
             }
-            // Not rendered yet, by more than this device's buffers are heard before they render: a
-            // pause would land behind it.
-            if until != u64::MAX && at > until.saturating_add(leads.slack()) {
-                thread::sleep(IDLE);
-                continue;
-            }
-            self.deliver(packet, &mut failures);
-            if scheduled.is_some() {
+            self.deliver(&packet, &mut failures);
+            if scheduled {
                 schedule.sent();
             }
-            pending = None;
+        }
+    }
+
+    /// No longer than until what is owed next.
+    fn rest(&mut self, most: Duration, owed: Option<u64>) {
+        match owed {
+            Some(at) => {
+                let now = self.epoch.elapsed().as_nanos() as u64;
+                (self.wait)(Duration::from_nanos(at.saturating_sub(now)).min(most));
+            }
+            None => thread::sleep(most),
         }
     }
 

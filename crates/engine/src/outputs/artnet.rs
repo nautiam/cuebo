@@ -32,6 +32,7 @@ pub trait PacketSink: Send {
 }
 
 /// Which packet goes out at which engine sample, for one track.
+#[derive(Clone)]
 pub struct ArtnetSchedule {
     rate: FrameRate,
     engine_rate: u32,
@@ -87,8 +88,12 @@ impl Schedule for ArtnetSchedule {
         Some(self.locate(position.max(began)))
     }
 
-    fn next_packet(&mut self) -> Option<(i64, [u8; 19])> {
-        Some(self.next())
+    fn next_packet(&mut self, end: Option<i64>) -> Option<(i64, [u8; 19])> {
+        Some(self.clone().next()).filter(|(position, _)| end.is_none_or(|end| *position < end))
+    }
+
+    fn sent(&mut self) {
+        self.next += 1;
     }
 }
 

@@ -778,18 +778,16 @@ impl Renderer {
         let heard_at = wire + before.output_delay as u64 * 1_000_000_000 / rate;
         // A loop set behind the playhead does not stop it.
         let loop_end = |at: Snapshot| at.loop_span.map(|(_, b)| b).filter(|&b| at.position < b);
-        if line.status == Status::Playing
-            && before.status != Status::Playing
-            && self.loads == line_loads
-        {
-            // Where the line ends: the stand after it may be back where it was started from.
+        if line.status == Status::Playing && before.generation != line.generation {
+            // Where the line ends: what comes after it does not say, nor does the time since the
+            // buffer before when the device stood.
             self.shared.map.publish_in_loop(
                 Anchor {
                     position: line.position,
                     at_nanos: heard_at,
                     playing: true,
                     generation: line.generation,
-                    loads: self.loads,
+                    loads: line_loads,
                 },
                 loop_end(line),
             );
@@ -3501,6 +3499,7 @@ impl Control {
         OscTrack {
             id: spec.id.clone(),
             sample_rate: spec.sample_rate,
+            end: spec.frames as i64,
             events: events.unwrap_or(&self.no_osc_events).clone(),
             offsets_ms: self.osc_offsets.clone(),
         }
@@ -8438,22 +8437,32 @@ mod tests {
         }
     }
 
+    /// Told after the device stood 200 ms: what was not rendered then was never heard.
     #[test]
-    fn a_track_loaded_while_another_plays_is_not_told_on_its_line() {
-        let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+    fn a_seek_or_a_load_tells_where_the_line_ended() {
         let load = |seq| Command::Load {
             seq,
             track: Some(counted("t", 200_000)),
         };
-        push(&mut link, load(1));
-        push(&mut link, Command::Play { seq: 2 });
-        let mut out = [0.0; 2 * BLOCK];
-        renderer.render(&mut out, block_heard(0));
-        let played = link.shared.map.read().generation;
-        push(&mut link, load(3));
-        renderer.render(&mut out, block_heard(1));
-        let ended = link.shared.map.end_of(played).unwrap();
-        assert_eq!((ended.last.loads, ended.then.unwrap().loads), (1, 2));
+        let position = 100_000;
+        for command in [Command::Seek { seq: 3, position }, load(3)] {
+            let (mut link, mut renderer) = Link::new(48_000, 2, 0);
+            push(&mut link, load(1));
+            push(&mut link, Command::Play { seq: 2 });
+            let mut out = [0.0; 2 * BLOCK];
+            renderer.render(&mut out, block_heard(0));
+            let played = link.shared.map.read().generation;
+            push(&mut link, command);
+            let told = block_heard(1) + 200_000_000;
+            renderer.render(&mut out, told);
+            let ended = link.shared.map.end_of(played).unwrap();
+            let last = ended.last;
+            assert_eq!(
+                (last.position, last.at_nanos, last.loads),
+                (BLOCK as i64, told, 1)
+            );
+            assert_eq!(link.shared.map.read(), ended.then.unwrap());
+        }
     }
 
     /// Each block jumps back once in its middle: told rendered to its end, the map must already
