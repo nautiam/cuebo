@@ -431,10 +431,19 @@ fn a_pause_sends_what_is_heard_before_it_and_nothing_past_it() {
         loop_end: Some(END + 50 * MS),
         ..Scene::new(a.clone(), END, paused)
     };
-    sends(&in_a_loop, 2, &[1, 2]);
+    sends(&told_with_its_end(in_a_loop), 2, &[1, 2]);
+    let scene = Scene::new(a.clone(), END, paused);
+    sends(&told_with_its_end(late_callback_before(scene)), 2, &[1, 2]);
     let scene = Scene::new(a, END, paused);
-    sends(&scene, 2, &[1, 2]);
-    sends(&late_callback_before(scene), 2, &[1, 2]);
+    sends(&told_with_its_end(scene), 2, &[1, 2]);
+}
+
+/// As the renderer tells a pause: with where the line ended.
+fn told_with_its_end(scene: Scene<OscSchedule>) -> Scene<OscSchedule> {
+    Scene {
+        relooped: Some(((END, scene.broken_at), scene.loop_end)),
+        ..scene
+    }
 }
 
 fn standing(position: i64) -> Anchor {
@@ -458,8 +467,10 @@ fn end_told_off_by(ms: i64, scene: Scene<OscSchedule>) -> Scene<OscSchedule> {
 fn a_cue_at_the_end_is_not_sent_when_the_track_stops_there() {
     let a = osc("a", &[(END - 3 * MS, 1), (END, 2)]);
     for ms in [0, 1, 3] {
-        let scene = Scene::new(a.clone(), END, standing(END));
-        sends(&end_told_off_by(ms, scene), 1, &[1]);
+        for stands in [END, 0] {
+            let scene = Scene::new(a.clone(), END, standing(stands));
+            sends(&end_told_off_by(ms, scene), 1, &[1]);
+        }
     }
 }
 
@@ -470,25 +481,21 @@ fn a_cue_just_before_the_end_is_sent_when_the_track_stops_there_early() {
     sends(&end_told_off_by(-3, scene), 1, &[1]);
 }
 
-/// The pause's own callback early, after one on time.
+/// Heard at `END`, told on time, late and early; returning to the start, the playhead then stands
+/// where it was started from, near `END` or not.
 #[test]
-fn a_cue_just_before_a_pause_told_early_is_sent() {
-    let a = osc("a", &[(END - MS, 1), (END - MS / 2, 2), (END + MS, 3)]);
-    for ms in [1, 3] {
-        let scene = Scene {
-            broken_at: nanos(END - ms * MS),
-            ..Scene::new(a.clone(), END, standing(END))
-        };
-        sends(&scene, 2, &[1, 2]);
+fn a_pause_sends_what_is_before_it_and_nothing_from_it_on() {
+    let a = osc("a", &[(END - MS / 2, 1), (END, 2), (END + 5 * MS, 3)]);
+    for ms in [0, 1, 3, -1, -3] {
+        let paused = nanos(END).saturating_add_signed(ms * 1_000_000);
+        for stands in [END, 0, END - 10 * MS, END + 10 * MS] {
+            let scene = Scene {
+                broken_at: paused,
+                ..Scene::new(a.clone(), END, standing(stands))
+            };
+            sends(&told_with_its_end(scene), 1, &[1]);
+        }
     }
-}
-
-/// Paused, the playhead goes back to where it was started from, which says nothing of where the
-/// line was.
-#[test]
-fn a_pause_that_goes_back_to_the_start_keeps_what_is_heard_before_it() {
-    let a = osc("a", &[(END - 3 * MS, 1), (END - 2 * MS, 2), (END + MS, 3)]);
-    sends(&Scene::new(a, END, standing(0)), 2, &[1, 2]);
 }
 
 /// Told 1 ms late, 1 ms before B, with the jump: the sender never saw the loop before it.

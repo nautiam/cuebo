@@ -80,8 +80,10 @@ fn runs_on_heard<T>(feed: &Feed<T>, soon: Duration, playing: bool) -> bool {
 }
 
 const IDLE: Duration = Duration::from_millis(2);
-/// The longest sleep while a packet waits, so that a break is seen soon.
+/// How far ahead the map is read, so that a break is seen before it is heard.
 const LOOK: Duration = Duration::from_millis(4);
+/// The longest sleep while a packet waits: a break is seen with `SPARE_NANOS` left.
+const STEP: Duration = Duration::from_millis(3);
 /// Renders a device's lead is learned from: their median, which one stall does not move.
 const LEADS: usize = 8;
 const FAILURES: u32 = 3;
@@ -93,8 +95,8 @@ const LATE_MAX_MS: i64 = 150;
 /// What is before the end of a track or a loop goes out this long before its break at the latest,
 /// wherever the smoothed line puts it: room for a sleep to wake in.
 const SPARE_NANOS: u64 = 1_000_000;
-/// How far from the line before a clock run on into, or a stand, may be and still be on it.
-const LINE_SLACK_MS: i64 = 15;
+/// How far a clock run on into may be from the line before and still be on it.
+const RUN_ON_SLACK_MS: i64 = 15;
 
 type SendPacket<P> = Box<dyn FnMut(&P) -> Result<(), String> + Send>;
 type Wait = Box<dyn FnMut(Duration) + Send>;
@@ -403,7 +405,7 @@ impl<S: Schedule> Run<S> {
             }
             if let Some(line) = line_before.take() {
                 let off = line.position_at(anchor.at_nanos) - anchor.position;
-                let slack = i64::from(feed.engine_rate) * LINE_SLACK_MS / 1000;
+                let slack = i64::from(feed.engine_rate) * RUN_ON_SLACK_MS / 1000;
                 // What was waiting goes out by the new line: nothing sent twice or jumped over.
                 // Off it, the break below locates anew.
                 if anchor.playing && playing && off.abs() <= slack {
@@ -450,16 +452,13 @@ impl<S: Schedule> Run<S> {
             {
                 let break_at = then.at_nanos;
                 let told = position_at_break(last, then, feed.engine_rate);
-                // Where the line ends, and whether this break is that end: a switch played into
-                // and a loop's jump are told with the last anchor before them. A seek, also one
-                // that lands in the next track, is not, and its jitter would show. A stand says
-                // where the line ended, unless it goes back to where it was started from.
-                let slack = i64::from(feed.engine_rate) * LINE_SLACK_MS / 1000;
-                let stands = !then.playing && (then.position - told).abs() <= slack;
+                // Where the line ends, and whether this break is that end: a stand, a switch played
+                // into and a loop's jump are told with the last anchor before them. A seek, also
+                // one that lands in the next track, is not, and its jitter would show.
                 let (end, at_end) = match switched {
                     Some((first, _)) if then.position == first => (Some(told), true),
                     Some(_) => (None, false),
-                    None if stands => (Some(then.position), true),
+                    None if !then.playing => (Some(told), true),
                     None => (loop_end, loop_end.is_some_and(|b| (told - b).abs() <= 1)),
                 };
                 let mut waiting = match pending.take() {
@@ -557,7 +556,7 @@ impl<S: Schedule> Run<S> {
             let at = scheduled.map_or(*at, |position| smoother.nanos_at(position));
             let now = self.epoch.elapsed().as_nanos() as u64;
             if at > now {
-                (self.wait)(Duration::from_nanos(at - now).min(LOOK));
+                (self.wait)(Duration::from_nanos(at - now).min(STEP));
                 continue;
             }
             // Not rendered yet, by more than this device's buffers are heard before they render: a
