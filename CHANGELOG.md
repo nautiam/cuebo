@@ -110,6 +110,8 @@ builds of `main` come from CI.
 - When the end of a track goes to the next one and waits there, Play or a seek right then acts on
   that next track. While music was still loading it was lost, and the window could stay on the
   track before.
+- Chase turned on just as the next track begins stands and plays at the timecode in that next
+  track. It could stay at the track's start, or play a few frames off for a moment.
 
 ## [0.3.0] - 2026-12-22
 

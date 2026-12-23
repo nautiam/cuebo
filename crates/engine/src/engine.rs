@@ -2737,6 +2737,15 @@ impl Chase {
         }
     }
 
+    /// In another track now: where it moved the one before says nothing of this one.
+    fn moved_on(&mut self) {
+        self.off_since = None;
+        self.moved = None;
+        self.probe = None;
+        self.held = None;
+        self.stood = None;
+    }
+
     /// `heard_in`: how much later than the silent clock the music reaches the room.
     fn settled(&self, now: Instant, heard_in: Duration) -> bool {
         self.moved
@@ -6351,6 +6360,9 @@ impl Control {
         self.nexts.clear();
         self.current = number;
         self.cleared_next = None;
+        if let Some(chase) = &mut self.chase {
+            chase.moved_on();
+        }
         // The next track does not loop, even one with the same id.
         self.loop_range = None;
         self.loop_sent = None;
@@ -6949,6 +6961,8 @@ impl Control {
         let ChaseState::Stopped { rate, frame } = chase.chaser.state_at(Instant::now()) else {
             return false;
         };
+        // Turned on as the next track began, it holds that one.
+        self.follow(self.link.shared.read().loads);
         self.hold_stopped(rate, frame);
         true
     }
@@ -7863,6 +7877,8 @@ mod report_tests;
 #[cfg(test)]
 mod ltc_feed_tests;
 
+#[cfg(test)]
+mod chase_next_tests;
 #[cfg(test)]
 mod coming_next_tests;
 
