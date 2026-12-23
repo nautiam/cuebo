@@ -49,7 +49,7 @@ struct Scene<S: Schedule> {
     oversleeps: bool,
 }
 
-/// The most the sender was held back near the break: a sleep woken late, or a wait to run.
+/// The most the sender was held back near what a test times: a sleep woken late, or a wait to run.
 struct Stalls {
     near: std::ops::Range<Duration>,
     /// When it was last seen running, and how long it had waited to run by then.
@@ -58,10 +58,11 @@ struct Stalls {
 }
 
 impl Stalls {
-    fn new(broken: u64) -> Self {
+    /// `timed`: in ms from the break, the first and last packets a test times.
+    fn new(broken: u64, timed: (i64, i64)) -> Self {
+        let at = |ms: i64| Duration::from_nanos(broken.saturating_add_signed(ms * 1_000_000));
         Stalls {
-            near: Duration::from_nanos(broken - 10_000_000)
-                ..Duration::from_nanos(broken + 5_000_000),
+            near: at(timed.0.min(0) - 10)..at(timed.1.max(0) + 5),
             seen: None,
             worst: Duration::ZERO,
         }
@@ -147,13 +148,13 @@ impl<S: Schedule> Scene<S> {
         }
     }
 
-    fn run(&self, bytes: fn(&S::Packet) -> Vec<u8>) -> Ran {
+    fn run(&self, bytes: fn(&S::Packet) -> Vec<u8>, timed: (i64, i64)) -> Ran {
         let epoch = Instant::now();
         let now = move || epoch.elapsed().as_nanos() as u64;
         let began = 30_000_000;
         let broken = began + self.broken_at;
         let sent: Arc<Mutex<Vec<Sent>>> = Arc::default();
-        let stalls = Arc::new(Mutex::new(Stalls::new(broken)));
+        let stalls = Arc::new(Mutex::new(Stalls::new(broken, timed)));
         let (record, sending) = (sent.clone(), stalls.clone());
         let send = Box::new(move |packet: &S::Packet| {
             sending.lock().unwrap().awake(epoch.elapsed());
@@ -252,8 +253,17 @@ impl<S: Schedule> Scene<S> {
 
     /// `good` on a run the machine held nothing back in; not checked when none of three was.
     fn check(&self, bytes: fn(&S::Packet) -> Vec<u8>, good: impl Fn(&Ran) -> bool) {
+        self.check_timed(bytes, (0, 0), good);
+    }
+
+    fn check_timed(
+        &self,
+        bytes: fn(&S::Packet) -> Vec<u8>,
+        timed: (i64, i64),
+        good: impl Fn(&Ran) -> bool,
+    ) {
         for run in 1..=3 {
-            let ran = self.run(bytes);
+            let ran = self.run(bytes, timed);
             if good(&ran) {
                 return;
             }
@@ -761,7 +771,9 @@ fn mtc_sends_the_last_quarter_frame_just_before_a_track_with_another_timecode() 
 
 /// Each packet by its mark, and when from the break it goes out, in ms: within 5 of it.
 fn sends_at(scene: &Scene<OscSchedule>, expected: &[(u8, i64)]) {
-    scene.check(mark, |ran| {
+    let first = expected.first().map_or(0, |(_, ms)| *ms);
+    let last = expected.last().map_or(0, |(_, ms)| *ms);
+    scene.check_timed(mark, (first, last), |ran| {
         ran.bytes().concat() == expected.iter().map(|(mark, _)| *mark).collect::<Vec<_>>()
             && (ran.sent.iter().zip(expected))
                 .all(|((at, _), (_, ms))| (at - ms * 1_000_000).abs() < 5_000_000)
