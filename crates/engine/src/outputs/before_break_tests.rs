@@ -174,13 +174,16 @@ impl<S: Schedule> Scene<S> {
         }
         let next = self.next.clone().map(|b| (b, 2, 0));
         sender.feed(feed(&self.a, 1, next));
+        // Fed past its start, A's first packets are gone.
+        let fed = now().saturating_sub(began);
+        stalls.lock().unwrap().most(Duration::from_nanos(fed));
         if let Some(loaded) = &self.load {
             thread::sleep(Duration::from_nanos(
                 (broken - 20_000_000).saturating_sub(now()),
             ));
             sender.feed(feed(loaded, self.after.loads, None));
             // Too late to stop what is due in the last few milliseconds.
-            let fed = now().saturating_sub(broken - 10_000_000);
+            let fed = now().saturating_sub(broken - 12_000_000);
             stalls.lock().unwrap().most(Duration::from_nanos(fed));
         }
         map.publish(Anchor {
@@ -299,6 +302,15 @@ fn a_load_drops_what_the_track_before_still_had_due() {
     load(a.clone(), &[1]);
 }
 
+/// The callback 10 ms before the break told 3 ms late, the break's own on time.
+fn late_callback_before(scene: Scene<OscSchedule>) -> Scene<OscSchedule> {
+    let position = END - 10 * MS;
+    Scene {
+        line: vec![(0, 0), (position, nanos(position) + 3_000_000)],
+        ..scene
+    }
+}
+
 #[test]
 fn a_seek_sends_what_is_heard_before_it_and_nothing_past_it() {
     let a = osc(
@@ -312,6 +324,7 @@ fn a_seek_sends_what_is_heard_before_it_and_nothing_past_it() {
     );
     let scene = Scene::new(a, END, after(20 * END, 1));
     sends(&scene, 2, &[1, 2, 4]);
+    sends(&late_callback_before(scene), 2, &[1, 2, 4]);
 }
 
 #[test]
@@ -321,7 +334,9 @@ fn a_pause_sends_what_is_heard_before_it_and_nothing_past_it() {
         playing: false,
         ..after(END, 1)
     };
-    sends(&Scene::new(a, END, paused), 2, &[1, 2]);
+    let scene = Scene::new(a, END, paused);
+    sends(&scene, 2, &[1, 2]);
+    sends(&late_callback_before(scene), 2, &[1, 2]);
 }
 
 #[test]

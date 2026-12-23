@@ -183,9 +183,10 @@ fn restart(anchor: &Anchor, smoother: &Smoother, switched: Option<(i64, u64)>) -
     (anchor.position, anchor.at_nanos, false)
 }
 
-/// Where the line before a break ends, by the anchors themselves: the smoothed line may put a
-/// packet at that very position a little before the break.
-fn position_of_break(map: &TimeMap, break_at: u64, engine_rate: u32) -> i64 {
+/// Where the track before a switch ends, by the anchors themselves: the smoothed line may put a
+/// packet at that very position a little before the switch. Only a switch is told in the same
+/// callback as the anchor before it: at a pause or seek, the jitter between two would show.
+fn position_of_switch(map: &TimeMap, break_at: u64, engine_rate: u32) -> i64 {
     let last = map.read_at(break_at.saturating_sub(1));
     let since = break_at.saturating_sub(last.at_nanos) as f64;
     last.position + (since * f64::from(engine_rate) / 1e9).round() as i64
@@ -440,8 +441,10 @@ impl<S: Schedule> Run<S> {
             // goes out first, by the line before, never once the break is heard.
             let broken = generation.is_some_and(|seen| seen != anchor.generation);
             if let (true, Some(break_at), Some(schedule)) = (broken, break_at, schedule.as_mut()) {
-                let end = position_of_break(&feed.map, break_at, feed.engine_rate);
-                let end = stopped_at.map_or(end, |b| end.min(b));
+                let end = match switched {
+                    Some(_) => Some(position_of_switch(&feed.map, break_at, feed.engine_rate)),
+                    None => stopped_at,
+                };
                 let mut waiting = match pending.take() {
                     Some((_, packet, position)) => position.map(|position| (position, packet)),
                     None if playing => parked.take().or_else(|| schedule.next_packet()),
@@ -450,7 +453,7 @@ impl<S: Schedule> Run<S> {
                 while let Some((position, packet)) = waiting {
                     let at = smoother.nanos_at(position);
                     let held = until != u64::MAX && at > until.saturating_add(leads.slack());
-                    if position >= end || at >= break_at || held {
+                    if end.is_some_and(|end| position >= end) || at >= break_at || held {
                         break;
                     }
                     let now = self.epoch.elapsed().as_nanos() as u64;
