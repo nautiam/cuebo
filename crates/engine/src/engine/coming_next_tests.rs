@@ -27,9 +27,32 @@ fn media(frames: u64) -> Music {
     .into()
 }
 
-/// "a" plays into "b", sent as a Next whose music comes, with `end`; the music is decoded once
-/// the Next went, and the core switches into "b" before its music is sent again.
+/// "a" plays into "b", sent as a Next whose music comes, with `end`; the core switches into "b"
+/// before its music is sent again.
 fn switched_into_coming_b(end: EndAction) -> (Control, Renderer) {
+    let (mut control, renderer) = switched_into_b(end, false);
+    let number = control.nexts.back().unwrap().number;
+    // As the decode's end does: the Next goes again, now with its music.
+    control.next.as_mut().unwrap().cached = b_cached(&control);
+    control.send_next();
+    assert!(control
+        .nexts
+        .back()
+        .is_some_and(|sent| sent.number > number && !sent.coming));
+    (control, renderer)
+}
+
+fn b_cached(control: &Control) -> Option<Cached> {
+    Some(Cached {
+        source: spec("b", 96_000).source().unwrap(),
+        engine_rate: control.engine_rate,
+        file_rate: 48_000,
+        media: media(96_000),
+    })
+}
+
+/// "a" plays into "b", sent with its music or, without, as coming; that switch is not followed yet.
+fn switched_into_b(end: EndAction, with_music: bool) -> (Control, Renderer) {
     let (mut control, mut renderer, _) = control_on_hand();
     // This core counts from its own first command, not from those the silent clock got.
     control.commands_sent = 0;
@@ -40,12 +63,12 @@ fn switched_into_coming_b(end: EndAction) -> (Control, Renderer) {
     control.view = Some(view.clone());
     control.send_load(Some(view), Some(media(24_000)), true);
     control.send(Command::Play { seq: 2 });
-    let b = spec("b", 96_000);
+    let cached = b_cached(&control).filter(|_| with_music);
     control.next = Some(NextTrack {
-        spec: b.clone(),
+        spec: spec("b", 96_000),
         end,
         kept: None,
-        cached: None,
+        cached,
         loading: None,
         problem: None,
         from: None,
@@ -53,7 +76,10 @@ fn switched_into_coming_b(end: EndAction) -> (Control, Renderer) {
         again: true,
     });
     control.send_next();
-    assert!(control.nexts.back().is_some_and(|sent| sent.coming));
+    assert!(control
+        .nexts
+        .back()
+        .is_some_and(|sent| sent.coming != with_music));
     let epoch = control.epoch;
     let mut render = |renderer: &mut Renderer| {
         renderer.render(&mut out, epoch.elapsed().as_nanos() as u64);
@@ -61,14 +87,6 @@ fn switched_into_coming_b(end: EndAction) -> (Control, Renderer) {
     render(&mut renderer);
     control.report();
     let number = control.nexts.back().unwrap().number;
-    if let Some(next) = control.next.as_mut() {
-        next.cached = Some(Cached {
-            source: b.source().unwrap(),
-            engine_rate: control.engine_rate,
-            file_rate: 48_000,
-            media: media(96_000),
-        });
-    }
     for _ in 0..100 {
         render(&mut renderer);
         if control.link.shared.read().loads == number {
@@ -81,12 +99,6 @@ fn switched_into_coming_b(end: EndAction) -> (Control, Renderer) {
         number,
         "never moved on to b"
     );
-    // As the decode's end does: the Next goes again, now with its music.
-    control.send_next();
-    assert!(control
-        .nexts
-        .back()
-        .is_some_and(|sent| sent.number > number && !sent.coming));
     (control, renderer)
 }
 
@@ -256,6 +268,15 @@ fn a_play_after_a_pause_the_core_has_not_taken_is_sent_when_a_coming_next_is_fol
     let (mut control, mut renderer) = switched_into_coming_b(EndAction::PlayNext);
     let at = control.link.shared.read().snapshot.position;
     control.handle(Message::Pause(3, Instant::now()));
+    play_waits_for_a(&mut control);
+    control.report();
+    assert_plays_on_from(at, &control, &mut renderer);
+}
+
+#[test]
+fn a_pause_then_a_play_before_a_next_with_its_music_is_followed_plays_on() {
+    let (mut control, mut renderer) = switched_into_b(EndAction::PlayNext, true);
+    let at = paused_in_b(&mut control, &mut renderer);
     play_waits_for_a(&mut control);
     control.report();
     assert_plays_on_from(at, &control, &mut renderer);

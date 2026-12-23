@@ -6393,8 +6393,14 @@ impl Control {
                 }
             }
         }
-        if sent.music.is_some() && late {
-            self.attach_aux();
+        if sent.music.is_some() {
+            if late {
+                self.attach_aux();
+            }
+            if asked.is_some() {
+                let seq = self.sent_seq;
+                self.send(Command::Play { seq });
+            }
         }
         if let Some(spec) = retimed {
             self.retime(&spec);
