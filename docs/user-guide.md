@@ -1289,6 +1289,7 @@ type that does not read is red there too.
     again.
   - A jump back of less than half a second, such as the small catch-up of a chase, sends
     nothing again.
+  - An [A–B loop](#ab-loop) sends its cues again each round, however short it is.
   - Pausing and playing again at the very place of a cue does not send that cue twice.
 - A cue is not sent when its type is hidden on its track.
 - A cue with no message, or one that does not read, sends nothing.

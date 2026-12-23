@@ -132,6 +132,8 @@ builds of `main` come from CI.
   engine could turn it off again while the settings said **Chase**.
 - Changing a track just as the next one begins (its offset, frame rate, pre-roll, LTC channel,
   music or Media 2/3 file) no longer stops the music or goes back to the track before.
+- An A–B loop shorter than half a second sends its cues over OSC each round. Before, they went out
+  in the first round only.
 
 ## [0.3.0] - 2026-12-22
 

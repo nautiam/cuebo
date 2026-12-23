@@ -84,9 +84,9 @@ pub struct InEffect {
 /// anchors reach at least 2.4 s back: past that output delay, a jump is seen early.
 const KEPT: usize = 400;
 const GAP: u64 = 10_000_000;
-/// Position, time, playing, generation, track number, B or `NO_END`, and `BREAK` or when the
-/// anchors kept in this slot began.
-const SLOT: usize = 7;
+/// Position, time, playing, generation, track number, B or `NO_END`, `BREAK` or when the anchors
+/// kept in this slot began, and whether a loop's jump began the generation.
+const SLOT: usize = 8;
 const BREAK: u64 = u64::MAX;
 const NO_END: u64 = u64::MAX;
 
@@ -193,6 +193,9 @@ impl TimeMap {
             } else {
                 field(kept, count - 1, 6)
             };
+            // Told with the first anchor only, kept with each: the first may no longer be.
+            let goes_on = count > 0 && field(kept, count - 1, 3) == anchor.generation;
+            let jumped = wrap || (goes_on && field(kept, count - 1, 7) != 0);
             let replace = began != BREAK && anchor.at_nanos < began.saturating_add(GAP);
             let index = if replace { count - 1 } else { count };
             let slot = 1 + (index % KEPT) * SLOT;
@@ -205,6 +208,7 @@ impl TimeMap {
                 (false, false) => anchor.at_nanos,
             };
             kept[slot + 6].store(began, Ordering::Relaxed);
+            kept[slot + 7].store(u64::from(jumped), Ordering::Relaxed);
             if !replace {
                 kept[0].store(count as u64 + 1, Ordering::Relaxed);
             }
@@ -326,6 +330,19 @@ impl TimeMap {
             let first = (oldest..count).find(|&index| field(kept, index, 3) == generation)?;
             // The oldest kept may be a later one of its generation.
             (first > oldest || oldest == 0).then(|| field(kept, first, 0) as i64)
+        })
+    }
+
+    /// Whether a loop jumped back to A after generation `seen`, up to the start of `generation`.
+    pub fn looped(&self, seen: u64, generation: u64) -> bool {
+        self.kept.read_with(|kept| {
+            let count = kept[0].load(Ordering::Relaxed) as usize;
+            (count.saturating_sub(KEPT)..count).any(|index| {
+                let kept_generation = field(kept, index, 3);
+                seen < kept_generation
+                    && kept_generation <= generation
+                    && field(kept, index, 7) != 0
+            })
         })
     }
 
@@ -812,6 +829,26 @@ mod tests {
             map.publish(anchor(128 * k as i64, k * 2_666_667, 1));
         }
         assert_eq!(map.in_effect(u64::MAX).anchor, map.read());
+    }
+
+    #[test]
+    fn a_loops_jump_is_told_from_a_command_while_its_generation_is_kept() {
+        let map = TimeMap::default();
+        map.publish_in_loop(anchor(0, 0, 1), Some(96_000));
+        map.publish_wrap(anchor(48_000, 10 * TICK, 2), Some(96_000));
+        map.publish_in_loop(anchor(60_000, 20 * TICK, 3), Some(96_000));
+        assert!(map.looped(1, 2));
+        // The seek after it, seen first with the jump missed, comes in a later round too.
+        assert!(map.looped(1, 3));
+        assert!(!map.looped(2, 3));
+        assert!(!map.looped(2, 2));
+        // Its first anchor is kept no more.
+        map.publish_wrap(anchor(48_000, 30 * TICK, 4), Some(96_000));
+        for k in 0..KEPT as u64 {
+            let at = anchor(48_000 + 500 * k as i64, (31 + k) * TICK, 4);
+            map.publish_in_loop(at, None);
+        }
+        assert!(map.looped(3, 4));
     }
 
     #[test]

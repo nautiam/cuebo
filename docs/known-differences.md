@@ -244,7 +244,7 @@ chose.
   makes the cell red and is not sent as text. `true` and `false` are in small letters.
 - **A jump of the playhead sends no cue that it jumps over.** A jump back of half a second or
   more sends the cues after the new place again, and a smaller one, as a chase makes, sends
-  nothing again.
+  nothing again. An A–B loop sends its cues each round, however short.
 - **A cue of a type hidden on its track sends nothing.**
 - **A destination has an offset in milliseconds**, from -250 to 250, for a receiver that is
   early or late.
