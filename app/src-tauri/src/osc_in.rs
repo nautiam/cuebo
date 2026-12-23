@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use cuebo_engine::UdpReader;
 use cuebo_osc::{decode, encode, Arg, Message, MAX_PACKET};
 use serde::Serialize;
 
@@ -527,15 +528,13 @@ impl Listener {
             // Also a port the system does not let this user have.
             _ => Problem::PortInUse,
         })?;
-        socket
-            .set_read_timeout(Some(POLL))
-            .map_err(|_| Problem::PortInUse)?;
         let local = socket.local_addr().map_err(|_| Problem::PortInUse)?;
+        let socket = UdpReader::new(socket).map_err(|_| Problem::PortInUse)?;
         let stop = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&stop);
         let thread = std::thread::Builder::new()
             .name("cuebo-osc-in".into())
-            .spawn(move || run(&socket, &flag, Inbox::new(allowed, own), &shared))
+            .spawn(move || run(socket, &flag, Inbox::new(allowed, own), &shared))
             .map_err(|_| Problem::PortInUse)?;
         Ok(Self {
             stop,
@@ -553,7 +552,7 @@ impl Listener {
     }
 }
 
-fn run(socket: &UdpSocket, stop: &AtomicBool, mut inbox: Inbox, shared: &Shared) {
+fn run(mut socket: UdpReader, stop: &AtomicBool, mut inbox: Inbox, shared: &Shared) {
     // One byte more than the longest packet, so a longer one shows as longer and not as equal.
     let mut buffer = [0u8; MAX_PACKET + 1];
     let mut commands = Vec::new();
@@ -561,7 +560,7 @@ fn run(socket: &UdpSocket, stop: &AtomicBool, mut inbox: Inbox, shared: &Shared)
     let mut shown = (0, 0);
     let mut last_shown = Instant::now();
     while !stop.load(Ordering::Relaxed) {
-        match socket.recv_from(&mut buffer) {
+        match socket.recv_from(&mut buffer, POLL) {
             Ok((length, from)) => {
                 inbox.handle(&buffer[..length], from, Instant::now(), &mut commands);
                 if let Some(pass) = shared.on_command.get() {
@@ -578,11 +577,7 @@ fn run(socket: &UdpSocket, stop: &AtomicBool, mut inbox: Inbox, shared: &Shared)
                     }
                 }
             }
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                ) => {}
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
             Err(_) => {
                 // Windows reports a datagram that does not fit as an error. Not a busy loop.
                 inbox.failed_read();
@@ -1425,6 +1420,128 @@ mod tests {
         )
         .unwrap();
         (listener, rx, shared)
+    }
+
+    /// Each sender waits as the listener does and so wakes with it: with a read timeout, Windows
+    /// loses about 1 packet in 30 then.
+    #[test]
+    fn a_command_that_comes_as_a_wait_ends_is_heard() {
+        const SENT: usize = 40;
+        let inputs: Vec<_> = (0..8)
+            .map(|_| {
+                let (listener, rx, _) = listen_on_loopback(vec![]);
+                let to = listener.local;
+                let sending = std::thread::spawn(move || {
+                    let from = UdpSocket::bind("127.0.0.1:0").unwrap();
+                    from.set_read_timeout(Some(POLL)).unwrap();
+                    let play = packet("/cuebo/transport/play", vec![]);
+                    for _ in 0..SENT {
+                        let _ = from.recv_from(&mut [0]);
+                        from.send_to(&play, to).unwrap();
+                    }
+                });
+                (listener, rx, sending)
+            })
+            .collect();
+        let heard: Vec<usize> = inputs
+            .into_iter()
+            .map(|(listener, rx, sending)| {
+                sending.join().unwrap();
+                let next = || rx.recv_timeout(Duration::from_secs(1)).ok();
+                let heard = std::iter::from_fn(next).take(SENT).count();
+                listener.stop();
+                heard
+            })
+            .collect();
+        assert_eq!(heard, [SENT; 8]);
+    }
+
+    #[test]
+    fn a_stopped_listener_frees_its_port_at_once() {
+        let (listener, _rx, _) = listen_on_loopback(vec![]);
+        let port = listener.local.port();
+        listener.stop();
+        for _ in 0..20 {
+            let shared = Arc::new(Shared::default());
+            let again = Listener::start(Ipv4Addr::LOCALHOST, port, vec![], nobody(), shared);
+            again.unwrap().stop();
+        }
+    }
+
+    /// The system tells of a burst once: left for the next wait, each packet would take a POLL.
+    #[test]
+    fn a_burst_is_heard_whole_and_without_waiting() {
+        const SENT: usize = 40;
+        let (listener, rx, _) = listen_on_loopback(vec![]);
+        let from = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let play = packet("/cuebo/transport/play", vec![]);
+        for _ in 0..3 {
+            // Past the rate limit's window, and long enough for the listener to be waiting.
+            std::thread::sleep(WINDOW + POLL);
+            let start = Instant::now();
+            for _ in 0..SENT {
+                from.send_to(&play, listener.local).unwrap();
+            }
+            for _ in 0..SENT {
+                rx.recv_timeout(WAIT).unwrap();
+            }
+            let took = start.elapsed();
+            assert!(took < POLL * (SENT as u32 / 2), "{took:?}");
+        }
+        listener.stop();
+    }
+
+    #[test]
+    fn a_flood_neither_hides_the_counts_nor_keeps_the_listener_from_stopping() {
+        let (listener, _rx, shared) = listen_on_loopback(vec![]);
+        let to = listener.local;
+        let done = Arc::new(AtomicBool::new(false));
+        let flooding = {
+            let done = Arc::clone(&done);
+            std::thread::spawn(move || {
+                let from = UdpSocket::bind("127.0.0.1:0").unwrap();
+                let play = packet("/cuebo/transport/play", vec![]);
+                while !done.load(Ordering::Relaxed) {
+                    for _ in 0..20 {
+                        let _ = from.send_to(&play, to);
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            })
+        };
+        let received = || lock(&shared.status).received;
+        let until = Instant::now() + WAIT;
+        let mut shown = Vec::new();
+        while shown.len() < 3 {
+            assert!(Instant::now() < until, "{shown:?}");
+            let now = received();
+            if now > shown.last().copied().unwrap_or(0) {
+                shown.push(now);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let start = Instant::now();
+        listener.stop();
+        let took = start.elapsed();
+        done.store(true, Ordering::Relaxed);
+        flooding.join().unwrap();
+        assert!(took < Duration::from_secs(2), "{took:?}");
+    }
+
+    /// Windows gives the listener an error for each answer that found the asker's port closed.
+    #[test]
+    fn an_asker_that_is_gone_does_not_keep_the_next_command_out() {
+        let (listener, rx, _) = listen_on_loopback(vec![]);
+        for _ in 0..5 {
+            let asker = UdpSocket::bind("127.0.0.1:0").unwrap();
+            let ping = packet("/cuebo/system/ping", vec![]);
+            asker.send_to(&ping, listener.local).unwrap();
+        }
+        let from = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let play = packet("/cuebo/transport/play", vec![]);
+        from.send_to(&play, listener.local).unwrap();
+        assert_eq!(rx.recv_timeout(WAIT).unwrap().command, "play");
+        listener.stop();
     }
 
     #[test]

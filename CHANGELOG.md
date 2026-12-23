@@ -136,6 +136,9 @@ builds of `main` come from CI.
   in the first round only.
 - A cue already heard and waiting for its OSC destination's offset still goes out when that offset
   is lowered in the middle of a song. Before, it was never sent.
+- On Windows an OSC command sent to Cuebo is no longer lost when it comes at an unlucky moment.
+  Before, one now and then did nothing (6 of 2,000 in a trial), and the *dropped* count did not
+  show it. An Art-Net timecode packet could be lost the same way.
 
 ## [0.3.0] - 2026-12-22
 

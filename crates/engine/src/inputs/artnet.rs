@@ -16,6 +16,7 @@ use crate::chase::{InputProblem, SampleKind, TimecodeSample, TimecodeSource};
 #[cfg(test)]
 use crate::outputs::artnet::own_senders;
 use crate::outputs::own::{self, from_own_socket};
+use crate::udp::UdpReader;
 
 const BUFFER: usize = 1024;
 /// How long a read waits, so dropping the source stops the thread soon.
@@ -72,14 +73,17 @@ fn local_addresses() -> Vec<IpAddr> {
         .unwrap_or_default()
 }
 
-fn read(socket: UdpSocket, filter: Filter, samples: SyncSender<TimecodeSample>, stop: &AtomicBool) {
+fn read(
+    mut socket: UdpReader,
+    filter: Filter,
+    samples: SyncSender<TimecodeSample>,
+    stop: &AtomicBool,
+) {
     let mut buffer = [0u8; BUFFER];
     while !stop.load(Ordering::Relaxed) {
-        let (length, from) = match socket.recv_from(&mut buffer) {
+        let (length, from) = match socket.recv_from(&mut buffer, WAIT) {
             Ok(received) => received,
-            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                continue
-            }
+            Err(error) if error.kind() == ErrorKind::WouldBlock => continue,
             // On Windows a packet larger than the buffer (elsewhere it is cut short and fails
             // the checks below), or an error that repeats at once: a pause keeps it off a core.
             Err(_) => {
@@ -141,9 +145,7 @@ pub(crate) fn open_on(
             ErrorKind::AddrInUse => InputProblem::PortInUse,
             _ => InputProblem::InputDevice,
         })?;
-    socket
-        .set_read_timeout(Some(WAIT))
-        .map_err(|_| InputProblem::InputDevice)?;
+    let socket = UdpReader::new(socket).map_err(|_| InputProblem::InputDevice)?;
     let filter = Filter {
         subnet,
         stream,
@@ -256,6 +258,37 @@ mod tests {
         assert_eq!(sample.kind, SampleKind::Running);
         assert!(sample.at >= before && sample.at <= Instant::now());
         assert_eq!(source.problem(), None);
+    }
+
+    /// Each sender waits as the reader does and so wakes with it: with a read timeout, Windows
+    /// loses about 1 packet in 20 then.
+    #[test]
+    fn a_packet_that_comes_as_a_wait_ends_is_read() {
+        const SENT: usize = 40;
+        let inputs: Vec<_> = (0..8)
+            .map(|_| {
+                let port = free_port();
+                let source = open_on(port, None, None, None).unwrap();
+                let sending = std::thread::spawn(move || {
+                    let from = sender();
+                    from.set_read_timeout(Some(WAIT)).unwrap();
+                    for _ in 0..SENT {
+                        let _ = from.recv_from(&mut [0]);
+                        from.send_to(&packet("01:02:03:04", 0), (Ipv4Addr::LOCALHOST, port))
+                            .unwrap();
+                    }
+                });
+                (source, sending)
+            })
+            .collect();
+        let read: Vec<usize> = inputs
+            .into_iter()
+            .map(|(mut source, sending)| {
+                sending.join().unwrap();
+                collect(&mut source, SENT).len()
+            })
+            .collect();
+        assert_eq!(read, [SENT; 8]);
     }
 
     #[test]

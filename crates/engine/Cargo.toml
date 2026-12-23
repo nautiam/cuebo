@@ -14,6 +14,8 @@ ringbuf = "0.6"
 # `realtime` raises the audio thread to real-time priority.
 cpal = { version = "0.18.2", optional = true, features = ["realtime"] }
 midir = { version = "0.11", optional = true }
+# Already in the lock through tauri: waits for a packet without a read timeout.
+mio = { version = "1", default-features = false, features = ["net", "os-poll"] }
 spin_sleep = "1"
 thread-priority = "3"
 hound = "3"
