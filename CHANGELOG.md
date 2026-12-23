@@ -65,6 +65,10 @@ builds of `main` come from CI.
   before, it was never sent. Several cues that close before the end of a loop are all sent, and
   before a pause or a seek no longer only the first. Art-Net and MTC likewise send their last
   frame before a next track with another frame rate or start timecode.
+- A cue exactly at the end of a track that stops there is never sent, and one just before the
+  end or a pause always is: before, either could go the other way when the audio device
+  reported its time a few milliseconds late or early. A pause that returns to the start is
+  still timed by the clock alone.
 - A cue added or moved inside a playing loop sends its OSC on that pass even when another cue
   stands at or past the end of the loop, and that other cue is no longer sent twice when the
   loop is then turned off.

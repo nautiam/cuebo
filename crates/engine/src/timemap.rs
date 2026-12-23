@@ -90,6 +90,14 @@ const SLOT: usize = 7;
 const BREAK: u64 = u64::MAX;
 const NO_END: u64 = u64::MAX;
 
+/// How a generation ended: its last anchor kept, B of the loop it played, and the break after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ended {
+    pub last: Anchor,
+    pub loop_end: Option<i64>,
+    pub then: Option<Anchor>,
+}
+
 pub struct TimeMap {
     cell: SeqCell<5>,
     /// How many anchors were ever kept, then the last `KEPT` of them.
@@ -284,20 +292,26 @@ impl TimeMap {
 
     /// The latest kept anchor of `generation`, which later ones may have followed.
     pub fn latest_of(&self, generation: u64) -> Option<Anchor> {
-        self.end_of(generation).map(|(last, _)| last)
+        self.end_of(generation).map(|ended| ended.last)
     }
 
-    /// The last kept anchor of `generation`, and the break that ended it.
-    pub fn end_of(&self, generation: u64) -> Option<(Anchor, Option<Anchor>)> {
-        let (last, then) = self.kept.read_with(|kept| {
+    pub fn end_of(&self, generation: u64) -> Option<Ended> {
+        let (last, end, then) = self.kept.read_with(|kept| {
             let count = kept[0].load(Ordering::Relaxed) as usize;
             let cells = |index| std::array::from_fn::<u64, 5, _>(|f| field(kept, index, f));
             (count.saturating_sub(KEPT)..count)
                 .rev()
                 .find(|&index| field(kept, index, 3) == generation)
-                .map(|index| (cells(index), (index + 1 < count).then(|| cells(index + 1))))
+                .map(|index| {
+                    let then = (index + 1 < count).then(|| cells(index + 1));
+                    (cells(index), field(kept, index, 5), then)
+                })
         })?;
-        Some((from_cells(last), then.map(from_cells)))
+        Some(Ended {
+            last: from_cells(last),
+            loop_end: (end != NO_END).then_some(end as i64),
+            then: then.map(from_cells),
+        })
     }
 
     /// Where generation `generation` began, while it is the latest.
