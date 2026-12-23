@@ -78,6 +78,8 @@ builds of `main` come from CI.
   and 3 off for a moment there.
 - The LTC of slots 2 and 3 runs on unbroken into the next track when that track's music is
   ready only just before the switch; it could fall silent for a moment there.
+- Pause, then Play or a seek, just as the next track begins is no longer lost while music is
+  still loading: the track could stay paused, or go back to its start.
 
 ## [0.3.0] - 2026-12-22
 

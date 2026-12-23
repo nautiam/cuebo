@@ -2810,6 +2810,8 @@ struct Control {
     paused_load: Option<u64>,
     /// Commands sent up to the last that moves the transport.
     transport_sent: u64,
+    /// The same for the last seek.
+    seek_sent: u64,
     /// When the position last reported reaches the ear, while playing.
     reported_heard: Option<Instant>,
     /// Seq of the last transport command sent to the audio side.
@@ -2964,6 +2966,7 @@ impl Control {
             told_paused: false,
             paused_load: None,
             transport_sent: 0,
+            seek_sent: 0,
             reported_heard: None,
             sent_seq: 0,
             spec: None,
@@ -5031,6 +5034,7 @@ impl Control {
         self.line_sent = 0;
         self.told_on_line = 0;
         self.transport_sent = 0;
+        self.seek_sent = 0;
         self.state_commands = 0;
         self.told_records = 0;
         self.backlog.clear();
@@ -5931,7 +5935,7 @@ impl Control {
         // A Pause the core took since its install, as on a run-on: the Load alone stops it.
         let paused = self.paused_load == Some(replaced) || stands;
         // Paused past its last seek; a seek still on its way is the newer.
-        if stands && applied.commands >= self.transport_sent {
+        if stands && applied.commands >= self.seek_sent {
             let at = applied.snapshot.position;
             let track = self.to_track(self.view.as_deref(), replaced, at);
             last_seek = Some((replaced, at, track));
@@ -6320,12 +6324,18 @@ impl Control {
         let asked = self.waiting_play.take();
         self.media_problem = None;
         self.fault_told = None;
-        self.seek = None;
+        let waits = self.link.shared.read().commands < self.seek_sent;
+        let sought = self.seek.take().filter(|_| waits);
         self.view = self
             .views
             .iter()
             .find(|(n, _)| *n == number)
             .and_then(|(_, view)| view.clone());
+        // One the core has yet to take moves it in this track.
+        self.seek = sought.map(|(_, engine, _)| {
+            let track = self.to_track(self.view.as_deref(), number, engine);
+            (number, engine, track)
+        });
         self.music_sent = plays(sent.music.is_some(), self.view.as_deref());
         self.came_on_coming = sent.coming;
         self.spec = Some(sent.spec.clone());
@@ -6661,6 +6671,9 @@ impl Control {
         self.backlog.push_back(command);
         if transport {
             self.transport_sent = self.commands_sent + self.backlog.len() as u64;
+        }
+        if seeks {
+            self.seek_sent = self.transport_sent;
         }
         if dropped {
             // Settled by this command in place of the run on it waited for.
