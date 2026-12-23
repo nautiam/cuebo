@@ -41,6 +41,8 @@ struct Scene<S: Schedule> {
     load: Option<S::Track>,
     /// A as edited 50 ms before the break is heard.
     edited: Option<S::Track>,
+    /// The sleep that would wake just before the break wakes 3 ms after it.
+    oversleeps: bool,
 }
 
 /// The most the sender was held back near the break: a sleep woken late, or a wait to run.
@@ -128,6 +130,7 @@ impl<S: Schedule> Scene<S> {
             after,
             load: None,
             edited: None,
+            oversleeps: false,
         }
     }
 
@@ -153,9 +156,15 @@ impl<S: Schedule> Scene<S> {
             Ok(())
         });
         let sleeping = stalls.clone();
+        let mut held = (self.oversleeps).then(|| {
+            let at = Duration::from_nanos(broken);
+            at - Duration::from_millis(4)..at + Duration::from_millis(3)
+        });
         let wait = Box::new(move |wait: Duration| {
             let start = epoch.elapsed();
             sleeping.lock().unwrap().awake(start);
+            let held = held.take_if(|held| start + wait > held.start);
+            let wait = held.map_or(wait, |held| held.end.saturating_sub(start));
             spin_sleep::sleep(wait);
             let queued = waited_to_run();
             // Read last: what holds it back from the sleep's end on is counted as late.
@@ -516,6 +525,40 @@ fn a_cue_just_before_a_pause_told_as_it_is_heard_is_sent() {
         ..Scene::new(osc("a", &[(END - MS / 2, 1), (END, 2)]), END, standing(END))
     };
     sends_at(&told_with_its_end(scene), &[(1, 1)]);
+}
+
+#[test]
+fn a_cue_sent_late_past_a_switch_still_goes_before_those_after_it() {
+    let scene = Scene {
+        oversleeps: true,
+        ..Scene::into_next(osc("a", &[(END - MS, 1)]), osc("b", &[(0, 2)]), END)
+    };
+    sends_at(&scene, &[(1, 3), (2, 3)]);
+}
+
+/// A frame of the track before would be read as a jump back.
+#[test]
+fn artnet_sends_nothing_of_a_track_once_the_next_is_heard() {
+    let (a, b) = ((FrameRate::F30, 0), (FrameRate::F30, 900));
+    // Frame 3 of A is at 4 800.
+    let scene = Scene::<ArtnetSchedule> {
+        oversleeps: true,
+        ..Scene::into_next(a, b, 4_800 + MS)
+    };
+    let mut before = ArtnetSchedule::for_track(&a, SR, 0);
+    let old: Vec<_> = (0..4).map(|frame| before.locate(frame * 1_600)).collect();
+    let new = ArtnetSchedule::for_track(&b, SR, 0).locate(0);
+    scene.check(
+        |packet| packet.to_vec(),
+        |ran| {
+            let first = ran.sent.iter().find(|(at, _)| *at >= 0);
+            let after = ran.sent.iter().filter(|(at, _)| *at >= 0);
+            first.is_some_and(|(_, bytes)| *bytes == new)
+                && after
+                    .clone()
+                    .all(|(_, bytes)| !old.iter().any(|old| bytes == old))
+        },
+    );
 }
 
 /// Told 1 ms late, 1 ms before B, with the jump: the sender never saw the loop before it.

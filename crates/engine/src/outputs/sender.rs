@@ -16,6 +16,9 @@ pub(crate) trait Schedule: Send + 'static {
     type Packet: Send + 'static;
     /// What a feed names a track by: frame rate and the timecode frame of its first sample.
     type Track: Clone + PartialEq + Send + 'static;
+    /// What was heard before a break still goes out once the break is heard. A timecode does not:
+    /// it would read as a jump back.
+    const PAST_BREAKS: bool = false;
 
     fn for_track(track: &Self::Track, engine_rate: u32, offset_frames: i32) -> Self;
     /// A new feed with an equal track; true when what is waiting to be sent changed. `heard`: where
@@ -257,21 +260,22 @@ struct Run<S: Schedule> {
     failed: Arc<Mutex<Option<String>>>,
 }
 
-/// What was heard before a break and goes out by the line before it, and when.
-struct Owed<P>(Vec<(u64, P)>);
+/// What was heard before a break and goes out by the line before it: when, and until when.
+struct Owed<P>(Vec<(u64, u64, P)>);
 
 impl<P> Owed<P> {
-    fn push(&mut self, at: u64, packet: P) {
-        let after = self.0.partition_point(|(other, _)| *other <= at);
-        self.0.insert(after, (at, packet));
+    fn push(&mut self, at: u64, until: u64, packet: P) {
+        let after = self.0.partition_point(|(other, ..)| *other <= at);
+        self.0.insert(after, (at, until, packet));
     }
 
     fn next(&self) -> Option<u64> {
-        self.0.first().map(|(at, _)| *at)
+        self.0.first().map(|(at, ..)| *at)
     }
 
     fn due(&mut self, now: u64) -> Option<P> {
-        (self.next()? <= now).then(|| self.0.remove(0).1)
+        self.0.retain(|(_, until, _)| now < *until);
+        (self.next()? <= now).then(|| self.0.remove(0).2)
     }
 }
 
@@ -406,6 +410,9 @@ impl<S: Schedule> Run<S> {
                 }
                 rendered = until;
             }
+            // Past it nothing is rendered yet, by more than this device's buffers are heard before
+            // they render: a pause would land behind it.
+            let sure = until.saturating_add(leads.slack());
             // No further ahead than this, so the jumps of a loop come one by one.
             let ahead = self.epoch.elapsed() + LOOK;
             let InEffect {
@@ -420,13 +427,13 @@ impl<S: Schedule> Run<S> {
                 .map(|(track, _, _)| track.as_ref());
             // Nothing rendered yet, or still the track before this feed's.
             if anchor.at_nanos == 0 || (anchor.loads < feed.loads && going_on.is_none()) {
-                // A destination that sends late still gets what was heard until now.
-                if let Some(schedule) = schedule.as_mut().filter(|_| playing && !loading) {
+                let line = S::PAST_BREAKS && playing && !loading && generation.is_some();
+                if let Some(schedule) = schedule.as_mut().filter(|_| line) {
                     let now = self.epoch.elapsed().as_nanos() as u64;
-                    let heard = smoother.position_at(now);
+                    let heard = smoother.position_at(now.min(sure));
                     let end = stopped_at.map_or(heard, |b| heard.min(b));
                     while let Some((position, packet)) = schedule.next_packet(Some(end)) {
-                        owed.push(smoother.nanos_at(position), packet);
+                        owed.push(smoother.nanos_at(position), u64::MAX, packet);
                         schedule.sent();
                     }
                 }
@@ -434,14 +441,15 @@ impl<S: Schedule> Run<S> {
                 self.rest(IDLE, owed.next());
                 continue;
             }
-            if let Some(line) = line_before.take() {
+            // What was waiting goes out by the new line: nothing sent twice or jumped over. Off it,
+            // the break below locates anew.
+            let went_on = line_before.take().filter(|line| {
                 let off = line.position_at(anchor.at_nanos) - anchor.position;
                 let slack = i64::from(feed.engine_rate) * RUN_ON_SLACK_MS / 1000;
-                // What was waiting goes out by the new line: nothing sent twice or jumped over.
-                // Off it, the break below locates anew.
-                if anchor.playing && playing && off.abs() <= slack {
-                    generation = Some(anchor.generation);
-                }
+                anchor.playing && playing && off.abs() <= slack
+            });
+            if went_on.is_some() {
+                generation = Some(anchor.generation);
             }
             if let Some(seen) = watch.see(feed, anchor) {
                 switched = Some(seen);
@@ -454,7 +462,8 @@ impl<S: Schedule> Run<S> {
             let same_track = following.as_ref().map(Option::as_ref) == Some(wanted);
             if same_track && fresh {
                 let heard = generation.map_or(i64::MIN, |_| {
-                    smoother.position_at(self.epoch.elapsed().as_nanos() as u64)
+                    let line = went_on.as_ref().unwrap_or(&smoother);
+                    line.position_at(self.epoch.elapsed().as_nanos() as u64)
                 });
                 let refreshed = schedule
                     .as_mut()
@@ -496,17 +505,18 @@ impl<S: Schedule> Run<S> {
                     let by_time = smoother.position_at(break_at.saturating_sub(1)) + 1;
                     loop_end.map_or(by_time, |b| by_time.min(b))
                 });
+                let end = if sure < break_at.saturating_sub(SPARE_NANOS) {
+                    end.min(smoother.position_at(sure) + 1)
+                } else {
+                    end
+                };
                 while let Some((position, packet)) = schedule.next_packet(Some(end)) {
                     let mut at = smoother.nanos_at(position);
-                    if position < end {
-                        if known.is_some() {
-                            at = at.min(break_at.saturating_sub(SPARE_NANOS));
-                        }
-                        if until != u64::MAX && at > until.saturating_add(leads.slack()) {
-                            break;
-                        }
+                    if known.is_some() && position < end {
+                        at = at.min(break_at.saturating_sub(SPARE_NANOS));
                     }
-                    owed.push(at, packet);
+                    let until = if S::PAST_BREAKS { u64::MAX } else { break_at };
+                    owed.push(at, until, packet);
                     schedule.sent();
                 }
             }
@@ -570,11 +580,9 @@ impl<S: Schedule> Run<S> {
                 continue;
             };
             let now = self.epoch.elapsed().as_nanos() as u64;
-            // Not rendered yet, by more than this device's buffers are heard before they render: a
-            // pause would land behind it.
-            let unrendered = until != u64::MAX && at > until.saturating_add(leads.slack());
-            if at > now || unrendered {
-                if at > now {
+            let after_owed = owed.next().is_some_and(|owed| owed <= at);
+            if at > now || at > sure || after_owed {
+                if at > now || after_owed {
                     let at = owed.next().map_or(at, |owed| owed.min(at));
                     (self.wait)(Duration::from_nanos(at.saturating_sub(now)).min(STEP));
                 } else {

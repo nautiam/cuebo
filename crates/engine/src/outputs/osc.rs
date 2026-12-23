@@ -155,6 +155,7 @@ impl OscSchedule {
 impl Schedule for OscSchedule {
     type Packet = OscPacket;
     type Track = OscTrack;
+    const PAST_BREAKS: bool = true;
 
     fn for_track(track: &OscTrack, engine_rate: u32, _offset_frames: i32) -> Self {
         OscSchedule::new(track, engine_rate)
@@ -611,6 +612,134 @@ mod tests {
         drop(sender);
         let times = times.lock().unwrap();
         (times.iter().map(|(_, mark, _)| *mark).collect(), switched)
+    }
+
+    /// The marks sent of a line from `from` on, with mark k at k * 10 ms, on a device that stops
+    /// calling back 150 ms in, until 100 ms after `then` came 200 ms later. With them, the last
+    /// mark that may have been rendered.
+    fn marks_across_a_stall(
+        from: i64,
+        then: impl Fn(&TimecodeSender<OscTrack>, Feed<OscTrack>),
+    ) -> (Vec<u8>, u8) {
+        let epoch = Instant::now();
+        let nanos = || epoch.elapsed().as_nanos() as u64;
+        let times: Times = Arc::default();
+        let counts: Arc<[Counts]> = vec![Counts::default()].into();
+        let sink: SharedSink = Arc::new(Mutex::new(Box::new(Clocked(epoch, times.clone()))));
+        let sender = start_sender(sink, Arc::default(), counts, epoch).unwrap();
+        let events = (1..=60)
+            .map(|k| event(from + 480 * k, 0, k as u8))
+            .collect();
+        let map = Arc::new(TimeMap::default());
+        let feed = || Feed {
+            map: map.clone(),
+            engine_rate: SR,
+            track: Some(track(Vec::clone(&events), &[0])),
+            offset_frames: 0,
+            loads: 0,
+            loaded: 0,
+            next: None,
+            runs_on: false,
+        };
+        let began = nanos();
+        sender.feed(feed());
+        while nanos() - began < 150_000_000 {
+            let at_nanos = nanos();
+            map.publish(Anchor {
+                position: from + ((at_nanos - began) * 48 / 1_000_000) as i64,
+                at_nanos,
+                playing: true,
+                generation: 1,
+                loads: 0,
+            });
+            map.rendered_until(at_nanos + 5_000_000);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // With room for the callbacks above that came late.
+        let rendered = (nanos() - began) / 10_000_000 + 5;
+        std::thread::sleep(Duration::from_millis(200));
+        then(&sender, feed());
+        std::thread::sleep(Duration::from_millis(100));
+        drop(sender);
+        let times = times.lock().unwrap();
+        (
+            times.iter().map(|(_, mark, _)| *mark).collect(),
+            rendered as u8,
+        )
+    }
+
+    #[test]
+    fn a_load_while_the_device_stalls_sends_nothing_it_did_not_render() {
+        let (sent, rendered) = marks_across_a_stall(0, |sender, feed| {
+            sender.feed(Feed {
+                track: Some(OscTrack {
+                    id: "b".into(),
+                    ..track(vec![], &[0])
+                }),
+                loads: 1,
+                loaded: 1,
+                ..feed
+            });
+        });
+        assert!(
+            each_once(&sent) && sent.last() <= Some(&rendered),
+            "{sent:?}"
+        );
+    }
+
+    #[test]
+    fn another_clock_in_the_pre_roll_sends_nothing_of_the_line_before() {
+        let (sent, rendered) = marks_across_a_stall(-96_000, |sender, feed| {
+            sender.feed(Feed {
+                map: Arc::default(),
+                ..feed
+            });
+        });
+        assert!(
+            each_once(&sent) && sent.last() <= Some(&rendered),
+            "{sent:?}"
+        );
+    }
+
+    /// Edited 50 ms in, as the clock changes: the new cue is at 10 ms.
+    #[test]
+    fn a_cue_added_behind_the_playhead_as_a_clock_runs_on_is_not_sent() {
+        let epoch = Instant::now();
+        let nanos = || epoch.elapsed().as_nanos() as u64;
+        let times: Times = Arc::default();
+        let counts: Arc<[Counts]> = vec![Counts::default()].into();
+        let sink: SharedSink = Arc::new(Mutex::new(Box::new(Clocked(epoch, times.clone()))));
+        let sender = start_sender(sink, Arc::default(), counts, epoch).unwrap();
+        let feed = |map: &Arc<TimeMap>, events, runs_on| Feed {
+            map: map.clone(),
+            engine_rate: SR,
+            track: Some(track(events, &[0])),
+            offset_frames: 0,
+            loads: 0,
+            loaded: 0,
+            next: None,
+            runs_on,
+        };
+        let began = nanos();
+        let publish = |map: &TimeMap| {
+            map.publish(Anchor {
+                position: ((nanos() - began) * 48 / 1_000_000) as i64,
+                at_nanos: nanos(),
+                playing: true,
+                generation: 1,
+                loads: 0,
+            });
+        };
+        let (old, new) = (Arc::new(TimeMap::default()), Arc::new(TimeMap::default()));
+        publish(&old);
+        sender.feed(feed(&old, vec![event(480_000, 0, 1)], false));
+        std::thread::sleep(Duration::from_millis(50));
+        publish(&new);
+        let edited = vec![event(480, 0, 2), event(480_000, 0, 1)];
+        sender.feed(feed(&new, edited, true));
+        std::thread::sleep(Duration::from_millis(50));
+        drop(sender);
+        assert!(times.lock().unwrap().is_empty());
     }
 
     fn each_once(marks: &[u8]) -> bool {
