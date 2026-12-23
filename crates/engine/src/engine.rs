@@ -5373,6 +5373,9 @@ impl Control {
         }
         self.sent_seq = seq;
         self.waiting_play = None;
+        if let Some(chase) = &mut self.chase {
+            chase.held = None;
+        }
         self.media_problem = None;
         self.fault_told = None;
         let wanted = spec.as_ref().and_then(TrackSpec::source);
@@ -6930,6 +6933,8 @@ impl Control {
             chase.mode = ChaseMode::Follow;
             // The app may play on from its seek with no seek of its own.
             chase.probe = None;
+            // It may move from where the chase held it too.
+            chase.held = None;
         }
         if self.driver == Driver::Chase && self.waiting_play.is_some() {
             // Only the chase plays while it drives: its play must not come after it, but the
@@ -7780,7 +7785,8 @@ impl Control {
         unix_ms_at(nanos, self.epoch.elapsed(), SystemTime::now())
     }
 
-    /// Sends `state` if it differs from the last one sent, or, when `periodic`, if it is time.
+    /// Sends `state` if it differs from the last one sent, or, when `periodic`, if it is time. Moved
+    /// only, it waits for that time: a later report still finds it moved.
     fn send_state(&mut self, state: TransportState, periodic: bool) {
         let changed = self.reported.as_ref().is_none_or(|last| {
             last.seq != state.seq
@@ -7791,12 +7797,20 @@ impl Control {
                 || last.play_pending != state.play_pending
         });
         let now = Instant::now();
-        let due = periodic && state.status == Status::Playing && now >= self.next_report;
+        let playing = state.status == Status::Playing;
+        // A chase moves it while it stands, with no new seq.
+        let moved = self
+            .reported
+            .as_ref()
+            .is_some_and(|last| last.position_samples != state.position_samples);
+        let due = periodic && (playing || moved) && now >= self.next_report;
         if changed || due {
-            let playing = state.status == Status::Playing;
             self.caching.playing.store(playing, Ordering::Relaxed);
             self.reported = Some(state.clone());
-            self.next_report = if changed {
+            self.next_report = if changed && !playing {
+                // The place a chase holds it at follows its pause at once.
+                now
+            } else if changed {
                 now + PLAYING_REPORT
             } else {
                 next_report(self.next_report, now)

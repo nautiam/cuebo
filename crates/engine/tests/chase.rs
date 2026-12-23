@@ -2120,3 +2120,133 @@ fn a_chase_on_a_device_that_renders_in_bursts_lands_each_locate_on_the_timecode(
         );
     });
 }
+
+/// Timecode that stands: each frame queued is sent once, as an MTC full frame or a stop.
+struct Standing(Arc<Mutex<Vec<(u64, SampleKind)>>>);
+
+impl TimecodeSource for Standing {
+    fn poll(&mut self, out: &mut Vec<TimecodeSample>) {
+        for (frame, kind) in self.0.lock().unwrap().drain(..) {
+            out.push(TimecodeSample {
+                at: Instant::now(),
+                frame,
+                rate: FrameRate::F25,
+                kind,
+            });
+        }
+    }
+
+    fn problem(&self) -> Option<InputProblem> {
+        None
+    }
+}
+
+fn chase_standing(engine: &Engine) -> Arc<Mutex<Vec<(u64, SampleKind)>>> {
+    let queue: Arc<Mutex<Vec<_>>> = Arc::default();
+    let source = Box::new(Standing(queue.clone()));
+    engine.set_timecode_in(Some((source, ChaseConfig::default(), ChaseMode::Chase)));
+    queue
+}
+
+fn stands_at(engine: &Engine, frame: i64) -> bool {
+    engine.state().position_samples == frame * 1_920
+}
+
+fn told_frames(events: &Events) -> Vec<i64> {
+    let events = events.lock().unwrap();
+    let told = events.iter().filter_map(|(_, event)| match event {
+        EngineEvent::Transport(state) => Some(state.position_samples / 1_920),
+        _ => None,
+    });
+    told.collect()
+}
+
+#[test]
+fn the_window_is_told_where_a_chase_holds_while_the_transport_stands() {
+    for kind in [SampleKind::Locate, SampleKind::Stopped] {
+        let (engine, events) = start();
+        let queue = chase_standing(&engine);
+        for frame in [250, 500, 100] {
+            queue.lock().unwrap().push((START + frame, kind));
+            wait_until(&format!("told of {frame}, {kind:?}"), 3.0, || {
+                told_frames(&events).last() == Some(&(frame as i64))
+            });
+        }
+    }
+}
+
+/// Dragged along while it stands, the window is told at the rate of a playing track, and always
+/// of the last place.
+#[test]
+fn a_chase_dragged_along_while_it_stands_tells_the_window_no_oftener_than_playing() {
+    let (engine, events) = start();
+    let queue = chase_standing(&engine);
+    queue
+        .lock()
+        .unwrap()
+        .push((START + 100, SampleKind::Locate));
+    wait_until("held", 3.0, || stands_at(&engine, 100));
+    let (from, before) = (Instant::now(), told_frames(&events).len());
+    for frame in 101..=200 {
+        queue
+            .lock()
+            .unwrap()
+            .push((START + frame, SampleKind::Locate));
+        sleep(Duration::from_millis(5));
+    }
+    wait_until("told of the last", 3.0, || {
+        told_frames(&events).last() == Some(&200)
+    });
+    let told = told_frames(&events).len() - before;
+    let most = from.elapsed().as_millis() as usize / 50 + 2;
+    assert!(
+        (3..=most).contains(&told),
+        "told {told} times, {most} at most"
+    );
+}
+
+/// Held at frame 100, then moved by the operator with the chase off; the timecode never moves.
+#[test]
+fn a_chase_turned_on_again_goes_back_to_timecode_that_has_not_moved() {
+    let away: [(&str, fn(&Engine)); 2] = [
+        ("seek", |engine| engine.seek(9, 40 * 1_920)),
+        ("play", |engine| {
+            engine.play(9);
+            wait_status(engine, Status::Playing);
+            sleep(Duration::from_millis(200));
+            engine.pause(10);
+            wait_status(engine, Status::Paused);
+        }),
+    ];
+    for (how, go_away) in away {
+        let (engine, _events) = start();
+        let queue = chase_standing(&engine);
+        queue
+            .lock()
+            .unwrap()
+            .push((START + 100, SampleKind::Stopped));
+        wait_until("held", 3.0, || stands_at(&engine, 100));
+        engine.set_chase(ChaseConfig::default(), ChaseMode::Follow);
+        go_away(&engine);
+        wait_until("moved away", 3.0, || !stands_at(&engine, 100));
+        engine.set_chase(ChaseConfig::default(), ChaseMode::Chase);
+        wait_until(&format!("held again after a {how}"), 3.0, || {
+            stands_at(&engine, 100)
+        });
+    }
+}
+
+#[test]
+fn a_track_loaded_while_the_timecode_stands_is_held_at_it_too() {
+    let (engine, _events) = start();
+    let queue = chase_standing(&engine);
+    queue
+        .lock()
+        .unwrap()
+        .push((START + 100, SampleKind::Stopped));
+    wait_until("held", 3.0, || stands_at(&engine, 100));
+    engine.load(2, Some(track("b", START)));
+    wait_until("b held", 3.0, || {
+        engine.state().track_id.as_deref() == Some("b") && stands_at(&engine, 100)
+    });
+}
