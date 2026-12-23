@@ -461,10 +461,6 @@ impl Smoother {
             self.base_nanos = at;
             return;
         }
-        // Two at A of a loop, where its jump is due and where a stall let it be heard.
-        if moved == 0 && at - self.base_nanos > jump_nanos(0.0) {
-            self.base_nanos = at;
-        }
         if moved <= 0 {
             return;
         }
@@ -702,16 +698,23 @@ mod tests {
 
     #[test]
     fn smoother_rides_out_large_buffers_coming_in_bursts() {
-        let mut smoother = Smoother::new(48_000);
         // 1024-frame buffers three at once, when the last is due: the line runs a buffer late, and
-        // each one is a buffer off it.
+        // each one is a buffer off it. A sender reads each more than once.
         let period = 1024 * 1_000_000_000 / 48_000;
-        for k in 0..400u64 {
-            smoother.update(anchor(1024 * k as i64, period * (k - k % 3 + 2), 1));
-            let truth = period * (k + 2);
-            let error = smoother.nanos_at(1024 * (k as i64 + 1)) as i64 - truth as i64;
-            if k >= 200 {
-                assert!(error.abs() < 3_000_000, "{error} ns at {k}");
+        for reads in [1, 2] {
+            let mut smoother = Smoother::new(48_000);
+            for k in 0..400u64 {
+                for _ in 0..reads {
+                    smoother.update(anchor(1024 * k as i64, period * (k - k % 3 + 2), 1));
+                }
+                let truth = period * (k + 2);
+                let error = smoother.nanos_at(1024 * (k as i64 + 1)) as i64 - truth as i64;
+                if k >= 200 {
+                    assert!(
+                        error.abs() < 3_000_000,
+                        "{error} ns at {k}, read {reads} times"
+                    );
+                }
             }
         }
     }

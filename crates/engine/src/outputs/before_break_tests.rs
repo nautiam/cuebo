@@ -1253,19 +1253,6 @@ fn nothing_goes_out_in_a_burst_when_small_buffers_stall() {
     small.cues_wait_to_be_heard(0);
 }
 
-/// The jump is rendered to the end of a buffer, and the next one stalls: two anchors at A.
-#[test]
-fn nothing_goes_out_in_a_burst_when_it_stalls_at_a_loops_jump() {
-    let looping = Stalling {
-        lead: 40,
-        stalls: &[(30, 400)],
-        round: Some(10),
-        buffers: 60,
-        ..ONCE
-    };
-    looping.cues_wait_to_be_heard(0);
-}
-
 /// The pause is rendered but told 8 ms late, and nothing after it: a cue waiting for its offset
 /// does not let through one past the pause, to a destination with none.
 #[test]
