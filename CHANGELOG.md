@@ -37,6 +37,8 @@ builds of `main` come from CI.
   the up and down arrow keys then change the height of the waveform, as the guide says.
 - In the cue list, pointing at a cell shows all of its text, so a long label, note, OSC
   message or cue type name can be read when its column is too narrow.
+- Sending cues to ETC Eos at `localhost` works when the console listens on IPv4 only, as
+  ETCnomad does on Windows: Cuebo tries each address the name resolves to.
 
 ## [0.3.0] - 2026-12-22
 

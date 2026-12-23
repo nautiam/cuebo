@@ -2166,9 +2166,17 @@ qua mạng tới bàn Eos đang chạy. Gõ **Địa chỉ** của bàn (tên m�
   event ở giờ mà bàn nhận. Cue không bao giờ được ghi: hãy ghi cue trên bàn, hoặc event sẽ nối
   theo số khi cue có trên bàn. Số cue tính như với grandMA3. Gửi lại một list thì list cũ được
   thay.
+- Liên kết từ mỗi cue list tới event list của nó (Execute Timecode) chỉ được đặt nếu cue list đã
+  có khi gửi. Gửi trước khi ghi cue thì event tới mà không có liên kết này: hãy gửi lại khi cue
+  đã có trên bàn.
+- Event list được tạo cho timecode SMPTE (LTC), Source 1, bật External. Muốn chạy bằng MIDI
+  timecode (MTC), đổi Type của list thành MIDI trên bàn. ETCnomad chỉ đọc MTC từ cổng ảo như
+  loopMIDI khi bật Setup > Device > Show Control > USB MIDI/SMPTE.
 - Event list của Eos chạy 24, 25 hoặc 30 fps, nên track 29.97 drop-frame được gửi ở 30. Hộp
   thoại báo điều này trước khi gửi, và cả khi một track có hai cue cùng số.
-- Sau khi gửi, hộp thoại hiện các lỗi bàn trả về, tối đa năm lỗi.
+- Khi bàn trả lời mọi lệnh mà không có lỗi, hộp thoại đóng và một thông báo hiện *Đã gửi n
+  lệnh tới …*. Nếu không, hộp thoại vẫn mở: nó hiện các lỗi bàn trả về, tối đa năm lỗi, hoặc
+  báo rằng chưa đọc được hết câu trả lời.
 
 ### Xuất file âm thanh có LTC
 
