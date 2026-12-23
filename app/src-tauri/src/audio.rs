@@ -1477,6 +1477,57 @@ impl AudioHost {
         let _ = self.learn.set(learn);
     }
 
+    /// A chosen MTC port that failed to open is tried again once a refresh lists it.
+    pub fn midi_ports(&self) -> Vec<String> {
+        let Some(engine) = self.engine_control() else {
+            return Vec::new();
+        };
+        let ports = engine.midi_ports();
+        let applied = lock(&self.applied);
+        let failed = matches!(engine.status().mtc, OutputState::Failed(_));
+        let listed = |mtc: &MtcConfig| mtc.port.as_ref().is_some_and(|port| ports.contains(port));
+        if let Some(mtc) = applied
+            .as_ref()
+            .map(mtc_of)
+            .filter(|mtc| failed && listed(mtc))
+        {
+            engine.set_mtc(mtc);
+        }
+        ports
+    }
+
+    /// A chosen MTC-in port that would not open is opened again once a refresh lists it.
+    pub fn reopen_mtc_in(&self, ports: &[String]) {
+        let Some(engine) = self.engine_control() else {
+            return;
+        };
+        // Read under the lock: a second refresh then sees the input the first one opened.
+        let applied = lock(&self.applied);
+        let unopened = engine.status().timecode_in.is_some_and(|input| {
+            matches!(
+                input.problem,
+                Some(InProblem::InputDevice | InProblem::PortInUse)
+            )
+        });
+        let listed = |input: &TimecodeIn| {
+            input.source == InSource::Mtc
+                && input
+                    .mtc
+                    .port
+                    .as_ref()
+                    .is_some_and(|port| ports.contains(port))
+        };
+        // On the MTC out port it can never open.
+        let input = applied
+            .as_ref()
+            .map(timecode_in_of)
+            .filter(|(input, loops_back)| unopened && !loops_back && listed(input));
+        if let Some((input, _)) = input {
+            engine.close_timecode_in();
+            engine.set_timecode_in(chase_setup(self, &input, false));
+        }
+    }
+
     pub fn applied(&self) -> Option<Settings> {
         lock(&self.applied).clone()
     }
@@ -1926,7 +1977,7 @@ pub fn audio_devices(host: State<'_, AudioHost>) -> Vec<AudioDevicePayload> {
 
 #[tauri::command(async)]
 pub fn midi_ports(host: State<'_, AudioHost>) -> Vec<String> {
-    with_engine(&host, |engine| engine.midi_ports()).unwrap_or_default()
+    host.midi_ports()
 }
 
 #[tauri::command(async)]
@@ -1941,8 +1992,10 @@ pub fn audio_input_devices() -> Vec<AudioInputPayload> {
 }
 
 #[tauri::command(async)]
-pub fn midi_input_ports() -> Vec<String> {
-    cuebo_engine::mtc_input_ports()
+pub fn midi_input_ports(host: State<'_, AudioHost>) -> Vec<String> {
+    let ports = cuebo_engine::mtc_input_ports();
+    host.reopen_mtc_in(&ports);
+    ports
 }
 
 #[tauri::command]
@@ -2143,6 +2196,7 @@ mod tests {
         track_rate: Mutex<Option<u32>>,
         /// A folder whose files named 0… `clear_cache` removes; one named f… makes it fail.
         clearing: Mutex<Option<PathBuf>>,
+        midi: Mutex<Vec<String>>,
     }
 
     impl Fake {
@@ -2171,7 +2225,7 @@ mod tests {
             Vec::new()
         }
         fn midi_ports(&self) -> Vec<String> {
-            Vec::new()
+            lock(&self.midi).clone()
         }
         fn status(&self) -> EngineStatus {
             lock(&self.status).clone().unwrap_or(EngineStatus {
@@ -4544,6 +4598,45 @@ mod tests {
         assert_eq!(fake.calls()[start..], ["set_mtc", "set_artnet"]);
     }
 
+    fn mtc_failed_on(port: &str) -> (AudioHost, Arc<Fake>) {
+        let (host, fake) = host();
+        let mut settings = Settings::default();
+        settings.timecode.mtc.enabled = true;
+        settings.timecode.mtc.port = Some(port.into());
+        host.apply_initial(settings);
+        *lock(&fake.status) = Some(EngineStatus {
+            mtc: OutputState::Failed("no MIDI output port".into()),
+            ..fake.status()
+        });
+        (host, fake)
+    }
+
+    #[test]
+    fn a_failed_mtc_port_listed_by_a_refresh_is_opened_again() {
+        let (host, fake) = mtc_failed_on("loopMIDI Port cuebo-mtc");
+        *lock(&fake.midi) = vec!["loopMIDI Port cuebo-mtc".into()];
+        let start = fake.calls().len();
+        assert_eq!(host.midi_ports(), ["loopMIDI Port cuebo-mtc"]);
+        assert_eq!(fake.calls()[start..], ["set_mtc"]);
+    }
+
+    #[test]
+    fn a_refresh_leaves_mtc_alone_while_its_port_is_missing_or_it_sends() {
+        let (host, fake) = mtc_failed_on("loopMIDI Port cuebo-mtc");
+        *lock(&fake.midi) = vec!["Microsoft GS Wavetable Synth".into()];
+        let start = fake.calls().len();
+        host.midi_ports();
+        assert!(fake.calls()[start..].is_empty());
+
+        *lock(&fake.midi) = vec!["loopMIDI Port cuebo-mtc".into()];
+        *lock(&fake.status) = Some(EngineStatus {
+            mtc: OutputState::Running,
+            ..fake.status()
+        });
+        host.midi_ports();
+        assert!(fake.calls()[start..].is_empty());
+    }
+
     #[test]
     fn a_bad_unicast_address_turns_artnet_off_with_a_message() {
         let (host, fake) = host();
@@ -4758,6 +4851,103 @@ mod tests {
         };
         assert_eq!(*lock(&fake.chases), [(config, ChaseMode::Chase)]);
         assert_eq!(lock(&fake.inputs).len(), 1);
+    }
+
+    fn input_on(
+        source: InSource,
+        port: &str,
+        problem: Option<InProblem>,
+    ) -> (AudioHost, Arc<Fake>) {
+        let (mut host, fake) = host();
+        opening(&mut host, Err(InputProblem::InputDevice));
+        host.apply_initial(with_input(|input| {
+            input.source = source;
+            input.mtc.port = Some(port.into());
+        }));
+        *lock(&fake.status) = Some(EngineStatus {
+            timecode_in: Some(TimecodeInStatus {
+                state: ChaseState::NoSignal,
+                timecode: None,
+                problem,
+                device: None,
+            }),
+            ..fake.status()
+        });
+        (host, fake)
+    }
+
+    #[test]
+    fn an_mtc_in_port_that_would_not_open_is_opened_again_once_a_refresh_lists_it() {
+        // Missing at first, or held by another program that has let it go.
+        for problem in [InProblem::InputDevice, InProblem::PortInUse] {
+            let (mut host, fake) = input_on(
+                InSource::Mtc,
+                "loopMIDI Port cuebo-in",
+                Some(problem.clone()),
+            );
+            let opened = opening(&mut host, Ok(()));
+            let start = fake.calls().len();
+            host.reopen_mtc_in(&["loopMIDI Port cuebo-in".into()]);
+            assert_eq!(
+                fake.calls()[start..],
+                ["close_timecode_in", "set_timecode_in"],
+                "{problem:?}"
+            );
+            assert_eq!(*lock(&opened), [InSource::Mtc], "{problem:?}");
+        }
+    }
+
+    #[test]
+    fn a_refresh_does_not_retry_mtc_in_on_the_mtc_out_port() {
+        let (host, fake) = host();
+        let mut looped = with_input(|input| {
+            input.source = InSource::Mtc;
+            input.mtc.port = Some("loopMIDI Port cuebo".into());
+        });
+        looped.timecode.mtc.enabled = true;
+        looped.timecode.mtc.port = Some("loopMIDI Port cuebo".into());
+        host.apply_initial(looped);
+        *lock(&fake.status) = Some(EngineStatus {
+            timecode_in: Some(TimecodeInStatus {
+                state: ChaseState::NoSignal,
+                timecode: None,
+                problem: Some(InProblem::PortInUse),
+                device: None,
+            }),
+            ..fake.status()
+        });
+        let start = fake.calls().len();
+        host.reopen_mtc_in(&["loopMIDI Port cuebo".into()]);
+        assert!(fake.calls()[start..].is_empty());
+    }
+
+    #[test]
+    fn a_refresh_leaves_mtc_in_alone_while_its_port_is_missing_or_it_listens() {
+        let (mut host, fake) = input_on(
+            InSource::Mtc,
+            "loopMIDI Port cuebo-in",
+            Some(InProblem::InputDevice),
+        );
+        let opened = opening(&mut host, Ok(()));
+        let start = fake.calls().len();
+        host.reopen_mtc_in(&["Desk out".into()]);
+        assert!(fake.calls()[start..].is_empty());
+        assert!(lock(&opened).is_empty());
+
+        let (listening, quiet) = input_on(InSource::Mtc, "loopMIDI Port cuebo-in", None);
+        let start = quiet.calls().len();
+        listening.reopen_mtc_in(&["loopMIDI Port cuebo-in".into()]);
+        assert!(quiet.calls()[start..].is_empty());
+
+        // LTC in keeps an MTC port saved from before: a refresh of MIDI ports is not its retry.
+        let (ltc, other) = input_on(
+            InSource::Ltc,
+            "loopMIDI Port cuebo-in",
+            Some(InProblem::InputDevice),
+        );
+        let start = other.calls().len();
+        ltc.reopen_mtc_in(&["loopMIDI Port cuebo-in".into()]);
+        assert!(other.calls()[start..].is_empty());
     }
 
     #[test]

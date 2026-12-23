@@ -945,7 +945,8 @@ chưa có thì vẫn nhảy: nhạc im tới khi đọc xong, và thanh dưới 
     một cổng MIDI tên `Cuebo` để các phần mềm khác trên cùng máy nghe. Windows không có cổng
     MIDI ảo: hãy cài loopMIDI, tạo một cổng trong đó, rồi chọn cổng đó ở đây. Với một
     MIDI interface hay cổng MIDI vào của bàn điều khiển, chọn thẳng cổng của nó. **Làm mới**
-    đọc lại danh sách cổng. Cổng đã lưu mà không còn trong danh sách vẫn nằm đó, ghi
+    đọc lại danh sách cổng, và mở lại cổng đã chọn nếu trước đó mở hỏng: bật loopMIDI sau
+    Cuebo thì bấm **Làm mới**. Cổng đã lưu mà không còn trong danh sách vẫn nằm đó, ghi
     *tên (chưa kết nối)*.
 - **Art-Net:**
   - **Gửi Art-Net timecode** để bật.
@@ -1015,7 +1016,8 @@ MTC và Art-Net như trước). Nhóm **Timecode vào** có ô **Nguồn**:
   cần là thiết bị ra.
 - **MIDI Timecode:** chọn **Cổng MIDI** để nghe. Trên macOS và Linux, danh sách bắt đầu bằng
   **Cuebo In (cổng ảo)**: Cuebo tạo một cổng MIDI tên `Cuebo In` để chương trình khác trên
-  cùng máy gửi vào. Windows không có cổng MIDI ảo: dùng loopMIDI, như với MTC ra.
+  cùng máy gửi vào. Windows không có cổng MIDI ảo: dùng loopMIDI, như với MTC ra. Bật
+  loopMIDI sau Cuebo thì cổng mở khi bấm **Làm mới** và cổng hiện trong danh sách.
 - **Art-Net timecode:** chọn **Giao diện mạng** và, nếu muốn, một **Stream** (0 đến 255).
   Để trống **Stream** thì Cuebo nhận mọi stream.
 

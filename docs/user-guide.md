@@ -994,8 +994,9 @@ no gap.
     makes a MIDI port named `Cuebo` that other programs on the same computer can listen to.
     Windows has no virtual MIDI ports: install loopMIDI, make a port in it, and choose that
     port here. For a MIDI interface or a console's MIDI input, choose its port directly.
-    **Refresh** reads the list of ports again. A saved port that is no longer listed stays
-    in the list as *name (not connected)*.
+    **Refresh** reads the list of ports again, and opens the chosen port if it failed before:
+    start loopMIDI after Cuebo, then press **Refresh**. A saved port that is no longer listed
+    stays in the list as *name (not connected)*.
 - **Art-Net:**
   - **Send Art-Net timecode** turns it on.
   - **Network interface:** **Automatic**, or the interface to send from, shown as
@@ -1067,7 +1068,8 @@ it (LTC, MTC and Art-Net, as before). The **Timecode in** group has a **Source**
 - **MIDI Timecode:** choose the **MIDI port** to listen to. On macOS and Linux the list
   starts with **Cuebo In (virtual port)**: Cuebo makes a MIDI port named `Cuebo In` that
   other programs on the same computer can send to. Windows has no virtual MIDI ports:
-  use loopMIDI, as for MTC out.
+  use loopMIDI, as for MTC out. Started after Cuebo, its port opens once **Refresh** lists
+  it.
 - **Art-Net timecode:** choose the **Network interface** and, if you want, a **Stream**
   (0 to 255). With **Stream** empty, Cuebo takes every stream.
 

@@ -121,14 +121,24 @@ test("MIDI Timecode offers the virtual port Cuebo In first, then the input ports
   expect(inGroup().queryByRole("combobox", { name: "Input device" })).toBeNull();
 });
 
-test("without a virtual MIDI port the list starts with a prompt and loopMIDI is named", async () => {
+test("without a virtual MIDI port the list starts with a prompt, and listed ports hide the loopMIDI hint", async () => {
   const backend = backendWithLists();
   const { user } = await openSettings(backend);
   act(() => backend.audio.setStatus({ virtualMidi: false }));
   await user.selectOptions(select(inGroup(), "Source"), "mtc");
   const port = select(inGroup(), "MIDI port");
   expect(port.options[0]?.textContent).toBe("Choose a port");
-  expect(inGroup().getByText(/loopMIDI/)).toBeTruthy();
+  await waitFor(() => expect(port.options).toHaveLength(3));
+  expect(inGroup().queryByText(/loopMIDI/)).toBeNull();
+});
+
+test("without a virtual MIDI port and with no input port listed, loopMIDI is named", async () => {
+  const backend = backendWithLists();
+  backend.audio.inputPorts = [];
+  const { user } = await openSettings(backend);
+  act(() => backend.audio.setStatus({ virtualMidi: false }));
+  await user.selectOptions(select(inGroup(), "Source"), "mtc");
+  expect(await inGroup().findByText(/loopMIDI/)).toBeTruthy();
 });
 
 test("Art-Net takes an interface and a stream, empty meaning every stream", async () => {

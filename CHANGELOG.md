@@ -46,6 +46,13 @@ builds of `main` come from CI.
   message or cue type name can be read when its column is too narrow.
 - Sending cues to ETC Eos at `localhost` works when the console listens on IPv4 only, as
   ETCnomad does on Windows: Cuebo tries each address the name resolves to.
+- A MIDI port that appears after Cuebo starts, such as a loopMIDI port, now sends MIDI
+  Timecode once **Refresh** lists it: before, MTC stayed failed until it was turned off and
+  on again.
+- Timecode in from such a MIDI port opens once **Refresh** lists it, instead of staying
+  unopened until its settings change.
+- On Windows the loopMIDI hint shows only while no MIDI port is listed besides the built-in
+  Microsoft GS Wavetable Synth (for MTC in: no port at all), not while a port works.
 
 ## [0.3.0] - 2026-12-22
 
