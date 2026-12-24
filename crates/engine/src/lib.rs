@@ -30,13 +30,14 @@ pub use core::{
     Command, Core, EndAction, LoadedTrack, Music, Replaced, SlotMix, Snapshot, Status, Wrap,
     MAX_WRAPS,
 };
+pub use cuebo_media::FileStamp;
 pub use engine::system_devices;
 pub use engine::{
     AuxFailure, AuxSpec, AuxState, ChaseMode, ChaseSetup, DeviceInfo, DeviceRef, Driver, Engine,
     EngineEvent, EngineStatus, InProblem, Levels, Loader, LoopRange, LtcSlot, LtcSlotState,
     LtcSlotStatus, MediaProblem, MediaReason, MusicSlotState, MusicSlotStatus, OpenDevice,
-    OutputState, Problem, Resume, SlotLevels, TimecodeInStatus, TrackSpec, TransportState,
-    MAX_LTC_SLOTS, RESYNC_FRAMES,
+    OutputState, Problem, ReadFile, Resume, SlotLevels, TimecodeInStatus, TrackSpec,
+    TransportState, MAX_LTC_SLOTS, RESYNC_FRAMES,
 };
 pub use inputs::{
     ltc_input_devices, mtc_input_ports, open_artnet, open_ltc, open_mtc, InputDeviceInfo,

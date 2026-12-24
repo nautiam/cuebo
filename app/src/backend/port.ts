@@ -134,6 +134,14 @@ export interface MediaAnalysis {
   max: Float32Array;
   /** Looked for only when no channel is left out. */
   ltcHint: LtcHint | null;
+  /** The version of the file that was read; null when the disk could not say. */
+  stamp?: string | null;
+}
+
+/** A file the engine read, and the version of it, to compare with `MediaAnalysis.stamp`. */
+export interface ReadFile {
+  path: string;
+  stamp: string;
 }
 
 export interface LtcRunInfo {
@@ -671,6 +679,13 @@ export interface EngineStatus {
   preparing?: { trackId: string; progress: number } | null;
   /** Media 2 and Media 3 of the loaded track. Absent from an engine without them. */
   aux?: [AuxState, AuxState];
+  /**
+   * What was read for the loaded track: its music, Media 2 and Media 3; null until the read
+   * begins. Absent from an engine that does not say.
+   */
+  files?: [ReadFile | null, ReadFile | null, ReadFile | null];
+  /** The music read ahead for the next track. */
+  nextFile?: ReadFile | null;
   /** How much later every output plays so that the music on slots 2 and 3 keeps up. */
   outputDelayMs?: number;
   /** Absent from an engine that does not wait for slot 1's device: read as running. */

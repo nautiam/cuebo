@@ -8,8 +8,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use cuebo_engine::{
-    AuxSpec, AuxState, EndAction, Engine, Loader, Media, MediaError, MediaInfo, Resume, SlotMix,
-    Status, TrackSpec,
+    AuxSpec, AuxState, EndAction, Engine, FileStamp, Loader, Media, MediaError, MediaInfo, Resume,
+    SlotMix, Status, TrackSpec,
 };
 use timecode::FrameRate;
 
@@ -365,4 +365,53 @@ fn a_slot_whose_file_was_missing_is_read_when_its_track_is_loaded_again() {
     rig.write("v", "v");
     rig.engine.load(2, Some(rig.track("a", Some("v"))));
     rig.slot_ready();
+}
+
+/// What `media_analyze` gives for the file now.
+fn stamp(rig: &Rig, file: &str) -> (PathBuf, FileStamp) {
+    let path = rig.path(file);
+    let stamp = FileStamp::of(&path).unwrap();
+    (path, stamp)
+}
+
+fn files(rig: &Rig) -> Vec<Option<(PathBuf, FileStamp)>> {
+    let status = rig.engine.status();
+    let [music, two, _] = status.files;
+    [music, two, status.next_file]
+        .map(|file| file.map(|file| (file.path, file.stamp)))
+        .into()
+}
+
+#[test]
+fn the_status_says_which_version_of_each_file_is_played() {
+    let rig = rig(&["a", "v", "b"]);
+    rig.engine.load(1, Some(rig.track("a", Some("v"))));
+    rig.engine
+        .set_next(Some(rig.track("b", None)), EndAction::PlayNext);
+    let old = ["a", "v", "b"].map(|file| Some(stamp(&rig, file)));
+    wait_for("the files read", || files(&rig) == old);
+    for file in ["a", "v", "b"] {
+        rig.change(file);
+    }
+    settle();
+    assert_eq!(files(&rig), old, "nothing was read again yet");
+    rig.engine.load(2, Some(rig.track("a", Some("v"))));
+    rig.engine
+        .set_next(Some(rig.track("b", None)), EndAction::PlayNext);
+    let new = ["a", "v", "b"].map(|file| Some(stamp(&rig, file)));
+    wait_for("the new files read", || files(&rig) == new);
+    rig.engine.load(3, None);
+    wait_for("nothing loaded", || files(&rig) == [None, None, None]);
+}
+
+#[test]
+fn a_file_that_is_gone_keeps_the_stamp_of_the_music_kept() {
+    let rig = rig(&["a"]);
+    rig.engine.load(1, Some(rig.track("a", None)));
+    let read = Some(stamp(&rig, "a"));
+    wait_for("the file read", || files(&rig)[0] == read);
+    std::fs::remove_file(rig.path("a")).unwrap();
+    rig.engine.load(2, Some(rig.track("a", None)));
+    rig.play(3, "a");
+    assert_eq!(files(&rig)[0], read);
 }
