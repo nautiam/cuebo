@@ -47,6 +47,7 @@ fn cached(control: &Control, spec: &TrackSpec) -> Option<Cached> {
     Some(Cached {
         source: spec.source().unwrap(),
         engine_rate: control.engine_rate,
+        file: Default::default(),
         file_rate: spec.sample_rate,
         media: media(frames as u64),
     })
@@ -192,6 +193,7 @@ fn loading(id: u64, spec: &TrackSpec) -> Option<Loading> {
         id,
         source: spec.source().unwrap(),
         engine_rate: 48_000,
+        file: Default::default(),
         cancel: Arc::default(),
     })
 }

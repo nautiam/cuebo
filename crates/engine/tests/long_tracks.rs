@@ -141,6 +141,22 @@ fn a_long_track_is_cached_once_and_plays_from_the_cache() {
 }
 
 #[test]
+fn a_changed_long_file_gets_a_cache_of_its_own_when_loaded_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let long = wav(dir.path(), "long.wav", 3.0);
+    let (engine, _) = start(config(&cache));
+    engine.load(1, Some(spec("a", &long, 3.0)));
+    engine.play(2);
+    playing_past(&engine, 2, 0);
+    wav(dir.path(), "long.wav", 2.0);
+    engine.load(3, Some(spec("a", &long, 2.0)));
+    engine.play(4);
+    playing_past(&engine, 4, 0);
+    assert_eq!(caches(&cache).len(), 2);
+}
+
+#[test]
 fn a_short_track_makes_no_cache() {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("cache");
