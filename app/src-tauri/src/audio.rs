@@ -409,6 +409,7 @@ pub fn loop_range(
         start_sample: sample(request.start_seconds)?,
         end_sample: sample(request.end_seconds)?,
         track_id: request.track_id,
+        sample_rate: known.sample_rate,
     })
 }
 
@@ -5151,9 +5152,10 @@ mod tests {
         host.set_loop(Some(request("b", 1.5, 4.0))).unwrap();
         host.set_loop(Some(request("c", 0.0, 0.5))).unwrap();
         host.set_loop(None).unwrap();
-        let range = |id: &str, start_sample, end_sample| {
+        let range = |id: &str, sample_rate, start_sample, end_sample| {
             Some(LoopRange {
                 track_id: id.into(),
+                sample_rate,
                 start_sample,
                 end_sample,
             })
@@ -5161,9 +5163,9 @@ mod tests {
         assert_eq!(
             *lock(&fake.loops),
             [
-                range("a", 72_000, 192_000),
-                range("b", 66_150, 176_400),
-                range("c", 0, 48_000),
+                range("a", 48_000, 72_000, 192_000),
+                range("b", 44_100, 66_150, 176_400),
+                range("c", 96_000, 0, 48_000),
                 None
             ]
         );
@@ -5206,6 +5208,7 @@ mod tests {
             *lock(&fake.loops),
             [Some(LoopRange {
                 track_id: "t1".into(),
+                sample_rate: 44_100,
                 start_sample: 44_100,
                 end_sample: 441_000,
             })]
@@ -5279,6 +5282,7 @@ mod tests {
             *lock(&fake.loops),
             [Some(LoopRange {
                 track_id: "t1".into(),
+                sample_rate: 48_000,
                 start_sample: 48_000,
                 end_sample: 96_000,
             })]

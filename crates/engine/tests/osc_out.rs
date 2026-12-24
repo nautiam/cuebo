@@ -493,6 +493,7 @@ fn rounds_send_their_cues(ms: u64, offset_ms: i32, engine: impl Fn() -> (Engine,
         ]);
         show.engine.set_loop(Some(LoopRange {
             track_id: "a".into(),
+            sample_rate: SR,
             start_sample: at(A) as u64,
             end_sample: at(A + length) as u64,
         }));
@@ -573,6 +574,7 @@ fn a_cue_added_in_a_short_loop_goes_out_once_a_round_from_then_on() {
         show.load(first.clone());
         show.engine.set_loop(Some(LoopRange {
             track_id: "a".into(),
+            sample_rate: SR,
             start_sample: at(1.0) as u64,
             end_sample: at(1.3) as u64,
         }));

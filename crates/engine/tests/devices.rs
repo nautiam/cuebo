@@ -773,6 +773,7 @@ fn a_loop_runs_on_across_a_loss() {
     let engine = playing_long_after(&fake, &rates, Duration::from_millis(200));
     engine.set_loop(Some(LoopRange {
         track_id: "a".into(),
+        sample_rate: 48_000,
         start_sample: 48_000,
         end_sample: 96_000,
     }));
@@ -809,6 +810,7 @@ fn a_loop_runs_on_across_a_stall() {
     let engine = playing_long(&fake, &rates);
     engine.set_loop(Some(LoopRange {
         track_id: "a".into(),
+        sample_rate: 48_000,
         start_sample: 48_000,
         end_sample: 96_000,
     }));
@@ -1506,6 +1508,7 @@ fn a_loop_round_just_after_a_loss(fake: &Arc<Fake>) {
     let (a, b) = (48_000, 96_000);
     engine.set_loop(Some(LoopRange {
         track_id: "a".into(),
+        sample_rate: 48_000,
         start_sample: a as u64,
         end_sample: b as u64,
     }));
@@ -1811,6 +1814,7 @@ fn across_the_end(
     if let Some((a, b)) = span {
         engine.set_loop(Some(LoopRange {
             track_id: "a".into(),
+            sample_rate: 48_000,
             start_sample: a,
             end_sample: b,
         }));

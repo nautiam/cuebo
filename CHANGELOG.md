@@ -43,6 +43,8 @@ builds of `main` come from CI.
   file another track has. The loaded track takes it once it no longer plays and **Chase** is off.
 - Windows: uninstalling what `setup.exe` installed no longer leaves `.cuebo` files tied to a
   file type that is gone, and leaves them alone when another program opens them by then.
+- An A–B loop stays at its times when the music file of its track is replaced by one of another
+  sample rate: before, a loop from 4 to 8 s at 48 kHz went to 4.35 to 8.71 s at 44.1 kHz.
 
 ## [0.4.0] - 2026-12-24
 

@@ -352,6 +352,7 @@ fn a_loop_back_to_a_far_a_finds_its_blocks() {
     // A's blocks, read at the start, made room for those around the seek.
     engine.set_loop(Some(LoopRange {
         track_id: "a".into(),
+        sample_rate: 48_000,
         start_sample: 48_000,
         end_sample: 26 * 48_000,
     }));
@@ -398,6 +399,7 @@ fn the_same_long_file_loaded_again_without_a_loop_reads_past_the_old_b() {
     engine.load(1, Some(spec("a", &long, 6.0)));
     engine.set_loop(Some(LoopRange {
         track_id: "a".into(),
+        sample_rate: 48_000,
         start_sample: 48_000,
         end_sample: b,
     }));
@@ -609,6 +611,7 @@ fn ninety_five_minutes_seek_and_loop_near_the_end() {
     playing_past(&engine, 3, minute(94.0));
     engine.set_loop(Some(LoopRange {
         track_id: "long".into(),
+        sample_rate: 8_000,
         start_sample: minute(93.0) as u64,
         end_sample: minute(93.5) as u64,
     }));
@@ -1301,6 +1304,7 @@ fn a_seek_dropped_while_chasing_leaves_the_waits_after_it() {
     // A's blocks will not read: the loop waits its quarter second for them.
     engine.set_loop(Some(LoopRange {
         track_id: "a".into(),
+        sample_rate: 48_000,
         start_sample: 3 * 48_000,
         end_sample: 5 * 48_000,
     }));

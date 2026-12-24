@@ -149,6 +149,8 @@ pub struct TransportState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoopRange {
     pub track_id: String,
+    /// The track's when it was asked for: its file may have another by the time it is loaded.
+    pub sample_rate: u32,
     pub start_sample: u64,
     pub end_sample: u64,
 }
@@ -7001,13 +7003,13 @@ impl Control {
     /// The ends asked for, in engine samples and in order, if they are for `view`'s track.
     fn asked_span(&self, view: Option<&View>) -> Option<(i64, i64)> {
         let (range, view) = (self.loop_range.as_ref()?, view?);
-        if range.track_id != view.id {
+        if range.track_id != view.id || range.sample_rate == 0 {
             return None;
         }
         let engine = |samples: u64| {
             i64::try_from(samples)
                 .ok()
-                .map(|samples| to_engine(samples, view.rate, self.engine_rate))
+                .map(|samples| to_engine(samples, range.sample_rate, self.engine_rate))
         };
         let (a, b) = (engine(range.start_sample)?, engine(range.end_sample)?);
         Some((a.min(b), a.max(b)))
@@ -7029,8 +7031,8 @@ impl Control {
         span: Option<(i64, i64)>,
     ) -> Option<(u64, u64)> {
         let (a, b) = span?;
-        if let Some(range) = &self.loop_range {
-            if self.asked_span(view) == Some((a, b)) {
+        if let (Some(range), Some(of)) = (&self.loop_range, view) {
+            if range.sample_rate == of.rate && self.asked_span(view) == Some((a, b)) {
                 let (start, end) = (range.start_sample, range.end_sample);
                 return Some((start.min(end), start.max(end)));
             }

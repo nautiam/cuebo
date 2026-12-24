@@ -2066,6 +2066,7 @@ fn a_device_that_stands_while_it_attaches_keeps_the_loop() {
     let (start, end) = (u64::from(RATE) / 4, u64::from(RATE) * 5 / 4);
     engine.set_loop(Some(LoopRange {
         track_id: "a".into(),
+        sample_rate: RATE,
         start_sample: start,
         end_sample: end,
     }));
@@ -3209,6 +3210,7 @@ fn a_pause_taken_in_late_just_short_of_a_loop_stops_short_of_it() {
         let b = a + i64::from(RATE) / 2;
         engine.set_loop(Some(LoopRange {
             track_id: "a".into(),
+            sample_rate: RATE,
             start_sample: a as u64,
             end_sample: b as u64,
         }));
@@ -3433,6 +3435,7 @@ fn past_a_loop_behind(fake: &Arc<Fake>) -> (Engine, i64) {
     sleep(Duration::from_millis(500));
     engine.set_loop(Some(LoopRange {
         track_id: "a".into(),
+        sample_rate: RATE,
         start_sample: u64::from(RATE) / 10,
         end_sample: u64::from(RATE) / 5,
     }));
@@ -3505,6 +3508,7 @@ fn a_loss_just_before_the_loop_tells_the_line_before_a() {
         let (a, b) = (i64::from(RATE) * 10, i64::from(RATE) * 20);
         engine.set_loop(Some(LoopRange {
             track_id: "a".into(),
+            sample_rate: RATE,
             start_sample: a as u64,
             end_sample: b as u64,
         }));
@@ -3551,6 +3555,7 @@ fn a_return_not_heard_yet_into_a_loop(fake: &Arc<Fake>) -> (Engine, i64, i64) {
     let b = a + i64::from(RATE) * 10;
     engine.set_loop(Some(LoopRange {
         track_id: "a".into(),
+        sample_rate: RATE,
         start_sample: a as u64,
         end_sample: b as u64,
     }));
@@ -4271,6 +4276,7 @@ fn a_seek_to_the_loop_start_while_the_device_stands_stays_at_the_start() {
         });
         engine.set_loop(Some(LoopRange {
             track_id: "a".into(),
+            sample_rate: RATE,
             start_sample: a as u64,
             end_sample: b as u64,
         }));
@@ -4327,6 +4333,7 @@ fn a_play_again_just_past_the_loop_start_while_the_device_stands_stays_in_the_lo
         engine.load(1, Some(spec()));
         engine.set_loop(Some(LoopRange {
             track_id: "a".into(),
+            sample_rate: RATE,
             start_sample: a as u64,
             end_sample: b as u64,
         }));
@@ -4375,6 +4382,7 @@ fn a_seek_to_the_loop_start_then_the_device_opened_again_stays_at_the_start() {
         engine.load(1, Some(spec()));
         engine.set_loop(Some(LoopRange {
             track_id: "a".into(),
+            sample_rate: RATE,
             start_sample: a as u64,
             end_sample: b as u64,
         }));
