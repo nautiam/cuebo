@@ -732,7 +732,8 @@ fn play_into_b(set_output: impl FnOnce(&Engine, Sent)) -> Vec<Vec<u8>> {
     let (engine, _) = start(&files);
     let sent: Sent = Arc::default();
     set_output(&engine, sent.clone());
-    engine.load(1, Some(track(&files, "a", 0.3, 0.0, "01:00:00:00")));
+    // A sender held back for all of A sends nothing of it: 0.3 s was short enough for that.
+    engine.load(1, Some(track(&files, "a", 1.0, 0.0, "01:00:00:00")));
     engine.set_next(
         Some(track(&files, "b", 1.0, 0.0, "02:00:00:00")),
         EndAction::PlayNext,
