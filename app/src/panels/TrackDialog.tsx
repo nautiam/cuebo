@@ -7,7 +7,7 @@ import { parsePreRoll } from "../document/model";
 import { END_OF_TRACK } from "../document/nextTrack";
 import { useDocument } from "../document/store";
 import * as ops from "../document/tracks";
-import { forgetMedia } from "../project/mediaCache";
+import { forgetPicked } from "../project/mediaCache";
 import { useSession } from "../project/session";
 import { useServices } from "../services";
 import { useSettings } from "../settings/store";
@@ -141,7 +141,7 @@ function TrackForm({ track }: { track: Track | undefined }) {
     const timing = { frameRate, offsetFrames: offset.value, preRollSeconds: preRoll };
     const store = useDocument.getState();
     // Read as it is now, the same file picked again too.
-    if (mediaPath && mediaPicked) forgetMedia(mediaPath);
+    if (mediaPath && mediaPicked) forgetPicked(mediaPath);
     if (!track) {
       store.change((document) => {
         const added = ops.addTrack(

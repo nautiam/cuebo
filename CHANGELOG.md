@@ -46,6 +46,10 @@ builds of `main` come from CI.
   Media 3, reads it as it is now: its length and its sound. So does adding a new track with a
   file another track has. The loaded track takes it once it no longer plays and **Chase** is off,
   and the playhead stays at its time, or goes to the end of a file that is shorter than that.
+- A music file that changed twice is followed also when only a file of Media 2 or 3 is picked
+  again, for the loaded track and for the next one.
+- With **Go to the start when changing tracks** off, a track whose changed file is longer takes
+  the playhead at its time, also past the end the track had before.
 - Windows: uninstalling what `setup.exe` installed no longer leaves `.cuebo` files tied to a
   file type that is gone, and leaves them alone when another program opens them by then.
 - An A–B loop stays at its times when the music file of its track is replaced by one of another
