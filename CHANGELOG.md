@@ -11,6 +11,8 @@ builds of `main` come from CI.
 
 - OSC cues no longer go out early when the audio device stalls right after OSC is turned on
   while playing, or right after the audio stream is reopened while playing.
+- A file added to Media 2 or 3 of the loaded track is read as it is on disk, also when it
+  changed after the next track had read it ahead.
 
 ## [0.4.0] - 2026-12-24
 

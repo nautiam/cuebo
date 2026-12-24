@@ -5547,6 +5547,13 @@ impl Control {
         }
         if again || !same_next {
             self.forget_changed_next();
+        } else if let (Some(new), Some(old)) = (&spec, &self.spec) {
+            // Only a file the edit adds: the disk is not asked for any other.
+            self.spare_aux.retain(|aux| {
+                let path = Some(aux.path.as_path());
+                let added = aux_paths(new).contains(&path) && !aux_paths(old).contains(&path);
+                !added || !aux.changed()
+            });
         }
         // Loading the track that was next: its music is ready already.
         if let Some(spare) = self
