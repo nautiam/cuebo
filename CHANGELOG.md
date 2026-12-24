@@ -20,6 +20,12 @@ builds of `main` come from CI.
   a shorter one ended in silence. A track that is playing goes on with what it has, and takes
   the new file by itself once it pauses or stops. Cues past the end of a shorter file stay in
   the project.
+- While **Chase** is on, a loaded track goes on with the file it has, also when the timecode
+  stands: it takes the changed file once **Chase** is off, or when the track is loaded again for
+  another reason. In a show, sound without a gap matters more than the newest file.
+- A changed file that cannot be read, such as one another program is still writing, leaves its
+  track with the waveform and length it had. Choosing the track again reads the file once more,
+  also when it could not be read the first time.
 - Picking the same file again in the track dialog, for the track's music or for Media 2 and
   Media 3, reads it as it is now: its length and its sound. So does adding a new track with a
   file another track has.

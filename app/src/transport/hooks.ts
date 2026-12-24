@@ -218,7 +218,7 @@ export function useTransportSync(): void {
       carried.current = null;
     }
     promised.current = [];
-    transport.load(timing, upcoming.current);
+    transport.load(timing, upcoming.current, undefined, again);
     const keep = carried.current;
     const frameRate = useDocument
       .getState()

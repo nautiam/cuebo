@@ -43,6 +43,8 @@ let owed: string | null = null;
 let outdated: ReadFile | null = null;
 // Reads under way, by cache key; one dropped from here is cancelled and its result thrown away.
 const running = new Map<string, AbortController>();
+/** What was read of a file before the read under way, by cache key; stays here if that fails. */
+const lastGood = new Map<string, MediaState>();
 let unwatch: (() => void) | null = null;
 
 /** The channels a track leaves out, sorted and joined: the same set always gives the same text. */
@@ -82,11 +84,17 @@ function shown(cache: Cache, trackId: string | null, key: string): MediaState | 
   return held?.key === key ? held.state : cache.byPath[key];
 }
 
+/** Under a chase the timecode may go on at any moment, so what stands counts as playing. */
+export function mayPlay(playing: Transport): boolean {
+  const { status, driver } = playing.getState();
+  return status === "playing" || status === "starting" || driver === "chase";
+}
+
 /** Gives each track the new read of its file: the playing one only once it no longer plays. */
 function settle(): void {
   if (!transport) return;
-  const { trackId, status } = transport.getState();
-  const plays = status === "playing" || status === "starting";
+  const { trackId } = transport.getState();
+  const plays = mayPlay(transport);
   const { byPath, held, loads } = useCache.getState();
   // Another track is loaded: loading this one again will look at its files by itself.
   if (owed !== trackId) owed = null;
@@ -153,6 +161,7 @@ function dropUnused(tracks: readonly Track[]): void {
     for (const aux of [aux1, aux2]) if (aux) wanted.add(cacheKey(aux.absolutePath, ""));
   }
   drop([...running.keys()].filter((key) => !wanted.has(key)));
+  for (const key of lastGood.keys()) if (!wanted.has(key)) lastGood.delete(key);
   const held = Object.entries(useCache.getState().held);
   const kept = held.filter(
     ([id, one]) => mainKey(tracks.find((track) => track.id === id)) === one.key,
@@ -162,6 +171,7 @@ function dropUnused(tracks: readonly Track[]): void {
 
 export function clearMediaCache(): void {
   for (const key of [...running.keys()]) stop(key);
+  lastGood.clear();
   owed = null;
   outdated = null;
   useCache.setState({ byPath: {}, held: {} });
@@ -177,7 +187,26 @@ export function forgetMedia(path: string): void {
   hold(path);
   const file = engineFile();
   if (file?.path === path) outdated = file;
+  const { byPath } = useCache.getState();
+  for (const key of keysOf(path)) {
+    const state = byPath[key];
+    if (state?.status === "ready") lastGood.set(key, state);
+  }
   drop(keysOf(path));
+}
+
+/** Reads the files of a track once more whose last read failed: when it is chosen again. */
+export function readFailedAgain(trackId: string | null): void {
+  const track = useDocument.getState().document.tracks.find((other) => other.id === trackId);
+  if (!track) return;
+  const { main, aux1, aux2 } = track.media;
+  const { byPath } = useCache.getState();
+  const failed = (key: string) => {
+    const status = byPath[key]?.status;
+    return status === "error" || status === "missing" || (status === "ready" && lastGood.has(key));
+  };
+  const paths = new Set([main, aux1, aux2].flatMap((ref) => ref?.absolutePath ?? []));
+  for (const path of paths) if (keysOf(path).some(failed)) forgetMedia(path);
 }
 
 /**
@@ -203,11 +232,14 @@ export function stampsOf(path: string): string[] {
   return keysOf(path).flatMap((key) => stampOf(useCache.getState().byPath[key]) ?? []);
 }
 
-/** Whether the engine plays another version of the track's music than the one shown. */
+/**
+ * Whether the engine plays another version of the track's music than the one last read here. One
+ * that could not be read waits until its track is chosen again.
+ */
 export function otherVersionPlays(trackId: string | null): boolean {
   const track = useDocument.getState().document.tracks.find((other) => other.id === trackId);
   const key = mainKey(track);
-  const stamp = key && stampOf(shown(useCache.getState(), trackId, key));
+  const stamp = key && !lastGood.has(key) && stampOf(useCache.getState().byPath[key]);
   const file = engineFile();
   if (!stamp || file?.path !== track?.media.main?.absolutePath) return false;
   if (file?.path === outdated?.path && file?.stamp === outdated?.stamp) return false;
@@ -219,13 +251,14 @@ function stampOf(state: MediaState | undefined): string | null {
 }
 
 function hold(path: string): void {
-  const { trackId, status } = transport?.getState() ?? {};
+  const { trackId, status, driver } = transport?.getState() ?? {};
+  const stopped = status === "stopped" && driver !== "chase";
   const cache = useCache.getState();
   const held = { ...cache.held };
   for (const track of useDocument.getState().document.tracks) {
     const key = mainKey(track);
     if (!key || track.media.main?.absolutePath !== path) continue;
-    if (track.id === trackId && status === "stopped") continue;
+    if (stopped && track.id === trackId) continue;
     const state = shown(cache, track.id, key);
     if (state?.status === "ready") held[track.id] = { key, state };
   }
@@ -253,12 +286,16 @@ function ensure(path: string, channels: string): void {
   };
   backend.analyzeMedia(path, channelsOf(channels), reading.signal).then(
     (analysis) => {
-      if (current()) put(key, { status: "ready", analysis });
+      if (!current()) return;
+      lastGood.delete(key);
+      put(key, { status: "ready", analysis });
     },
     (error: BackendError) => {
       if (!current()) return;
       // A file that vanished after the project was opened needs relinking like any missing one.
-      put(key, error.code === "io" ? MISSING : { status: "error", error });
+      const failed: MediaState = error.code === "io" ? MISSING : { status: "error", error };
+      // One that another program is still writing keeps its track as it was.
+      put(key, lastGood.get(key) ?? failed);
     },
   );
 }
