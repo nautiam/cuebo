@@ -222,11 +222,12 @@ fn a_load_waits_for_a_slow_drive_once_not_for_each_file() {
     }
 }
 
-/// How long a pause takes that is pressed just after another next track was chosen.
-fn pause_after_another_next(dir: &Path) -> Duration {
-    let (mut control, mut renderer, told, _) = on_a_slow_drive(dir);
+#[test]
+fn a_pause_just_after_another_next_track_waits_for_a_slow_drive_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut control, mut renderer, told, asked) = on_a_slow_drive(dir.path());
     let messages = control.messages.clone();
-    let next = Message::Next(Some(full("c", dir)), EndAction::PlayNext);
+    let next = Message::Next(Some(full("c", dir.path())), EndAction::PlayNext);
     let person = thread::spawn(move || {
         let mut heard = |seq, status| {
             let end = Instant::now() + Duration::from_secs(10);
@@ -237,32 +238,25 @@ fn pause_after_another_next(dir: &Path) -> Duration {
                 renderer.render(&mut out, 1_000_000_000);
                 thread::sleep(Duration::from_millis(1));
             }
+            asked.load(Ordering::SeqCst)
         };
         messages.send(Message::Play(2)).unwrap();
-        heard(2, Status::Playing);
+        let before = heard(2, Status::Playing);
         let pressed = Instant::now();
         messages.send(next).unwrap();
         messages.send(Message::Pause(3, pressed)).unwrap();
-        heard(3, Status::Paused);
-        let took = pressed.elapsed();
+        let questions = heard(3, Status::Paused) - before;
         messages.send(Message::Shutdown).unwrap();
-        took
+        (questions, pressed.elapsed())
     });
     control.run();
-    person.join().unwrap()
-}
-
-#[test]
-fn a_pause_just_after_another_next_track_waits_for_a_slow_drive_once() {
-    // An answer for each of the three files `b` had takes three times `SLOW`.
-    let most = SLOW * 5 / 2;
-    let dir = tempfile::tempdir().unwrap();
-    // A machine that holds one run back seldom holds three.
-    let mut took = vec![];
-    while took.len() < 3 && took.last().is_none_or(|last| *last >= most) {
-        took.push(pause_after_another_next(dir.path()));
-    }
-    assert!(took.last().unwrap() < &most, "{took:?}");
+    let (questions, took) = person.join().unwrap();
+    assert!(took < Duration::from_secs(10), "not paused");
+    // By the count, as above: one for each of the three files `b` had is a wait for each.
+    assert!(
+        (1..=2).contains(&questions),
+        "{questions} questions, {took:?}"
+    );
 }
 
 #[test]
