@@ -1436,8 +1436,9 @@ fn an_invalidated_stream_comes_back_on_the_line_it_ran_on() {
                 moved.iter().all(|moved| moved.abs() < 5.0),
                 "D {delay} ms: the music came back {moved:?} ms off its line"
             );
+            // On Windows every look of a window can be a whole nap late, 1.5 ms: the fault was 3-8.
             assert!(
-                ahead.iter().all(|&ahead| ahead < 1.5),
+                ahead.iter().all(|&ahead| ahead < 2.5),
                 "D {delay} ms: told {ahead:?} ms ahead of the line as it came back"
             );
         });
