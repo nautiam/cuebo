@@ -41,7 +41,9 @@ the fix `fd10db51`. The last rows were tried on the CI build of `f73e29d9`; wher
 control, the same script also ran on `97fa450b`, from before the fix. Pause and then Play was
 tried again on a local build with the fix `9d428e1c`. The rows that name `8bbd4c32` were tried on
 its CI build; there the control is a local build from before those fixes. The rows that name
-`ac468a1f` were tried on its CI build, with no control unless the row names one.
+`ac468a1f` were tried on its CI build, with no control unless the row names one. The rows that name
+`a9c95673` were tried on its CI build; there the control is the CI build of `ac468a1f`, from before
+the fix.
 
 | Check | What was seen | Still to do |
 |---|---|---|
@@ -71,6 +73,8 @@ its CI build; there the control is a local build from before those fixes. The ro
 | A–B loops shorter than half a second, again on `ac468a1f` | The six loops of 102 to 602 ms, 20 seconds each: every cue once in every round after the first, and A came round again within 1.1 ms of its time | The same as for that row |
 | Moving the playhead over a video, on `ac468a1f` | A made-up H.264 file in Media 2 (1280x720, 30 fps, 90 seconds, a key frame every 2 seconds), stopped: 60 clicks on the ruler 400 ms apart, 80 clicks 120 ms apart, and 4 drags. From the start of each seek to its picture: 11 to 23 ms in the median, 56 to 78 ms for 95 in 100, 82 ms at most, in three runs. The build of `8bbd4c32`, run once: 11 to 23, 59 to 77 and 89 ms. Cuebo itself, without the web view, used 2 to 3 % of one core with the video standing still, on both builds | Moving while playing, the video window, other codecs, longer files, two videos at once, the CPU of the web view |
 | Cues to ETC Eos, on `ac468a1f` | ETCnomad v3, Offline, on the same computer. Three cues to `127.0.0.1` arrived in 0.6 seconds, with the right times, labels and actions, and took the place of the list's four old events; a cue list linked to the list kept its link. With Eos in Blind and the address `localhost`: sent, in 2.7 seconds. Six more sends: all went through, and there were still three events. On port 3032, Cuebo said that what answered there was not an Eos console | An Eos console, Eos on another computer, Eos slow or silent partway, MTC into the new list. The trial had no way to notice the rare fault on Windows that this build fixes, so it does not show that it is gone |
+| Editing while playing, at any moment, on `a9c95673` | 1,022 cues in a minute, 67 or 100 ms apart, some three at a time, sent as OSC to a script on the same computer. Names and times of other cues typed, undone and redone (3 runs, 2,410 changes); the OSC offset typed, from −250 to +250 ms (4 runs, 1,222 changes); cues dropped at the playhead, and later ones deleted and brought back (3 runs, 1,440 changes); one run with no change. Every cue once, within 2 ms of its time, or 5 ms with the offset changing. A cue dropped at the playhead was not sent. The control did as well, so this does not show the fix | Two or more destinations, another computer, chasing, a loop, a busy computer, a sound device that stalls during the change |
+| Editing just as cues go out, on `a9c95673` | 40 cues at one moment every half second, single cues between them, 5,246 in a minute; each change was timed to come as the 40 went out. A name undone and redone, the OSC offset between +30 and −30 ms, four cues deleted and brought back: 3 runs and about 370 changes each. Every one of the 47,214 cues was sent once. In the same runs the control did not send 970 of them: 436, 310 and 224 | The same as for the row above |
 
 ## First install
 

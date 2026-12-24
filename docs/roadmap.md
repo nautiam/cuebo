@@ -259,6 +259,12 @@ Things that need the project owner or real hardware before they can be settled:
   last. On port 3032, Cuebo said that no Eos console answered there. The fault on Windows that this
   build fixes is rare, and this trial had no way to notice it, so it shows only that sending works.
   Still to try: a real console, Eos on another computer, and Eos slow to answer.
+- Editing cues, changing the OSC offset, and adding and deleting cues while playing were tried on the
+  CI build of `a9c95673`, against that of `ac468a1f`, from before the fix for cues lost in an edit.
+  With changes at any moment, both sent all of 11,242 cues once. With each change timed to come as 40
+  cues at one moment went out, the new build sent all of 47,214 cues once, and the old one lost 970.
+  Still to try: two or more destinations, another computer, chasing, a loop, a busy computer, a sound
+  device that stalls during the change, and Mac and Linux.
 - Code signing: there is no certificate, so the installers warn on first run. It comes
   after 0.1.0.
 - Timecode in, OSC with a real console, the second and third audio device, and video on
