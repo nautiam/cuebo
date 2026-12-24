@@ -533,6 +533,60 @@ fn a_shorter_file_plays_to_its_new_end() {
     assert_eq!(rig.engine.state().position_samples, samples(1.0));
 }
 
+/// On a device at 48 kHz: an end between two of its samples is told exactly.
+fn stops_at_its_new_end_exactly(file_rate: u32, lengths: [u64; 3]) {
+    let loader: Loader = Arc::new(move |_: &Path, _: &[u16], rate: u32, _: &AtomicBool| {
+        let left: Box<[f32]> = vec![0.1; rate as usize * 4].into();
+        let info = MediaInfo {
+            sample_rate: file_rate,
+            channels: 2,
+            frames: u64::from(file_rate) * 4,
+        };
+        let media = Media {
+            sample_rate: rate,
+            right: left.clone(),
+            left,
+        };
+        Ok::<_, MediaError>((media, info))
+    });
+    let rig = rig(loader);
+    let of = |frames| TrackSpec {
+        sample_rate: file_rate,
+        frames,
+        ..track("a", 1.0)
+    };
+    for (seq, frames) in [0, 10, 20].into_iter().zip(lengths) {
+        rig.engine.load(seq + 1, Some(of(100_003)));
+        rig.engine.seek(seq + 2, 40_000);
+        rig.engine.play(seq + 3);
+        wait_until("plays", || {
+            let state = rig.engine.state();
+            state.seq == seq + 3 && state.position_samples > 41_000
+        });
+        let resume = Resume {
+            position_samples: rig.engine.state().position_samples,
+            play: true,
+        };
+        rig.engine.edit(seq + 5, of(frames), None, Some(resume));
+        wait_until("the end", || rig.engine.state().status == Status::Stopped);
+        let state = rig.engine.state();
+        assert_eq!(
+            (state.seq, state.position_samples as u64),
+            (seq + 5, frames)
+        );
+    }
+}
+
+#[test]
+fn a_file_at_44_1_khz_stops_at_its_new_end_exactly() {
+    stops_at_its_new_end_exactly(44_100, [50_001, 60_013, 110_009]);
+}
+
+#[test]
+fn a_file_at_96_khz_stops_at_its_new_end_exactly() {
+    stops_at_its_new_end_exactly(96_000, [60_001, 80_013, 110_009]);
+}
+
 #[test]
 fn a_file_shorter_than_where_it_plays_stops_at_its_new_end() {
     let rig = rig(counting(1.0, open()));

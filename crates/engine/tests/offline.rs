@@ -856,6 +856,46 @@ fn a_retime_moves_ltc_to_the_new_offset_on_the_next_frame_edge_and_keeps_the_mus
     assert_eq!(out[1][silent..], rest[..]);
 }
 
+fn long(seconds: u32) -> Arc<LoadedTrack> {
+    let music = Some(constant(SR, seconds, 1.0, 1.0));
+    track(FrameRate::F30, "01:00:00:00", 0.0, music)
+}
+
+#[test]
+fn a_shorter_length_takes_a_paused_track_back_to_its_end_as_a_jump() {
+    let mut core = core(SR, &[Left]);
+    core.apply(Command::Load {
+        seq: 1,
+        track: Some(long(3)),
+    });
+    core.apply(Command::Play { seq: 2 });
+    render(&mut core, 1, SR as usize * 2);
+    core.apply(Command::Pause { seq: 3 });
+    let paused = core.snapshot();
+    core.apply(Command::Retime { track: long(1) });
+    let now = core.snapshot();
+    assert_eq!((now.status, now.position), (Status::Paused, i64::from(SR)));
+    assert_ne!(now.generation, paused.generation);
+}
+
+#[test]
+fn a_longer_length_just_after_the_end_plays_on_but_not_where_a_chase_holds() {
+    for (hold, then) in [(false, Status::Playing), (true, Status::Stopped)] {
+        let mut core = core(SR, &[Left]);
+        core.apply(Command::Load {
+            seq: 1,
+            track: Some(long(1)),
+        });
+        core.apply(Command::Play { seq: 2 });
+        render(&mut core, 1, SR as usize + 100);
+        assert_eq!(core.snapshot().status, Status::Stopped);
+        core.apply(Command::HoldAtEnd(hold));
+        core.apply(Command::Retime { track: long(3) });
+        let now = core.snapshot();
+        assert_eq!((now.status, now.position), (then, i64::from(SR)));
+    }
+}
+
 #[test]
 fn a_retime_for_another_track_is_handed_back() {
     let rate = FrameRate::F30;

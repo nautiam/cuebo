@@ -639,6 +639,7 @@ impl Core {
                 }
                 let timecode = |track: &LoadedTrack| (track.rate, track.offset_frames);
                 let new_timecode = self.track.as_deref().map(timecode) != Some(timecode(&track));
+                let ended = self.status == Status::Stopped && self.position == self.last();
                 let old = self.track.replace(track);
                 // With a new length alone, the LTC goes on through its frame.
                 if self.status == Status::Playing && new_timecode {
@@ -650,6 +651,10 @@ impl Core {
                 if self.status != Status::Playing && self.position > self.last() {
                     self.position = self.last();
                     self.generation += 1;
+                }
+                // Sent while it played, a later end came just after the old one.
+                if ended && self.position < self.last() && !self.hold_at_end {
+                    self.play();
                 }
                 return [old, None];
             }
