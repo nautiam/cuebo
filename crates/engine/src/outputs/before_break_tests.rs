@@ -946,7 +946,7 @@ fn artnet_sends_no_frame_at_an_end_told_far_too_late() {
 /// A device that renders `buffer` samples at a time, `lead` ms ahead, and stalls on its way.
 #[derive(Clone, Copy)]
 struct Stalling<'a> {
-    lead: u64,
+    lead: i64,
     buffer: i64,
     /// Before which buffer, and for how many ms.
     stalls: &'a [(i64, u64)],
@@ -955,6 +955,8 @@ struct Stalling<'a> {
     /// It loops over this many buffers from 0.
     round: Option<i64>,
     buffers: i64,
+    /// The sender is fed this many ms after the first buffer is heard, not before it.
+    fed: Option<u64>,
 }
 
 const SOUGHT: i64 = 10_000 * MS;
@@ -966,6 +968,7 @@ const ONCE: Stalling = Stalling {
     seek: None,
     round: None,
     buffers: 40,
+    fed: None,
 };
 
 const TWICE: Stalling = Stalling {
@@ -1010,7 +1013,7 @@ impl Stalling<'_> {
         let wait = Box::new(move |wait| sleep_watched(&sleeping, epoch, wait));
         let sender = TimecodeSender::start_waiting::<S>("test", send, epoch, wait).unwrap();
         let map = Arc::new(TimeMap::default());
-        sender.feed(Feed {
+        let mut feed = Some(Feed {
             map: map.clone(),
             engine_rate: SR,
             track: Some(track),
@@ -1020,10 +1023,16 @@ impl Stalling<'_> {
             next: None,
             runs_on: false,
         });
+        if self.fed.is_none() {
+            feed.take().into_iter().for_each(|feed| sender.feed(feed));
+        }
         let lead = self.lead * 1_000_000;
+        let told = |at_nanos: u64| at_nanos.saturating_add_signed(-lead);
+        let sleep_to = |at: u64| thread::sleep(Duration::from_nanos(at.saturating_sub(now())));
         let b = self.round.map(|buffers| buffers * self.buffer);
         let (mut position, mut generation) = (0, 1);
-        let mut from = now() + lead + 10_000_000;
+        let mut from = now() + lead.max(0) as u64 + 10_000_000;
+        let fed_at = from + self.fed.unwrap_or(0) * 1_000_000;
         let (mut heard, mut silent) = (Vec::new(), Vec::new());
         for buffer in 0..self.buffers {
             let mut at_nanos = from + nanos(buffer * self.buffer);
@@ -1034,12 +1043,17 @@ impl Stalling<'_> {
                 silent.push(stopped..at_nanos);
                 stalls.lock().unwrap().idles_from(stopped);
             }
-            thread::sleep(Duration::from_nanos(
-                (at_nanos - lead).saturating_sub(now()),
-            ));
+            if let Some(feed) = feed.take_if(|_| fed_at < told(at_nanos)) {
+                sleep_to(fed_at);
+                stalls.lock().unwrap().starts(epoch.elapsed());
+                sender.feed(feed);
+            }
+            sleep_to(told(at_nanos));
             if buffer == 0 {
                 let mut stalls = stalls.lock().unwrap();
-                stalls.starts(epoch.elapsed());
+                if self.fed.is_none() {
+                    stalls.starts(epoch.elapsed());
+                }
                 if let Some(b) = b {
                     stalls.idles_from(from + nanos(b));
                 }
@@ -1052,7 +1066,7 @@ impl Stalling<'_> {
                 loads: 1,
             };
             if self.seek == Some(buffer) {
-                stalls.lock().unwrap().idles_from(at_nanos - lead);
+                stalls.lock().unwrap().idles_from(told(at_nanos));
                 map.publish(anchor(position, at_nanos, generation));
                 position = SOUGHT;
                 generation += 1;
@@ -1067,10 +1081,10 @@ impl Stalling<'_> {
                 map.publish_wrap(anchor(0, until, generation), b);
             }
             map.rendered_until(until);
-            let late = now().saturating_sub(at_nanos - lead);
+            let late = now().saturating_sub(told(at_nanos));
             stalls.lock().unwrap().most(Duration::from_nanos(late));
         }
-        thread::sleep(Duration::from_millis(self.lead + 20));
+        thread::sleep(Duration::from_millis(self.lead.max(0) as u64 + 20));
         drop(sender);
         let sent = std::mem::take(&mut *sent.lock().unwrap());
         let held = stalls.lock().unwrap().worst();
@@ -1257,4 +1271,52 @@ fn a_waiting_cue_lets_nothing_past_a_pause_told_far_too_late() {
         ..Scene::new(a, END, standing(END))
     };
     end_told_off_by(8, scene).check(mark, |ran| ran.bytes().concat() == [1]);
+}
+
+/// Fed while it plays: the first cue sent, then each once, in order, and none early.
+fn joined_sends_from(joined: Stalling, first: u8) {
+    not_held_back(HELD, || {
+        let (sent, held) = joined.cues(0);
+        let early = sent.iter().filter(|(_, late)| *late < -500_000).count();
+        let in_order = sent.is_sorted_by(|(a, _), (b, _)| a + 1 == *b);
+        let starts = sent.first().is_some_and(|(mark, _)| *mark == first);
+        let seen = format!("{early} early: {sent:?}");
+        (
+            early == 0 && in_order && starts && sent.len() > 20,
+            seen,
+            held,
+        )
+    });
+}
+
+/// The stall is from 150 to 550 ms, and the device renders again `lead` ms before its end.
+#[test]
+fn a_sender_fed_while_the_device_stalls_sends_all_that_is_heard_after_it() {
+    for (lead, fed) in [(10, 200), (10, 500), (200, 300), (200, 500)] {
+        joined_sends_from(
+            Stalling {
+                lead,
+                stalls: &[(15, 400)],
+                fed: Some(fed),
+                ..ONCE
+            },
+            30,
+        );
+    }
+}
+
+/// Also when each buffer is told after it was heard, which at first looks like a stall.
+#[test]
+fn a_sender_fed_while_the_device_plays_sends_nothing_heard_before_that() {
+    for lead in [10, -60] {
+        joined_sends_from(
+            Stalling {
+                lead,
+                stalls: &[],
+                fed: Some(100),
+                ..ONCE
+            },
+            20,
+        );
+    }
 }
