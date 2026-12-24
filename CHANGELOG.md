@@ -75,6 +75,7 @@ before you rely on it.
 - Linux: while the file dialog shows an error of its own, for example after a path that does not
   exist was typed, Cuebo does not act on commands from outside, such as Pause over OSC, and its
   window does not go on to the next track, until that error is closed. The sound and the cues go on.
+  Commands that came meanwhile then run all at once.
 
 ## [0.4.0] - 2026-12-24
 
