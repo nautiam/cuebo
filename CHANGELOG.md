@@ -13,6 +13,8 @@ builds of `main` come from CI.
   while playing, or right after the audio stream is reopened while playing.
 - A file added to Media 2 or 3 of the loaded track is read as it is on disk, also when it
   changed after the next track had read it ahead.
+- Play, Pause and seek no longer wait for a drive that hangs, such as a network drive that is
+  gone: Cuebo looks for a changed file for 200 ms at most, then goes on with the music it has.
 
 ## [0.4.0] - 2026-12-24
 

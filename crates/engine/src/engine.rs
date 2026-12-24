@@ -458,6 +458,8 @@ pub type Loader = Arc<
 >;
 
 const CONTROL_TICK: Duration = Duration::from_millis(10);
+/// A disk that answers later than this is taken to say that nothing changed.
+const DISK_WAIT: Duration = Duration::from_millis(200);
 /// The longest a long track's load waits for the blocks at its start.
 const HEAD_WAIT: Duration = Duration::from_secs(5);
 /// The longest the control thread holds a seek or a loop for its blocks; an SSD takes a few ms.
@@ -2505,12 +2507,12 @@ impl Aux {
         }
     }
 
-    fn changed(&self) -> bool {
+    fn changed(&self, disk: &mut Disk) -> bool {
         let source = Source {
             path: self.path.clone(),
             ltc: Vec::new(),
         };
-        changed(&source, self.engine_rate, &self.file)
+        disk.changed(&source, self.engine_rate, &self.file)
     }
 
     fn waits(&self) -> bool {
@@ -2606,12 +2608,53 @@ struct Unheard {
 /// when it could not be asked, as one that was missing.
 type FileRead = Arc<OnceLock<Option<CacheKey>>>;
 
-/// Asks the disk. A file that cannot be asked is no other file: the music kept of it plays on.
-fn changed(source: &Source, rate: u32, read: &FileRead) -> bool {
-    let Some(then) = read.get() else {
-        return false;
-    };
-    CacheKey::of(&source.path, &source.ltc, rate).is_ok_and(|now| then.as_ref() != Some(&now))
+type Look = Box<dyn Fn(&Source, u32) -> Option<CacheKey> + Send>;
+
+/// Asks about files on a thread of its own: a drive that hangs must not hold Pause or Play.
+struct Disk {
+    asks: Sender<(Source, u32)>,
+    answers: Receiver<Option<CacheKey>>,
+    /// Given up on, and not answered yet: nothing more is asked until it is.
+    late: bool,
+}
+
+impl Disk {
+    fn new(look: Look) -> Disk {
+        let (asks, asked) = mpsc::channel::<(Source, u32)>();
+        let (answer, answers) = mpsc::channel();
+        // Without the thread no file is ever taken for changed.
+        let _ = thread::Builder::new()
+            .name("cuebo-disk".into())
+            .spawn(move || {
+                for (source, rate) in asked {
+                    let _ = answer.send(look(&source, rate));
+                }
+            });
+        Disk {
+            asks,
+            answers,
+            late: false,
+        }
+    }
+
+    fn look(&mut self, source: &Source, rate: u32) -> Option<CacheKey> {
+        // Too late, that answer is thrown away.
+        if self.late && self.answers.try_recv().is_err() {
+            return None;
+        }
+        self.asks.send((source.clone(), rate)).ok()?;
+        let answer = self.answers.recv_timeout(DISK_WAIT);
+        self.late = answer.is_err();
+        answer.ok()?
+    }
+
+    /// A file that cannot be asked is no other file: the music kept of it plays on.
+    fn changed(&mut self, source: &Source, rate: u32, read: &FileRead) -> bool {
+        let Some(then) = read.get() else {
+            return false;
+        };
+        (self.look(source, rate)).is_some_and(|now| then.as_ref() != Some(&now))
+    }
 }
 
 struct Loading {
@@ -2623,8 +2666,8 @@ struct Loading {
 }
 
 impl Loading {
-    fn changed(&self) -> bool {
-        changed(&self.source, self.engine_rate, &self.file)
+    fn changed(&self, disk: &mut Disk) -> bool {
+        disk.changed(&self.source, self.engine_rate, &self.file)
     }
 }
 
@@ -2638,8 +2681,8 @@ struct Cached {
 }
 
 impl Cached {
-    fn changed(&self) -> bool {
-        changed(&self.source, self.engine_rate, &self.file)
+    fn changed(&self, disk: &mut Disk) -> bool {
+        disk.changed(&self.source, self.engine_rate, &self.file)
     }
 
     /// The same music for another track: a stream gets a playhead of its own.
@@ -2875,6 +2918,7 @@ struct Parts {
 
 struct Control {
     loader: Loader,
+    disk: Disk,
     caching: Caching,
     /// The load whose cache is being made, and how far it is.
     preparing: Option<(u64, Preparing)>,
@@ -3056,8 +3100,10 @@ impl Control {
             public: parts.public.clone(),
             playing: Arc::default(),
         };
+        let look = |source: &Source, rate| CacheKey::of(&source.path, &source.ltc, rate).ok();
         let mut control = Control {
             loader: parts.loader,
+            disk: Disk::new(Box::new(look)),
             caching,
             preparing: None,
             events: parts.events,
@@ -5552,7 +5598,7 @@ impl Control {
             self.spare_aux.retain(|aux| {
                 let path = Some(aux.path.as_path());
                 let added = aux_paths(new).contains(&path) && !aux_paths(old).contains(&path);
-                !added || !aux.changed()
+                !added || !aux.changed(&mut self.disk)
             });
         }
         // Loading the track that was next: its music is ready already.
@@ -5705,22 +5751,22 @@ impl Control {
     }
 
     fn forget_changed(&mut self) {
-        self.cache.take_if(|cached| cached.changed());
-        if self.loading.as_ref().is_some_and(Loading::changed) {
+        self.cache.take_if(|cached| cached.changed(&mut self.disk));
+        if (self.loading.as_ref()).is_some_and(|loading| loading.changed(&mut self.disk)) {
             self.cancel_loading();
         }
         for aux in &mut self.aux {
-            aux.take_if(|aux| aux.changed());
+            aux.take_if(|aux| aux.changed(&mut self.disk));
         }
     }
 
     /// The same for what a dropped next track left.
     fn forget_changed_next(&mut self) {
-        self.spare.take_if(|spare| spare.changed());
-        if self.background.as_ref().is_some_and(Loading::changed) {
+        self.spare.take_if(|spare| spare.changed(&mut self.disk));
+        if (self.background.as_ref()).is_some_and(|loading| loading.changed(&mut self.disk)) {
             self.cancel_background();
         }
-        self.spare_aux.retain(|aux| !aux.changed());
+        self.spare_aux.retain(|aux| !aux.changed(&mut self.disk));
     }
 
     fn cancel_loading(&mut self) {
@@ -6452,7 +6498,7 @@ impl Control {
             self.cache
                 .as_ref()
                 .filter(|cached| cached.source == source && cached.engine_rate == rate)
-                .filter(|cached| !cached.changed())
+                .filter(|cached| !cached.changed(&mut self.disk))
                 .and_then(Cached::share)
         });
         if let Some(cached) = shared {
@@ -8121,6 +8167,9 @@ mod report_tests;
 
 #[cfg(test)]
 mod ltc_feed_tests;
+
+#[cfg(test)]
+mod disk_tests;
 
 #[cfg(test)]
 mod chase_next_tests;
