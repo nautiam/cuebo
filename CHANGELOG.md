@@ -45,6 +45,9 @@ notes of 0.1.0 before you rely on it.
 
 ### Fixed
 
+- Opening a project again while it is open, or its backup or a **Save As** copy of it, no longer
+  leaves its tracks at *Reading audio…* with **Play** off. The same held for a music file put
+  back in its place and found again with **Locate File…**.
 - Changing the cues or an OSC destination's **Offset (ms)** while playing no longer loses a
   cue. Before, one due in the few milliseconds the change came in was sometimes not sent, and
   one already heard but still waiting for the offset never was when the offset was lowered.
