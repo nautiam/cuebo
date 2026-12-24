@@ -2,8 +2,10 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { type Backend, isVideoFile, type Track, type VideoSlot } from "../backend/port";
 import { useDocument } from "../document/store";
+import { forgetMedia } from "../project/mediaCache";
 import { useSession } from "../project/session";
 import { useServices } from "../services";
+import { readVideoDurationAgain } from "../timeline/videoDuration";
 
 export const VIDEO_SLOTS: readonly VideoSlot[] = ["aux1", "aux2"];
 
@@ -101,6 +103,21 @@ function sync(backend: Backend, tracks: readonly Track[], unverified: readonly s
       },
     );
   }
+}
+
+/**
+ * A file picked for Media 2 or 3 is trusted, and read as it is now: the same path may hold
+ * another video. Only this track gets a new address; another one may be playing the file.
+ */
+export function trustSlotFile(trackId: string, path: string): void {
+  forgetMedia(path);
+  readVideoDurationAgain(path);
+  const kept = Object.entries(useSources.getState().byKey).filter(
+    ([id, source]) => source.path !== path || !id.startsWith(`${trackId}\n`),
+  );
+  useSources.setState({ byKey: Object.fromEntries(kept) });
+  // Always a new list, which has `useVideoServing` serve what was taken out.
+  useSession.getState().trustPath(path);
 }
 
 /** Keeps the shell serving every video file of Media 2 and 3 of the open project, and no other. */

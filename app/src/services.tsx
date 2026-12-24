@@ -46,7 +46,7 @@ export async function boot(
   stopPrevious?.();
   const settings = await initSettings(backend);
   initI18n(language ?? resolveLanguage(settings.language, navigator.language));
-  initMediaCache(backend);
+  initMediaCache(backend, transport);
   useDocument.getState().reset(
     newProject(() => crypto.randomUUID()),
     true,

@@ -21,6 +21,7 @@ import {
   type Result,
   timecodeFromFrameNumber,
 } from "../timecode/timecode";
+import { trustSlotFile } from "../video/sources";
 import "./tracks.css";
 import { MediaSlotRow, parseVideoOffset, type SlotDraft, slotDraft } from "./MediaSlotRow";
 import { SlotVolume } from "./SlotMixControls";
@@ -122,10 +123,10 @@ function TrackForm({ track }: { track: Track | undefined }) {
     if (main && main.gainDb !== mainGainDb) next = ops.setSlotGain(next, id, "main", mainGainDb);
     return next;
   };
-  const trustVideos = () => {
+  const trustVideos = (id: string) => {
     for (const slot of VIDEO_SLOTS) {
       const { path, picked } = videos[slot];
-      if (path && picked) useSession.getState().trustPath(path);
+      if (path && picked) trustSlotFile(id, path);
     }
   };
 
@@ -147,10 +148,11 @@ function TrackForm({ track }: { track: Track | undefined }) {
         const timed = ops.setTrackTiming(ops.setTrackColor(added, id, color), id, timing);
         return applyVideos(ops.setTrackEndOfTrack(timed, id, endOfTrack), id);
       });
-      trustVideos();
       const added = useDocument.getState().document.tracks.at(-1);
-      if (added) useDocument.getState().selectTrack(added.id);
-      return added?.id ?? null;
+      if (!added) return null;
+      trustVideos(added.id);
+      useDocument.getState().selectTrack(added.id);
+      return added.id;
     }
 
     const id = track.id;
@@ -160,6 +162,7 @@ function TrackForm({ track }: { track: Track | undefined }) {
       frameRate !== track.frameRate ||
       offset.value !== track.offsetFrames ||
       preRoll !== track.preRollSeconds;
+    if (mediaChanged && mediaPath) forgetMedia(mediaPath);
     // Untouched fields are left alone so that Done without changes is not an edit.
     store.change((document) => {
       let next = document;
@@ -172,11 +175,8 @@ function TrackForm({ track }: { track: Track | undefined }) {
       }
       return applyVideos(next, id);
     });
-    trustVideos();
-    if (mediaChanged && mediaPath) {
-      forgetMedia(mediaPath);
-      useSession.getState().trustPath(mediaPath);
-    }
+    trustVideos(id);
+    if (mediaChanged && mediaPath) useSession.getState().trustPath(mediaPath);
     return id;
   };
 

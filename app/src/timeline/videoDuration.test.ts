@@ -5,7 +5,12 @@ import { MemoryBackend } from "../backend/memory";
 import { boot, ServicesProvider } from "../services";
 import { sampleProject } from "../test/app";
 import { useVideoServing, useVideoSource } from "../video/sources";
-import { forgetVideoDurations, setVideoProbe, useVideoDuration } from "./videoDuration";
+import {
+  forgetVideoDurations,
+  readVideoDurationAgain,
+  setVideoProbe,
+  useVideoDuration,
+} from "./videoDuration";
 
 interface Probe {
   video: HTMLVideoElement;
@@ -112,28 +117,31 @@ test("a probe stops its load when done, and gives up after 10 s", () => {
   }
 });
 
-test("a length forgotten while it is shown is read again from the same address", () => {
-  const shown = renderHook(() => useVideoDuration("/v/a.mp4", "media://a"));
+test("a length to be read again stays until a new address gives it", () => {
+  const shown = renderHook(({ url }) => useVideoDuration("/v/a.mp4", url), {
+    initialProps: { url: "media://1" },
+  });
   loaded(probes[0], 10);
-  act(() => forgetVideoDurations());
-  expect(shown.result.current).toBeNull();
+  act(() => readVideoDurationAgain("/v/a.mp4"));
+  expect(shown.result.current).toBe(10);
+  shown.rerender({ url: "media://2" });
+  loaded(probes[1], 20);
+  expect(shown.result.current).toBe(20);
+  // The same file at yet another address is not read once more.
+  shown.rerender({ url: "media://3" });
+  expect(probes).toHaveLength(2);
+});
+
+test("a read of the old address that ends late does not pass for the new length", () => {
+  const shown = renderHook(({ url }) => useVideoDuration("/v/a.mp4", url), {
+    initialProps: { url: "media://1" },
+  });
+  act(() => readVideoDurationAgain("/v/a.mp4"));
+  loaded(probes[0], 10);
+  shown.rerender({ url: "media://2" });
   expect(probes).toHaveLength(2);
   loaded(probes[1], 20);
   expect(shown.result.current).toBe(20);
-});
-
-test("the same file in both slots is not read over and over", () => {
-  const shown = renderHook(() => [
-    useVideoDuration("/v/a.mp4", "media://aux1"),
-    useVideoDuration("/v/a.mp4", "media://aux2"),
-  ]);
-  expect(probes).toHaveLength(2);
-  loaded(probes[1], 10);
-  expect(shown.result.current).toEqual([10, 10]);
-  act(() => forgetVideoDurations());
-  expect(probes).toHaveLength(3);
-  loaded(probes[2], 20);
-  expect(shown.result.current).toEqual([20, 20]);
 });
 
 async function openVideo() {

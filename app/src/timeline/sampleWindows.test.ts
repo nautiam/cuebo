@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import type { MediaAnalysis } from "../backend/port";
 import { initMediaCache } from "../project/mediaCache";
+import { createMockTransport } from "../transport/mock";
 import type { View } from "./geometry";
 import { paintWaveform } from "./paint";
 import { buildLevels, peakColumns } from "./peaks";
@@ -170,7 +171,10 @@ function start(seeded: Float32Array | null) {
   vi.useFakeTimers();
   const backend = new MemoryBackend();
   if (seeded) backend.seedSamples("/music/a.wav", seeded);
-  initMediaCache(backend);
+  initMediaCache(
+    backend,
+    createMockTransport(() => 0),
+  );
   return backend;
 }
 

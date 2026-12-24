@@ -7,6 +7,15 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
+### Fixed
+
+- Giving another track the music file that is playing, in the track dialog or with
+  **Locate File…**, no longer stops the music. If the file changed on disk, the other track has
+  it as it is now, and the playing track takes it once it stops.
+- Picking the same video or audio file again for Media 2 or Media 3 reads it again: after the
+  file changed on disk, its bar in Media Line-Up has the new length without opening the project
+  again.
+
 ## [0.4.0] - 2026-12-24
 
 Still early and not yet ready for a show: read *Not yet tried* and *Known limits* in the
