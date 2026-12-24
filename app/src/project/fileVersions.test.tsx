@@ -1,11 +1,12 @@
-import { act, screen } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { act, screen, within } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
 import { MemoryAudio, MemoryBackend } from "../backend/memory";
 import type { EngineTrack, MediaAnalysis } from "../backend/port";
 import { useDocument } from "../document/store";
 import { useShowMode } from "../show/showMode";
 import { openApp, sampleProject } from "../test/app";
 import { createTransport } from "../transport";
+import { addAskedFiles } from "./addFiles";
 import { forgetMedia, trackLength } from "./mediaCache";
 
 const A = "/music/a.wav";
@@ -101,11 +102,18 @@ class DiskBackend extends MemoryBackend {
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 60)));
 
-async function opened(paths: string[]) {
+const slot = { relativePath: null, offsetSeconds: 0, hidden: false, gainDb: 0, muted: false };
+
+/** The project opened with `aux` as Media 2 of its first track. */
+async function opened(paths: string[], aux?: string) {
   const backend = new DiskBackend();
   for (const path of paths) backend.disk.write(path, 60);
   const doc = sampleProject(paths);
   for (const track of doc.tracks) track.endOfTrack = "playNext";
+  if (aux && doc.tracks[0]) {
+    backend.disk.write(aux, 60);
+    doc.tracks[0].media.aux1 = { ...slot, absolutePath: aux };
+  }
   const transport = createTransport(backend, () => 0);
   const app = await openApp(doc, backend, transport);
   const ids = doc.tracks.map((track) => track.id);
@@ -289,4 +297,101 @@ test("in Show Mode a changed file is read again as well, and no dialog opens", a
   expect(trackLength(first)?.frames).toBe(90 * RATE);
   expect(screen.queryByRole("dialog")).toBeNull();
   act(() => useShowMode.setState({ on: false }));
+});
+
+const CLIP = "/v/clip.mp4";
+const SONG = "/music/stems.wav";
+
+type Show = Awaited<ReturnType<typeof opened>>;
+
+async function pick({ backend, user }: Show, open: string, choose: string, path: string) {
+  await user.click(screen.getByRole("button", { name: open }));
+  const dialog = within(await screen.findByRole("dialog"));
+  backend.queuePick(path);
+  await user.click(dialog.getAllByRole("button", { name: choose })[0] as HTMLElement);
+  await user.click(dialog.getByRole("button", { name: /^(Done|Add Track)$/ }));
+  await settle();
+}
+
+const pickMedia2 = (show: Show, path: string) =>
+  pick(show, "Edit", "Choose a file for Media 2", path);
+
+const media2 = async ({ backend }: Show) => (await backend.audio.status()).files?.[1]?.stamp;
+
+test("the same file picked again for Media 2 is heard as it is now, where the playhead stands", async () => {
+  const show = await opened([A, B], SONG);
+  act(() => show.transport.seek(5 * RATE));
+  show.disk.write(SONG, 30);
+  const before = show.loads().length;
+  await pickMedia2(show, SONG);
+  expect(await media2(show)).toBe("2@1");
+  expect(show.loads().slice(before)).toEqual([["load", show.first, 60]]);
+  expect(show.transport.getState().positionSamples).toBe(5 * RATE);
+});
+
+test("while the track plays, that waits for the pause", async () => {
+  const show = await opened([A, B], SONG);
+  show.play(show.first);
+  show.disk.write(SONG, 30);
+  const before = show.loads().length;
+  await pickMedia2(show, SONG);
+  expect(show.loads().slice(before)).toEqual([]);
+  expect(show.transport.getState().status).toBe("playing");
+  act(() => show.transport.pause());
+  show.heard(show.first, "paused");
+  await settle();
+  expect(await media2(show)).toBe("2@1");
+  expect(show.loads().slice(before)).toEqual([["load", show.first, 60]]);
+});
+
+test("another file for Media 2 loads the track once", async () => {
+  const show = await opened([A, B], SONG);
+  const before = show.loads().length;
+  await pickMedia2(show, "/music/other.wav");
+  expect(show.loads().slice(before)).toEqual([["edit", show.first, 60]]);
+});
+
+test("a changed video gets a new address when its track is loaded, never while it plays", async () => {
+  const show = await opened([A, B], CLIP);
+  const serve = vi.spyOn(show.backend, "serveVideo");
+  await show.select(show.second);
+  await show.select(show.first);
+  expect(serve).not.toHaveBeenCalled();
+  await show.select(show.second);
+  show.disk.write(CLIP, 30);
+  act(() => useDocument.getState().selectTrack(show.first));
+  show.play(show.first);
+  await settle();
+  expect(serve).not.toHaveBeenCalled();
+  act(() => show.transport.pause());
+  await settle();
+  expect(serve.mock.calls).toEqual([[show.first, "aux1", CLIP]]);
+});
+
+test("the track's own file picked again in its dialog is read as it is now", async () => {
+  const show = await opened([A, B]);
+  show.disk.write(A, 90);
+  await pick(show, "Edit", "Choose File…", A);
+  expect(trackLength(show.first)?.frames).toBe(90 * RATE);
+  expect((await show.backend.audio.status()).files?.[0]?.stamp).toBe("2@1");
+  expect(show.loads().at(-1)).toEqual(["edit", show.first, 90]);
+});
+
+const added = () => trackLength(useDocument.getState().document.tracks.at(-1)?.id ?? "")?.frames;
+
+test("a new track with a file read before has it as it is now", async () => {
+  const show = await opened([A, B]);
+  show.disk.write(A, 90);
+  // The third is neither loaded nor read ahead, so the engine says nothing of it.
+  act(() => addAskedFiles([B, "/music/c.wav", A], false));
+  await settle();
+  expect(added()).toBe(90 * RATE);
+});
+
+test("a new track made in the dialog has its file as it is now", async () => {
+  const show = await opened([A, B]);
+  show.disk.write(B, 90);
+  await pick(show, "New Track", "Choose File…", B);
+  expect(useDocument.getState().document.tracks).toHaveLength(3);
+  expect(added()).toBe(90 * RATE);
 });

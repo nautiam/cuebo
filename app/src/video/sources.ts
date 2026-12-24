@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { type Backend, isVideoFile, type Track, type VideoSlot } from "../backend/port";
 import { useDocument } from "../document/store";
-import { forgetMedia } from "../project/mediaCache";
+import { forgetMedia, loadSlotFileAgain } from "../project/mediaCache";
 import { useSession } from "../project/session";
 import { useServices } from "../services";
 import { readVideoDurationAgain } from "../timeline/videoDuration";
@@ -107,13 +107,21 @@ function sync(backend: Backend, tracks: readonly Track[], unverified: readonly s
 
 /**
  * A file picked for Media 2 or 3 is trusted, and read as it is now: the same path may hold
- * another video. Only this track gets a new address; another one may be playing the file.
+ * another video. Only this track gets a new address; another one may be playing the file. Called
+ * before the edit, so that a track that is only now given the file is not loaded twice.
  */
 export function trustSlotFile(trackId: string, path: string): void {
+  loadSlotFileAgain(path);
+  readSlotFileAgain(path, trackId);
+}
+
+/** Without `trackId`, every track that shows the file gets a new address. */
+export function readSlotFileAgain(path: string, trackId?: string): void {
   forgetMedia(path);
   readVideoDurationAgain(path);
   const kept = Object.entries(useSources.getState().byKey).filter(
-    ([id, source]) => source.path !== path || !id.startsWith(`${trackId}\n`),
+    ([id, source]) =>
+      source.path !== path || (trackId !== undefined && !id.startsWith(`${trackId}\n`)),
   );
   useSources.setState({ byKey: Object.fromEntries(kept) });
   // Always a new list, which has `useVideoServing` serve what was taken out.

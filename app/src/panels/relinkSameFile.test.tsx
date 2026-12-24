@@ -49,7 +49,10 @@ async function playing(paths: string[]) {
   const transport = createTransport(backend, () => 0);
   const app = await openApp(doc, backend, transport);
   const [first = "", second = ""] = doc.tracks.map((track) => track.id);
-  await waitFor(() => expect(trackLength(first)).not.toBeNull());
+  const readable = doc.tracks.filter((track) => track.media.main?.absolutePath !== LOST);
+  await waitFor(() => {
+    for (const track of readable) expect(trackLength(track.id)).not.toBeNull();
+  });
   await settle();
   const heard = (trackId: string, status: "playing" | "stopped" = "playing") =>
     act(() => backend.audio.emitTransport({ trackId, status, positionSamples: 48_000 }));

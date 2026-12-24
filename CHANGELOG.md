@@ -11,10 +11,16 @@ builds of `main` come from CI.
 
 - Giving another track the music file that is playing, in the track dialog or with
   **Locate File…**, no longer stops the music. If the file changed on disk, the other track has
-  it as it is now, and the playing track takes it once it stops.
-- Picking the same video or audio file again for Media 2 or Media 3 reads it again: after the
-  file changed on disk, its bar in Media Line-Up has the new length without opening the project
-  again.
+  it as it is now, and the playing track takes it once it pauses or stops.
+- When a music or video file changed on disk while the project is open, choosing its track again
+  gives its waveform and length as they are now, together with the sound. Before, the sound was
+  the new file's and the waveform and length the old one's, so a longer file was cut short and
+  a shorter one ended in silence. A track that is playing goes on with what it has, and takes
+  the new file by itself once it pauses or stops. Cues past the end of a shorter file stay in
+  the project.
+- Picking the same file again in the track dialog, for the track's music or for Media 2 and
+  Media 3, reads it as it is now: its length and its sound. So does adding a new track with a
+  file another track has.
 
 ## [0.4.0] - 2026-12-24
 

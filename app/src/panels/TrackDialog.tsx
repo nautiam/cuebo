@@ -62,6 +62,7 @@ function TrackForm({ track }: { track: Track | undefined }) {
     track?.color ?? TRACK_COLORS[trackCount % TRACK_COLORS.length] ?? TRACK_COLORS[0],
   );
   const [mediaPath, setMediaPath] = useState(track?.media.main?.absolutePath ?? null);
+  const [mediaPicked, setMediaPicked] = useState(false);
   const [frameRate, setFrameRate] = useState(track?.frameRate ?? defaults.frameRate);
   const [offsetText, setOffsetText] = useState(showOffset(track?.offsetFrames ?? 0, frameRate));
   const [preRollText, setPreRollText] = useState(
@@ -93,7 +94,9 @@ function TrackForm({ track }: { track: Track | undefined }) {
 
   const chooseFile = async () => {
     const [picked] = await backend.pickMediaFiles();
-    if (picked) setMediaPath(picked);
+    if (!picked) return;
+    setMediaPath(picked);
+    setMediaPicked(true);
   };
 
   const videosValid = VIDEO_SLOTS.every(
@@ -137,6 +140,8 @@ function TrackForm({ track }: { track: Track | undefined }) {
     if (editsLocked()) return null;
     const timing = { frameRate, offsetFrames: offset.value, preRollSeconds: preRoll };
     const store = useDocument.getState();
+    // Read as it is now, the same file picked again too.
+    if (mediaPath && mediaPicked) forgetMedia(mediaPath);
     if (!track) {
       store.change((document) => {
         const added = ops.addTrack(
@@ -162,7 +167,7 @@ function TrackForm({ track }: { track: Track | undefined }) {
       frameRate !== track.frameRate ||
       offset.value !== track.offsetFrames ||
       preRoll !== track.preRollSeconds;
-    if (mediaChanged && mediaPath) forgetMedia(mediaPath);
+    trustVideos(id);
     // Untouched fields are left alone so that Done without changes is not an edit.
     store.change((document) => {
       let next = document;
@@ -175,8 +180,7 @@ function TrackForm({ track }: { track: Track | undefined }) {
       }
       return applyVideos(next, id);
     });
-    trustVideos(id);
-    if (mediaChanged && mediaPath) useSession.getState().trustPath(mediaPath);
+    if (mediaPicked && mediaPath) useSession.getState().trustPath(mediaPath);
     return id;
   };
 

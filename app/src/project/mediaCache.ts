@@ -170,7 +170,21 @@ export function forgetMedia(path: string): void {
   drop(keysOf(path));
 }
 
-/** The same, but what is known stays until the new read ends: the next track stays promised. */
+/**
+ * Has the engine look again at a file of Media 2 or 3 that the loaded track uses already: its path
+ * stays, so nothing else tells the engine. Waits until the track no longer plays.
+ */
+export function loadSlotFileAgain(path: string): void {
+  const trackId = transport?.getState().trackId;
+  const track = useDocument.getState().document.tracks.find((other) => other.id === trackId);
+  if (!track || ![track.media.aux1, track.media.aux2].some((aux) => aux?.absolutePath === path)) {
+    return;
+  }
+  owed = track.id;
+  queueMicrotask(settle);
+}
+
+/** As `forgetMedia`, but what is known stays until the new read ends: the next track stays promised. */
 export function readMediaAgain(path: string): void {
   for (const key of keysOf(path)) {
     if (useCache.getState().byPath[key]?.status !== "ready") continue;

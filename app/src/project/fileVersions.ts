@@ -1,5 +1,6 @@
 import { useEngineStatus } from "../transport/engineStatus";
 import type { Transport } from "../transport/port";
+import { readSlotFileAgain } from "../video/sources";
 import {
   forgetMedia,
   onMediaChange,
@@ -16,6 +17,8 @@ import {
 export function initFileVersions(transport: Transport): () => void {
   let loaded: string | null = null;
   const followed = new Set<string>();
+  // Nothing here says which version of a video is shown: the first one the engine read is.
+  const seen = new Map<string, string>();
 
   const follow = (path: string, again: (path: string) => void) => {
     if (followed.has(path)) return;
@@ -24,7 +27,7 @@ export function initFileVersions(transport: Transport): () => void {
   };
 
   const check = () => {
-    const { trackId } = transport.getState();
+    const { trackId, status } = transport.getState();
     if (trackId !== loaded) {
       loaded = trackId;
       followed.clear();
@@ -34,6 +37,14 @@ export function initFileVersions(transport: Transport): () => void {
     if (main && otherVersionPlays(trackId)) follow(main.path, forgetMedia);
     if (nextFile && stampsOf(nextFile.path).some((stamp) => stamp !== nextFile.stamp)) {
       follow(nextFile.path, nextFile.path === main?.path ? forgetMedia : readMediaAgain);
+    }
+    // A video that is playing would start over.
+    if (status === "playing" || status === "starting") return;
+    for (const file of files?.slice(1) ?? []) {
+      if (!file || followed.has(file.path)) continue;
+      const shown = seen.get(file.path) ?? stampsOf(file.path)[0] ?? file.stamp;
+      seen.set(file.path, file.stamp);
+      if (shown !== file.stamp) follow(file.path, readSlotFileAgain);
     }
   };
 
