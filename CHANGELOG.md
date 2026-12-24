@@ -12,6 +12,9 @@ builds of `main` come from CI.
 - Linux: while the file dialog shows an error of its own, for example after a path that does not
   exist was typed, Cuebo now acts at once on commands that come in over OSC, and its window goes on
   to the next track. Before, both waited until that error was closed.
+- A waveform that fails to draw no longer blanks the whole window: only its place says so, and the
+  transport buttons and the cue list stay. Cuebo tries again once the music file is read again, or
+  once another track is chosen.
 
 ## [0.4.1] - 2026-12-24
 

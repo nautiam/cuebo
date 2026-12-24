@@ -48,7 +48,8 @@
   },
   "timeline": {
     "label": "Waveform",
-    "empty": "Select a track to see its waveform"
+    "empty": "Select a track to see its waveform",
+    "notDrawn": "Could not draw the waveform"
   },
   "lineUp": {
     "label": "Media Line-Up",

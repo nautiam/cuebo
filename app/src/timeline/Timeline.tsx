@@ -19,6 +19,7 @@ import { incomingSample } from "../timecode/incoming";
 import { frameAtSample, nearestFrameSample } from "../timecode/timecode";
 import { useEngineStatus } from "../transport/engineStatus";
 import { CueLayer, type CuePins, pinEvents } from "./CueLayer";
+import { DrawGuard } from "./DrawGuard";
 import {
   clampView,
   type Extent,
@@ -64,7 +65,15 @@ export function Timeline(props: TimelineProps) {
   const media = useTrackMedia(track?.id ?? null);
   if (!track) return <div className="center-hint">{t("timeline.empty")}</div>;
   if (media.status !== "ready") return <MediaNotice track={track} media={media} />;
-  return <Waveform key={track.id} track={track} analysis={media.analysis} {...props} />;
+  return (
+    <DrawGuard
+      key={track.id}
+      drawn={media.analysis}
+      fallback={<div className="center-hint">{t("timeline.notDrawn")}</div>}
+    >
+      <Waveform track={track} analysis={media.analysis} {...props} />
+    </DrawGuard>
+  );
 }
 
 function MediaNotice({ track, media }: { track: Track; media: MediaState }) {

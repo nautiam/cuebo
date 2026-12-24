@@ -48,7 +48,8 @@
   },
   "timeline": {
     "label": "Dạng sóng",
-    "empty": "Chọn một track để xem dạng sóng"
+    "empty": "Chọn một track để xem dạng sóng",
+    "notDrawn": "Không vẽ được dạng sóng"
   },
   "lineUp": {
     "label": "Media Line-Up",
