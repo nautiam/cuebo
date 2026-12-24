@@ -307,6 +307,31 @@ test("a file shorter than where it plays by then goes on to the next track", asy
   expect(useDocument.getState().selectedTrackId).toBe(second);
 });
 
+test("a play still waiting past the new end of its file stands there", async () => {
+  const { backend, disk, first, second, select, transport } = await opened([A, B]);
+  await select(second);
+  disk.write(A, 20);
+  const release = backend.holdAnalyses();
+  await select(first);
+  act(() => transport.seek(30 * RATE));
+  act(() => transport.play());
+  act(() =>
+    backend.audio.emitTransport({
+      trackId: first,
+      status: "stopped",
+      positionSamples: 30 * RATE,
+      playPending: true,
+    }),
+  );
+  release();
+  await settle();
+  expect(backend.audio.sent.filter(([name]) => name === "edit").at(-1)?.[4]).toEqual({
+    positionSamples: 20 * RATE,
+    play: false,
+  });
+  expect(transport.getState()).toMatchObject({ status: "stopped", positionSamples: 20 * RATE });
+});
+
 test("a read that ends once the engine went on to its track does not stop it", async () => {
   const { backend, disk, first, second, play, heard, select, loads, transport } = await opened([
     A,
