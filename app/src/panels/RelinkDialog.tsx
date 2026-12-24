@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { Track, VideoSlot } from "../backend/port";
 import { Modal } from "../components/Modal";
 import { useDocument } from "../document/store";
-import { forgetMedia, useTrackMedia } from "../project/mediaCache";
+import { forgetPicked, useTrackMedia } from "../project/mediaCache";
 import { useSession } from "../project/session";
 import { useServices } from "../services";
 import { editsLocked, useShowMode } from "../show/showMode";
@@ -41,7 +41,7 @@ function RelinkBody({ track }: { track: Track }) {
     if (!picked) return;
     // Show Mode may have come on while the file dialog was open.
     if (editsLocked()) return close();
-    forgetMedia(picked);
+    forgetPicked(picked);
     useSession.getState().trustPath(picked);
     useDocument.getState().setTrackMedia(track.id, picked);
     close();

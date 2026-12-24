@@ -40,6 +40,8 @@ let backend: Backend | null = null;
 let transport: Transport | null = null;
 /** The playing track that is to be loaded again once it no longer plays. */
 let owed: string | null = null;
+/** How often the user picked a file so far. */
+let picks = 0;
 /** By path, what the engine had said before the file was read again here: no news any more. */
 const outdated = new Map<string, string>();
 // Reads under way, by cache key; one dropped from here is cancelled and its result thrown away.
@@ -252,6 +254,16 @@ export function forgetMedia(path: string): void {
   drop(keysOf(path));
 }
 
+/** `forgetMedia` for a file the user picked. */
+export function forgetPicked(path: string): void {
+  picks += 1;
+  forgetMedia(path);
+}
+
+export function picksSoFar(): number {
+  return picks;
+}
+
 /** Reads the files of a track once more whose last read failed: when it is chosen again. */
 export function readFailedAgain(trackId: string | null): void {
   const track = useDocument.getState().document.tracks.find((other) => other.id === trackId);
@@ -271,6 +283,7 @@ export function readFailedAgain(trackId: string | null): void {
  * stays, so nothing else tells the engine. Waits until the track no longer plays.
  */
 export function loadSlotFileAgain(path: string): void {
+  picks += 1;
   const trackId = transport?.getState().trackId;
   const track = useDocument.getState().document.tracks.find((other) => other.id === trackId);
   if (!track || ![track.media.aux1, track.media.aux2].some((aux) => aux?.absolutePath === path)) {
