@@ -2413,3 +2413,96 @@ fn an_edit_on_a_device_that_stands_plays_on_the_timecode_once_it_calls_back() {
         assert_eq!(seeks(&events, from), 0);
     });
 }
+
+fn as_long_as(seconds: f64) -> TrackSpec {
+    TrackSpec {
+        frames: (seconds * f64::from(SR)) as u64,
+        ..track("a", START)
+    }
+}
+
+/// The quiet stretches in what the last stream played, from its first sound on, in samples.
+fn quiet_in(late: &Late) -> Vec<usize> {
+    let heard = late.streams.lock().unwrap().last().unwrap().clone();
+    let heard = heard.lock().unwrap();
+    let sounds = |s: &&f32| s.abs() >= LOUD * 0.9;
+    let first = heard.iter().position(|s| sounds(&s)).unwrap();
+    let quiet = heard[first..].chunk_by(|a, b| sounds(&a) == sounds(&b));
+    quiet
+        .filter(|run| !sounds(&&run[0]))
+        .map(<[f32]>::len)
+        .collect()
+}
+
+/// Its file changed while the track was away: the music is the new one's, its length comes once
+/// the chase plays.
+#[test]
+fn a_new_length_under_a_chase_leaves_no_gap() {
+    on_time(|| {
+        let (engine, events, late) = start_late(Duration::from_millis(40), loud());
+        engine.load(2, Some(as_long_as(6.0)));
+        let sender = Sender::new(START + 75, FrameRate::F25, 1.0);
+        chase(&engine, &sender, ChaseMode::Chase);
+        wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(1));
+        let from = Instant::now();
+        engine.edit(3, as_long_as(SECONDS as f64), None, None);
+        wait_until("past the old end", 5.0, || {
+            engine.state().position_samples > i64::from(SR) * 13 / 2
+        });
+        assert_eq!(engine.state().seq, 3);
+        assert_eq!(seeks(&events, from), 0);
+        let told = events.lock().unwrap();
+        let stopped = told.iter().any(|(at, event)| {
+            matches!(event, EngineEvent::Transport(state)
+                if *at > from && state.status != Status::Playing)
+        });
+        assert!(!stopped);
+        assert_eq!(quiet_in(&late), Vec::<usize>::new());
+    });
+}
+
+/// The timecode runs again just as the length comes.
+#[test]
+fn a_new_length_as_the_timecode_starts_again_leaves_no_gap() {
+    on_time(|| {
+        let (engine, events, late) = start_late(Duration::from_millis(40), loud());
+        engine.load(2, Some(as_long_as(10.0)));
+        let sender = Sender::new(START + 75, FrameRate::F25, 1.0);
+        chase(&engine, &sender, ChaseMode::Chase);
+        wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+        sleep(Duration::from_secs(1));
+        sender.go_quiet(None);
+        wait_until("paused", 5.0, || engine.state().status != Status::Playing);
+        sender.resume();
+        for part in 0..20 {
+            engine.edit(3 + part, as_long_as(20.0 + part as f64), None, None);
+            sleep(Duration::from_millis(20));
+        }
+        wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+        let from = Instant::now();
+        sleep(Duration::from_secs(1));
+        assert_eq!(seeks(&events, from + Duration::from_millis(100)), 0);
+        // Only the stop of the timecode, one long quiet.
+        let quiet = quiet_in(&late);
+        assert_eq!(quiet.len(), 1, "{quiet:?}");
+        let lag = lag(&engine, &sender);
+        assert!(lag.abs() < 0.5, "{lag} frames off");
+    });
+}
+
+#[test]
+fn a_chase_that_stands_past_the_new_end_goes_to_it() {
+    let (engine, _events, _late) = start_late(Duration::from_millis(40), loud());
+    let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
+    chase(&engine, &sender, ChaseMode::Chase);
+    wait_until("playing", 5.0, || engine.state().status == Status::Playing);
+    sleep(Duration::from_millis(500));
+    sender.go_quiet(None);
+    wait_until("paused", 5.0, || engine.state().status != Status::Playing);
+    engine.edit(2, as_long_as(4.0), None, None);
+    wait_until("the new end", 2.0, || {
+        engine.state().position_samples == i64::from(SR) * 4
+    });
+    assert_ne!(engine.state().status, Status::Playing);
+}

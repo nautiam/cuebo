@@ -2484,11 +2484,14 @@ fn plays(music: bool, view: Option<&View>) -> bool {
 
 /// Same track and music, so only its timecode may differ.
 fn same_music(a: &TrackSpec, b: &TrackSpec) -> bool {
+    a.frames == b.frames && same_but_length(a, b)
+}
+
+fn same_but_length(a: &TrackSpec, b: &TrackSpec) -> bool {
     a.id == b.id
         && a.media == b.media
         && a.ltc_channels == b.ltc_channels
         && a.sample_rate == b.sample_rate
-        && a.frames == b.frames
         && a.pre_roll_samples == b.pre_roll_samples
         && aux_paths(a) == aux_paths(b)
 }
@@ -5621,8 +5624,9 @@ impl Control {
             return;
         }
         let again = !same_file(self.spec.as_ref(), Some(&spec));
-        // A chase puts it at the timecode itself.
-        let Some((resume, number)) = resume.filter(|_| self.driver == Driver::App) else {
+        // A chase puts it at the timecode itself; one that plays on needs no putting back.
+        let stays = self.driver == Driver::Chase || self.new_length(&spec);
+        let Some((resume, number)) = resume.filter(|_| !stays) else {
             self.load(seq, Some(spec), next, again);
             return;
         };
@@ -5656,7 +5660,8 @@ impl Control {
         // again, the same track too: the core may have run on from it already.
         let new_timecode = matches!((&spec, &self.spec), (Some(a), Some(b))
             if (a.rate, a.offset_frames) != (b.rate, b.offset_frames));
-        if new_timecode && spec.as_ref().is_some_and(|spec| self.retime(spec)) {
+        let new_length = !again && spec.as_ref().is_some_and(|spec| self.new_length(spec));
+        if (new_timecode || new_length) && spec.as_ref().is_some_and(|spec| self.retime(spec)) {
             self.answer(seq);
             // Without one, the app's next command follows and the next track's music waits for it.
             if let Some((next, end)) = next {
@@ -6892,13 +6897,25 @@ impl Control {
         self.publish_status();
     }
 
-    /// New offset or frame rate for the current track, its music kept. False when `spec` is
-    /// not the current track's music.
+    /// Whether `spec` is the current track with another length only, its file changed, to be
+    /// taken where it plays. What stands is loaded again, but under a chase: that may go on at
+    /// any moment.
+    fn new_length(&self, spec: &TrackSpec) -> bool {
+        self.spec
+            .as_ref()
+            .is_some_and(|current| current.frames != spec.frames && same_but_length(current, spec))
+            && self.main_media(spec).is_some()
+            && (self.driver == Driver::Chase || self.playing())
+    }
+
+    /// New offset, frame rate or length for the current track, its music kept. False when
+    /// `spec` is not the current track's music.
     fn retime(&mut self, spec: &TrackSpec) -> bool {
         let Some(current) = &self.spec else {
             return false;
         };
-        if !same_music(current, spec) {
+        let new_length = self.new_length(spec);
+        if !new_length && !same_music(current, spec) {
             return false;
         }
         if current == spec {
@@ -6907,6 +6924,12 @@ impl Control {
         let rate = self.engine_rate;
         let old_mix = engine_mix(current, rate);
         self.spec = Some(spec.clone());
+        if new_length {
+            self.view = Some(self.view_for(spec));
+            if let Some((_, view)) = self.views.iter_mut().find(|(n, _)| *n == self.current) {
+                *view = self.view.clone();
+            }
+        }
         // Music still decoding is loaded later from `self.spec`, so with this timing.
         if let (Some(media), Some(view)) = (self.main_media(spec), self.view.clone()) {
             let track = self.loaded_track(spec, &view, Some(media), aux_music(&self.aux));

@@ -518,10 +518,11 @@ impl LtcRenderer {
             _ => self.begin(anchor, effect.loop_end, feed, nanos),
         }
         if let Some(current) = &mut self.current {
-            let before = current.track;
+            let timecode = |track: LtcTrack| (track.rate, track.origin);
+            let before = current.track.map(timecode);
             current.refresh(feed);
             // A new offset or rate: as on the music device, the LTC goes on from a frame edge.
-            if before.is_some() && current.track != before {
+            if before.is_some() && current.track.map(timecode) != before {
                 self.counter = None;
             }
         }

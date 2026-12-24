@@ -637,11 +637,20 @@ impl Core {
                 {
                     return [Some(track), None];
                 }
+                let timecode = |track: &LoadedTrack| (track.rate, track.offset_frames);
+                let new_timecode = self.track.as_deref().map(timecode) != Some(timecode(&track));
                 let old = self.track.replace(track);
-                if self.status == Status::Playing {
+                // With a new length alone, the LTC goes on through its frame.
+                if self.status == Status::Playing && new_timecode {
                     self.ltc_from = self.next_frame_edge();
                 }
                 self.loop_span = self.loop_span.and_then(|(a, b)| self.fit_loop(a, b));
+                // Playing past a new end stops there; what stands past it goes back to it.
+                self.started_from = self.started_from.min(self.last());
+                if self.status != Status::Playing && self.position > self.last() {
+                    self.position = self.last();
+                    self.generation += 1;
+                }
                 return [old, None];
             }
             Command::Routing(routes) => self.routes = routes,
