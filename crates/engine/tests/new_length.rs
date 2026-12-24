@@ -742,11 +742,14 @@ fn new_length_as_the_device_comes_back(mute: bool) {
     rig.fake.refused.store(false, Ordering::SeqCst);
     rig.fake.mute.store(false, Ordering::SeqCst);
     wait_until("the device", || rig.engine.status().device.is_some());
-    rig.past(1.8);
+    // The position told runs on without the device, so it does not say what was heard.
+    wait_until("0.2 s of sound past 1.8 s", || {
+        let heard = rig.heard();
+        let since_silence = heard.iter().rev().take_while(|&&s| s != 0).count();
+        heard.last() > Some(&samples(1.8)) && since_silence as i64 > samples(0.2)
+    });
     rig.assert_told_playing_on();
     let heard = rig.heard();
-    let last = heard.last().copied().unwrap();
-    assert!(last > samples(1.7), "heard up to {last}");
     let back = heard.iter().rposition(|&s| s == 0).map_or(0, |at| at + 1);
     assert_unbroken(&heard[back..]);
 }
