@@ -7,6 +7,11 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
+### Fixed
+
+- OSC cues no longer go out early when the audio device stalls right after OSC is turned on
+  while playing, or right after the audio stream is reopened while playing.
+
 ## [0.4.0] - 2026-12-24
 
 Still early and not yet ready for a show: read *Not yet tried* and *Known limits* in the
