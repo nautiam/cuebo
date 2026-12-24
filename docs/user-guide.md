@@ -831,7 +831,8 @@ the routing, the **OUT** volume, the LTC level, **Mute** and **Mono**. Use it to
 music and the timecode reach the channels you meant, and that nothing clips.
 
 - **Bottom bar:** a thin meter for slot 1, one bar per channel that plays something, at the
-  right, after the mute buttons. It has no channel names, and leaves out **Mute** channels.
+  right, after the mute buttons. It has no channel names, and leaves out **Mute** channels;
+  rest the pointer on the light at the end of a bar to see its channel number.
 - **Settings > Audio Output:** a meter for slot 1 under its channels, with the name of what
   each channel plays (*Left*, *Right*, *Mono*, *LTC*, *Mute*), and one for **Slot 2** and
   **Slot 3** under their channels while the slot is switched on.

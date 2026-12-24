@@ -150,8 +150,7 @@ lần mở đầu; mục của từng hệ điều hành dưới đây nói các
   Gói có tên `cuebo`; Cuebo có trong menu ứng dụng, hoặc chạy lệnh `cuebo`.
 - **Cuebo cần gì.** Gói `.deb` phụ thuộc WebKitGTK 4.1 và GTK 3 cho cửa sổ
   (`libwebkit2gtk-4.1-0`, `libgtk-3-0`) và ALSA cho âm thanh (`libasound2`), nên `apt` cài
-  kèm chúng với Cuebo. Gói `.rpm` đòi ALSA (`alsa-lib`); nó có đòi thêm WebKitGTK và GTK hay
-  không thì chưa kiểm, nên nếu Cuebo không mở được, cài `webkit2gtk4.1` và `gtk3` bằng `dnf`.
+  kèm chúng với Cuebo. Gói `.rpm` cũng đòi cả ba, nên `dnf` cài kèm; chưa ai thử trên Fedora.
   Cuebo phát qua ALSA; trên máy có PipeWire hay PulseAudio, thiết bị ALSA của
   chúng cũng có trong danh sách.
 - **Video.** Phát video cần các plugin GStreamer không cài kèm Cuebo; trên Ubuntu 24.04:
