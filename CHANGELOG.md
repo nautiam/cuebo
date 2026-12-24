@@ -12,6 +12,8 @@ builds of `main` come from CI.
 - Giving another track the music file that is playing, in the track dialog or with
   **Locate File…**, no longer stops the music. If the file changed on disk, the other track has
   it as it is now, and the playing track takes it once it pauses or stops.
+- Giving another track the next track's music file no longer makes Cuebo stop at the end of the
+  playing track while that file is read again.
 - When a music or video file changed on disk while the project is open, choosing its track again
   gives its waveform and length as they are now, together with the sound. Before, the sound was
   the new file's and the waveform and length the old one's, so a longer file was cut short and

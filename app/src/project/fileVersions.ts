@@ -1,13 +1,7 @@
 import { useEngineStatus } from "../transport/engineStatus";
 import type { Transport } from "../transport/port";
 import { readSlotFileAgain } from "../video/sources";
-import {
-  forgetMedia,
-  onMediaChange,
-  otherVersionPlays,
-  readMediaAgain,
-  stampsOf,
-} from "./mediaCache";
+import { forgetMedia, onMediaChange, otherVersionPlays, stampsOf } from "./mediaCache";
 
 /**
  * The engine alone asks the disk whether a file changed, when a track is loaded. When it read
@@ -36,7 +30,7 @@ export function initFileVersions(transport: Transport): () => void {
     const main = files?.[0];
     if (main && otherVersionPlays(trackId)) follow(main.path, forgetMedia);
     if (nextFile && stampsOf(nextFile.path).some((stamp) => stamp !== nextFile.stamp)) {
-      follow(nextFile.path, nextFile.path === main?.path ? forgetMedia : readMediaAgain);
+      follow(nextFile.path, forgetMedia);
     }
     // A video that is playing would start over.
     if (status === "playing" || status === "starting") return;

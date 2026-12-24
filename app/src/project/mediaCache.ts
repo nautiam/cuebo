@@ -18,20 +18,22 @@ const LOADING: MediaState = { status: "loading" };
 const MISSING: MediaState = { status: "missing" };
 
 interface Held {
-  trackId: string;
   key: string;
   state: MediaState;
 }
 
 interface Cache {
   byPath: Record<string, MediaState>;
-  /** What the playing track keeps while its file is read again: losing it would stop the music. */
-  held: Held | null;
+  /**
+   * What each track keeps while its file is read again. The playing one would stop without it, and
+   * the next one would no longer be promised to the engine.
+   */
+  held: Record<string, Held>;
   /** Each step up has the loaded track loaded again, for the engine to look at its files. */
   loads: number;
 }
 
-const useCache = create<Cache>(() => ({ byPath: {}, held: null, loads: 0 }));
+const useCache = create<Cache>(() => ({ byPath: {}, held: {}, loads: 0 }));
 
 let backend: Backend | null = null;
 let transport: Transport | null = null;
@@ -61,7 +63,7 @@ export function initMediaCache(target: Backend, playing: Transport): void {
   });
   // An edit that plays on goes through "stopped" for a moment, so what is left after it counts.
   const stopTransport = playing.subscribe(() => {
-    if (useCache.getState().held || owed) queueMicrotask(settle);
+    if (owed || Object.keys(useCache.getState().held).length > 0) queueMicrotask(settle);
   });
   unwatch = () => {
     stopDocument();
@@ -76,31 +78,34 @@ function mainKey(track: Track | undefined): string | null {
 }
 
 function shown(cache: Cache, trackId: string | null, key: string): MediaState | undefined {
-  const { held } = cache;
-  return held?.trackId === trackId && held.key === key ? held.state : cache.byPath[key];
+  const held = trackId ? cache.held[trackId] : undefined;
+  return held?.key === key ? held.state : cache.byPath[key];
 }
 
-/** Once the track no longer plays: what it kept gives way to its file as it is now. */
+/** Gives each track the new read of its file: the playing one only once it no longer plays. */
 function settle(): void {
   if (!transport) return;
   const { trackId, status } = transport.getState();
-  let { held, loads, byPath } = useCache.getState();
+  const plays = status === "playing" || status === "starting";
+  const { byPath, held, loads } = useCache.getState();
   // Another track is loaded: loading this one again will look at its files by itself.
-  if (held?.trackId !== trackId) held = null;
   if (owed !== trackId) owed = null;
-  if (status !== "playing" && status !== "starting") {
-    const now = held && byPath[held.key];
-    if (now?.status === "loading") return;
-    if (held && now?.status === "ready" && !engineRead(held.key, now.analysis)) owed = trackId;
-    held = null;
-    if (owed) {
-      outdated = engineFile();
-      loads += 1;
-    }
+  const kept: Record<string, Held> = {};
+  for (const [id, one] of Object.entries(held)) {
+    const now = byPath[one.key];
+    if (!now || now.status === "loading") kept[id] = one;
+    else if (id !== trackId || sameRead(one.state, now)) continue;
+    else if (plays) kept[id] = one;
+    else if (now.status === "ready" && !engineRead(one.key, now.analysis)) owed = id;
+  }
+  const again = owed !== null && !plays && !kept[owed];
+  if (again) {
+    outdated = engineFile();
     owed = null;
   }
-  const before = useCache.getState();
-  if (held !== before.held || loads !== before.loads) useCache.setState({ held, loads });
+  if (again || Object.keys(kept).length < Object.keys(held).length) {
+    useCache.setState({ held: kept, loads: again ? loads + 1 : loads });
+  }
 }
 
 /** Whether the engine has the version of the file that `analysis` was made of. */
@@ -113,7 +118,9 @@ function engineFile(): ReadFile | null {
   return useEngineStatus.getState().status?.files?.[0] ?? null;
 }
 
-function sameAnalysis(a: MediaAnalysis, b: MediaAnalysis): boolean {
+function sameRead(before: MediaState, now: MediaState): boolean {
+  if (before.status !== "ready" || now.status !== "ready") return false;
+  const [a, b] = [before.analysis, now.analysis];
   return (
     a.sampleRate === b.sampleRate &&
     a.channels === b.channels &&
@@ -146,22 +153,25 @@ function dropUnused(tracks: readonly Track[]): void {
     for (const aux of [aux1, aux2]) if (aux) wanted.add(cacheKey(aux.absolutePath, ""));
   }
   drop([...running.keys()].filter((key) => !wanted.has(key)));
-  const { held } = useCache.getState();
-  if (held && mainKey(tracks.find((track) => track.id === held.trackId)) !== held.key) {
-    useCache.setState({ held: null });
-  }
+  const held = Object.entries(useCache.getState().held);
+  const kept = held.filter(
+    ([id, one]) => mainKey(tracks.find((track) => track.id === id)) === one.key,
+  );
+  if (kept.length < held.length) useCache.setState({ held: Object.fromEntries(kept) });
 }
 
 export function clearMediaCache(): void {
   for (const key of [...running.keys()]) stop(key);
   owed = null;
   outdated = null;
-  useCache.setState({ byPath: {}, held: null });
+  useCache.setState({ byPath: {}, held: {} });
 }
 
 /**
- * Drops what is known about one file, so it is read again (after relinking). Called before the
- * edit that gives a track the file: the playing track is looked up as the engine has it.
+ * Drops what is known about one file, so it is read again (after relinking). Tracks that have the
+ * file keep what they show until then, but for the loaded one when it is stopped: without music
+ * for a moment, the engine looks at the file again. Called before the edit that gives a track the
+ * file: that one has nothing to keep.
  */
 export function forgetMedia(path: string): void {
   hold(path);
@@ -184,20 +194,11 @@ export function loadSlotFileAgain(path: string): void {
   queueMicrotask(settle);
 }
 
-/** As `forgetMedia`, but what is known stays until the new read ends: the next track stays promised. */
-export function readMediaAgain(path: string): void {
-  for (const key of keysOf(path)) {
-    if (useCache.getState().byPath[key]?.status !== "ready") continue;
-    stop(key);
-    read(key);
-  }
-}
-
 function keysOf(path: string): string[] {
   return Object.keys(useCache.getState().byPath).filter((key) => key.startsWith(`${path}\u0000`));
 }
 
-/** The versions of a file that are shown for tracks other than what the playing one keeps. */
+/** The versions of a file as last read, whatever a track still keeps. */
 export function stampsOf(path: string): string[] {
   return keysOf(path).flatMap((key) => stampOf(useCache.getState().byPath[key]) ?? []);
 }
@@ -218,35 +219,23 @@ function stampOf(state: MediaState | undefined): string | null {
 }
 
 function hold(path: string): void {
-  const { trackId = null, status = "stopped" } = transport?.getState() ?? {};
-  if (!trackId || status === "stopped" || !trackLength(trackId)) return;
-  const track = useDocument.getState().document.tracks.find((other) => other.id === trackId);
-  const key = mainKey(track);
-  if (!key || track?.media.main?.absolutePath !== path) return;
-  const state = shown(useCache.getState(), trackId, key);
-  if (state) useCache.setState({ held: { trackId, key, state } });
+  const { trackId, status } = transport?.getState() ?? {};
+  const cache = useCache.getState();
+  const held = { ...cache.held };
+  for (const track of useDocument.getState().document.tracks) {
+    const key = mainKey(track);
+    if (!key || track.media.main?.absolutePath !== path) continue;
+    if (track.id === trackId && status === "stopped") continue;
+    const state = shown(cache, track.id, key);
+    if (state?.status === "ready") held[track.id] = { key, state };
+  }
+  useCache.setState({ held });
 }
 
 function put(key: string, state: MediaState): void {
-  const { byPath } = useCache.getState();
-  let { held } = useCache.getState();
-  held ??= heldBy(key, byPath[key]);
-  const same =
-    held?.key === key &&
-    held.state.status === "ready" &&
-    state.status === "ready" &&
-    sameAnalysis(held.state.analysis, state.analysis);
-  if (same) held = null;
-  useCache.setState({ byPath: { ...byPath, [key]: state }, held });
-  if (held) queueMicrotask(settle);
-}
-
-/** A read that ends after the engine moved on to its track must not change what is playing. */
-function heldBy(key: string, state: MediaState | undefined): Held | null {
-  const { trackId = null, status = "stopped" } = transport?.getState() ?? {};
-  if (!trackId || status === "stopped" || state?.status !== "ready") return null;
-  const track = useDocument.getState().document.tracks.find((other) => other.id === trackId);
-  return mainKey(track) === key ? { trackId, key, state } : null;
+  const { byPath, held } = useCache.getState();
+  useCache.setState({ byPath: { ...byPath, [key]: state } });
+  if (Object.keys(held).length > 0) queueMicrotask(settle);
 }
 
 // The hooks below ask again whenever what they show is gone from the cache: a project opened
@@ -254,15 +243,9 @@ function heldBy(key: string, state: MediaState | undefined): Held | null {
 function ensure(path: string, channels: string): void {
   const key = cacheKey(path, channels);
   if (!backend || useCache.getState().byPath[key]) return;
-  put(key, LOADING);
-  read(key);
-}
-
-function read(key: string): void {
-  if (!backend) return;
-  const [path = "", channels = ""] = key.split("\u0000");
   const reading = new AbortController();
   running.set(key, reading);
+  put(key, LOADING);
   const current = () => {
     if (running.get(key) !== reading) return false;
     running.delete(key);
@@ -328,9 +311,10 @@ export function useTrackMedia(trackId: string | null): MediaState {
   const state = useCache((cache) =>
     path ? shown(cache, trackId, cacheKey(path, channels)) : undefined,
   );
+  const read = useCache((cache) => (path ? cache.byPath[cacheKey(path, channels)] : undefined));
   useEffect(() => {
-    if (path && !state) ensure(path, channels);
-  }, [path, channels, state]);
+    if (path && !read) ensure(path, channels);
+  }, [path, channels, read]);
 
   if (!media) return NONE;
   if (missing) return MISSING;

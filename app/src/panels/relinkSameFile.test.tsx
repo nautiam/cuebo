@@ -37,6 +37,7 @@ class ShowBackend extends MemoryBackend {
   override readonly audio: MemoryAudio = new MemoryAudio();
 }
 
+// Also after a pick: Done takes what the dialog shows, and that comes a moment later.
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 60)));
 
 /** The project opened with its first track playing. */
@@ -111,10 +112,27 @@ test("the track dialog, given the file being played for another track, does not 
   const before = show.loads().length;
   show.backend.queuePick(B);
   await show.user.click(dialog.getAllByRole("button", { name: "Choose File…" })[0] as HTMLElement);
+  await settle();
   await show.user.click(dialog.getByRole("button", { name: "Done" }));
   await settle();
   expect(useDocument.getState().document.tracks[0]?.media.main?.absolutePath).toBe(B);
   expect(show.loads().slice(before)).toEqual([]);
+  expect(show.transport.getState()).toMatchObject({ status: "playing", trackId: show.second });
+});
+
+test("the next track's file given to another track leaves it promised, and playing once reached", async () => {
+  const show = await playing([A, B, LOST]);
+  const from = show.backend.audio.sent.length;
+  const release = show.backend.holdAnalyses();
+  await locate(show, B);
+  const promises = show.backend.audio.sent.slice(from).filter(([name]) => name === "next");
+  expect(promises.map(([, next]) => (next as EngineTrack | null)?.id ?? null)).not.toContain(null);
+  // The engine gets there before the file is read again.
+  show.heard(show.second);
+  await settle();
+  release();
+  await settle();
+  expect(show.loads()).toEqual([]);
   expect(show.transport.getState()).toMatchObject({ status: "playing", trackId: show.second });
 });
 
@@ -164,6 +182,7 @@ test("the playing track given a file another track has takes it as it is now", a
   const dialog = within(await screen.findByRole("dialog"));
   show.backend.queuePick(B);
   await show.user.click(dialog.getAllByRole("button", { name: "Choose File…" })[0] as HTMLElement);
+  await settle();
   await show.user.click(dialog.getByRole("button", { name: "Done" }));
   await settle();
   expect(trackLength(show.first)?.frames).toBe(30 * 48_000);
@@ -241,6 +260,7 @@ test("the same video picked again is read again from a new address, for that tra
   const dialog = within(await screen.findByRole("dialog"));
   backend.queuePick(CLIP);
   await user.click(dialog.getByRole("button", { name: "Choose a file for Media 2" }));
+  await settle();
   await user.click(dialog.getByRole("button", { name: "Done" }));
   await waitFor(() => expect(probes).toHaveLength(2));
   expect(probes[1]?.getAttribute("src")).not.toBe(first);

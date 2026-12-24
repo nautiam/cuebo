@@ -309,6 +309,8 @@ async function pick({ backend, user }: Show, open: string, choose: string, path:
   const dialog = within(await screen.findByRole("dialog"));
   backend.queuePick(path);
   await user.click(dialog.getAllByRole("button", { name: choose })[0] as HTMLElement);
+  // Done takes what the dialog shows, and the pick comes a moment later.
+  await settle();
   await user.click(dialog.getByRole("button", { name: /^(Done|Add Track)$/ }));
   await settle();
 }
