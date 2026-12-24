@@ -313,6 +313,8 @@ struct Leads {
     lows: [i64; LEADS],
     len: usize,
     next: usize,
+    /// How late the first buffer seen was told, until enough are.
+    first_late: u64,
 }
 
 impl Leads {
@@ -322,10 +324,11 @@ impl Leads {
         self.len = (self.len + 1).min(LEADS);
     }
 
-    /// How far past what is rendered a frame may go; no limit while too little is known.
+    /// How far past what is rendered a frame may go.
     fn slack(&self) -> u64 {
+        // A stall this soon is held back too, but not a device that tells its buffers late.
         if self.len < 3 {
-            return u64::MAX;
+            return self.first_late + STALL_NANOS;
         }
         let mut lows = self.lows;
         lows[..self.len].sort_unstable();
@@ -451,9 +454,12 @@ impl<S: Schedule> Run<S> {
                 None => feed.map.heard_rendered_until(),
             };
             if until != rendered {
-                if rendered != u64::MAX && until != u64::MAX {
+                let now = self.epoch.elapsed().as_nanos() as u64;
+                if rendered == u64::MAX {
+                    leads.first_late = now.saturating_sub(feed.map.read().at_nanos);
+                } else if until != u64::MAX {
                     // How far ahead of now the device had rendered, just before it rendered again.
-                    leads.push(rendered as i64 - self.epoch.elapsed().as_nanos() as i64);
+                    leads.push(rendered as i64 - now as i64);
                 }
                 rendered = until;
             }

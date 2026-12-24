@@ -1192,6 +1192,27 @@ fn nothing_goes_out_in_a_burst_when_it_stalls_rounds_ahead_in_a_loop() {
     looping.cues_wait_to_be_heard(0);
 }
 
+/// Its lead is not learned yet: only what is due just past what is rendered may go out.
+#[test]
+fn little_goes_out_when_a_device_stalls_after_a_buffer_or_two() {
+    for before in 1..=4 {
+        let soon = Stalling {
+            stalls: &[(before, 400)],
+            ..ONCE
+        };
+        for ms in [0, 200] {
+            not_held_back(HELD, || {
+                let (sent, held) = soon.cues(ms);
+                let early = sent.iter().filter(|(_, late)| *late < -500_000).count();
+                let in_order = sent.is_sorted_by(|(a, _), (b, _)| a + 1 == *b);
+                let seen = format!("before {before}, {ms} ms: {early} early: {sent:?}");
+                // A cue each 5 ms, over 20 ms.
+                (early <= 4 && in_order && sent.len() > 20, seen, held)
+            });
+        }
+    }
+}
+
 /// Sent ahead of its sound, which plays once the device goes on: the stall is no reason to wait.
 #[test]
 fn a_cue_ahead_of_its_sound_is_not_held_back_by_a_stall_told_early() {

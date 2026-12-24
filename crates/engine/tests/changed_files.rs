@@ -249,6 +249,44 @@ fn edits_of_the_playing_track_do_not_read_its_changed_files() {
     assert_eq!(rig.reads(), ["a", "b", "v"]);
 }
 
+/// The playing track gets the slot that the next one has read ahead; `held` is read no further.
+fn slot_of_the_next_added_to_the_playing_track(change: bool, held: &str) -> Rig {
+    let rig = rig(&["a", "b", "w"]);
+    let next = || Some((rig.track("b", Some("w")), EndAction::PlayNext));
+    rig.engine
+        .load_with_next(1, Some(rig.track("a", None)), next());
+    rig.play(2, "a");
+    rig.wait_reads(&["a", "b", "w"]);
+    settle();
+    if change {
+        rig.change("w");
+    }
+    rig.reads.held.lock().unwrap().insert(held.into());
+    let resume = Resume {
+        position_samples: 4_800,
+        play: true,
+    };
+    rig.engine
+        .edit(3, rig.track("a", Some("w")), next(), Some(resume));
+    rig.plays(3, "a");
+    settle();
+    rig
+}
+
+#[test]
+fn a_changed_file_added_to_a_slot_is_not_taken_from_the_next_track() {
+    let rig = slot_of_the_next_added_to_the_playing_track(true, "new w");
+    assert_ne!(rig.engine.status().aux[0], AuxState::Ready);
+    rig.reads.held.lock().unwrap().clear();
+    rig.slot_ready();
+}
+
+#[test]
+fn a_file_added_to_a_slot_is_taken_from_the_next_track() {
+    let rig = slot_of_the_next_added_to_the_playing_track(false, "w");
+    assert_eq!(rig.engine.status().aux[0], AuxState::Ready);
+}
+
 #[test]
 fn a_read_of_the_old_file_is_given_up_when_the_track_is_loaded_again() {
     let rig = rig(&["a"]);

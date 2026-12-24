@@ -7,6 +7,17 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
+### Fixed
+
+- OSC cues no longer go out early when the audio device stalls right after OSC is turned on
+  while playing, or right after the audio stream is reopened while playing.
+- A file added to Media 2 or 3 of the loaded track is read as it is on disk, also when it
+  changed after the next track had read it ahead.
+- Play, Pause and seek no longer wait for a drive that hangs, such as a network drive that is
+  gone, or for each file of a slow one: when a track is loaded or the next one changes, Cuebo
+  looks for changed files for 200 ms at most in all, then goes on with the music it has. The
+  files it did not get to come first the next time.
+
 ## [0.4.0] - 2026-12-24
 
 Still early and not yet ready for a show: read *Not yet tried* and *Known limits* in the
