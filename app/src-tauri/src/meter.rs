@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, State, Webview, Window, WindowEvent};
 use crate::audio::AudioHost;
 use crate::commands::CommandError;
 use crate::menu::MAIN_LABEL;
+use crate::post::post;
 
 pub const EVENT: &str = "meter://levels";
 const TICK: Duration = Duration::from_millis(33);
@@ -179,9 +180,12 @@ pub fn meter_watch(
         if emitter.get_webview_window(MAIN_LABEL).is_none() {
             return false;
         }
-        if let Err(error) = emitter.emit_to(MAIN_LABEL, EVENT, payload) {
-            crate::log::line(format_args!("Cuebo could not send the levels: {error}"));
-        }
+        let app = emitter.clone();
+        post(move || {
+            if let Err(error) = app.emit_to(MAIN_LABEL, EVENT, payload) {
+                crate::log::line(format_args!("Cuebo could not send the levels: {error}"));
+            }
+        });
         true
     });
     watch

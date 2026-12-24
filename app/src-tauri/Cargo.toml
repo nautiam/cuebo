@@ -29,6 +29,10 @@ tauri-plugin-single-instance = "2"
 tempfile = "3"
 timecode = { path = "../../crates/timecode" }
 
+# Already in the lock through tauri.
+[target.'cfg(target_os = "linux")'.dependencies]
+glib = "0.22"
+
 [features]
 default = ["audio"]
 audio = ["cuebo-engine/audio"]

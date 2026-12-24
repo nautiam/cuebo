@@ -11,6 +11,7 @@ mod menu;
 mod meter;
 mod opened;
 mod osc_in;
+mod post;
 mod settings;
 mod socket;
 mod video;
