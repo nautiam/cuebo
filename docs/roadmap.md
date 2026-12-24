@@ -71,8 +71,8 @@ the LTC decodes back without a wrong frame.
 | A *Release* workflow that builds the installers and makes a draft release when a tag is pushed | Done; run on the tag `v0.1.0`: its release has the six installers and `SHA256SUMS.txt` |
 | A log file (`cuebo.log`, with **Tools > Open Log Folder**) to attach to a problem report | Done in the code; not yet tried on real Windows, Mac or Linux machines |
 
-Cuebo 0.1.0, 0.2.0 and 0.3.0 are published, each as a pre-release. The `tc-probe` runs are
-still to come, and the [hardware checklist](hardware-checklist.md) is still to be finished (see
+Cuebo 0.1.0, 0.2.0, 0.3.0, 0.4.0 and 0.4.1 are published, each as a pre-release. The `tc-probe`
+runs are still to come, and the [hardware checklist](hardware-checklist.md) is still to be finished (see
 [`releasing.md`](releasing.md), *After 0.1.0*).
 
 ## Phase 2: export to lighting consoles

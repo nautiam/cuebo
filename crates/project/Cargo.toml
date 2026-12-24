@@ -1,6 +1,6 @@
 [package]
 name = "cuebo-project"
-version = "0.4.0"
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 description = "Reads, writes and validates Cuebo project files (.cuebo)."
