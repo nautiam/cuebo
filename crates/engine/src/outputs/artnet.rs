@@ -644,6 +644,53 @@ mod tests {
         assert_eq!(timecode_of(&sent[b].1), (2, 0, 0, 0));
     }
 
+    #[test]
+    fn a_next_track_first_seen_well_into_it_still_starts_at_its_first_frame() {
+        let epoch = Instant::now();
+        let map = Arc::new(TimeMap::default());
+        let sent: Sent = Arc::default();
+        let sender = start_sender(Box::new(Recorder(sent.clone())), epoch).unwrap();
+        let rate = FrameRate::F30;
+        sender.feed(Feed {
+            track: Some((rate, frame("01:00:00:00", rate))),
+            loads: 1,
+            next: Some(((rate, frame("02:00:00:00", rate)), 2, 0)),
+            ..feed(&map)
+        });
+        let first_of = |hour: u8| {
+            let until = Instant::now() + Duration::from_secs(5);
+            loop {
+                let first = (sent.lock().unwrap().iter())
+                    .map(|(_, packet)| timecode_of(packet))
+                    .find(|timecode| timecode.0 == hour);
+                if first.is_some() || Instant::now() > until {
+                    return first;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let publish = |loads: u64, began: u64, at_nanos: u64| {
+            map.publish(Anchor {
+                position: ((at_nanos - began) * 48 / 1_000_000) as i64,
+                at_nanos,
+                playing: true,
+                generation: loads,
+                loads,
+            });
+        };
+        let a = nanos(epoch);
+        publish(1, a, a);
+        assert!(first_of(1).is_some(), "no packet of the first track");
+        std::thread::sleep(Duration::from_millis(60));
+        // Told at once and already heard, as after a late callback: the last is in frame 1.
+        let b = nanos(epoch) - 45_000_000;
+        for block in 0..=4 {
+            publish(2, b, b + block * 10_000_000);
+        }
+        assert_eq!(first_of(2), Some((2, 0, 0, 0)));
+        drop(sender);
+    }
+
     struct BeforeAJump {
         sent: Vec<(Instant, [u8; 19])>,
         /// When the jump back is heard, and when the sleep made late began and woke.
