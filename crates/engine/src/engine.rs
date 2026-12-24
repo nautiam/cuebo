@@ -458,7 +458,8 @@ pub type Loader = Arc<
 >;
 
 const CONTROL_TICK: Duration = Duration::from_millis(10);
-/// A disk that answers later than this is taken to say that nothing changed.
+/// The longest one command waits for the disk, for all its files together: one the disk has not
+/// told of by then is taken not to have changed.
 const DISK_WAIT: Duration = Duration::from_millis(200);
 /// The longest a long track's load waits for the blocks at its start.
 const HEAD_WAIT: Duration = Duration::from_secs(5);
@@ -2616,6 +2617,8 @@ struct Disk {
     answers: Receiver<Option<CacheKey>>,
     /// Given up on, and not answered yet: nothing more is asked until it is.
     late: bool,
+    /// How much longer this command may wait.
+    left: Duration,
 }
 
 impl Disk {
@@ -2634,7 +2637,12 @@ impl Disk {
             asks,
             answers,
             late: false,
+            left: DISK_WAIT,
         }
+    }
+
+    fn new_command(&mut self) {
+        self.left = DISK_WAIT;
     }
 
     fn look(&mut self, source: &Source, rate: u32) -> Option<CacheKey> {
@@ -2642,8 +2650,14 @@ impl Disk {
         if self.late && self.answers.try_recv().is_err() {
             return None;
         }
+        self.late = false;
+        if self.left.is_zero() {
+            return None;
+        }
         self.asks.send((source.clone(), rate)).ok()?;
-        let answer = self.answers.recv_timeout(DISK_WAIT);
+        let asked = Instant::now();
+        let answer = self.answers.recv_timeout(self.left);
+        self.left = self.left.saturating_sub(asked.elapsed());
         self.late = answer.is_err();
         answer.ok()?
     }
@@ -3260,6 +3274,11 @@ impl Control {
     }
 
     fn handle(&mut self, message: Message) {
+        self.disk.new_command();
+        self.obey(message);
+    }
+
+    fn obey(&mut self, message: Message) {
         // Even one dropped while chasing: a wait gives up while a newer seek is queued.
         if let Message::Seek(_, _, number) = message {
             self.seek_number = self.seek_number.max(number);
@@ -5537,9 +5556,9 @@ impl Control {
         let before = seq.saturating_sub(1);
         self.load(before, Some(spec), next, again);
         let sought = if resume.play { before } else { seq };
-        self.handle(Message::Seek(sought, resume.position_samples, number));
+        self.obey(Message::Seek(sought, resume.position_samples, number));
         if resume.play {
-            self.handle(Message::Play(seq));
+            self.obey(Message::Play(seq));
         }
     }
 
@@ -7076,6 +7095,7 @@ impl Control {
     }
 
     fn tick(&mut self) {
+        self.disk.new_command();
         while let Some(old) = self.link.returns.try_pop() {
             self.outstanding = self.outstanding.saturating_sub(1);
             drop(old);

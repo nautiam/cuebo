@@ -3,7 +3,7 @@
 use std::sync::atomic::AtomicUsize;
 use std::sync::Condvar;
 
-use super::report_tests::control_on_hand;
+use super::report_tests::{control_on_hand, Told};
 use super::*;
 
 #[derive(Default)]
@@ -130,4 +130,164 @@ fn an_answer_that_comes_late_changes_nothing_and_the_next_load_asks_again() {
         }
         assert!(control.cache.is_none() && control.loading.is_some());
     });
+}
+
+/// Each question to a slow drive is answered this late: in time, were it the only one.
+const SLOW: Duration = Duration::from_millis(150);
+
+/// `id` with music and both slots, each a file of its own in `dir`.
+fn full(id: &str, dir: &Path) -> TrackSpec {
+    let file = |name: String| {
+        let path = dir.join(name);
+        if !path.exists() {
+            std::fs::write(&path, "read").unwrap();
+        }
+        path
+    };
+    let slot = |n| {
+        Some(AuxSpec {
+            path: file(format!("{id}{n}")),
+            mix: SlotMix::default(),
+        })
+    };
+    TrackSpec {
+        id: id.into(),
+        media: Some(file(id.into())),
+        sample_rate: RATE,
+        frames: u64::from(RATE),
+        pre_roll_samples: 0,
+        rate: FrameRate::F25,
+        offset_frames: 0,
+        ltc_channels: vec![],
+        main_gain_db: 0.0,
+        aux: [slot(2), slot(3)],
+    }
+}
+
+/// `a` is loaded and `b` is next, all their files read, from a drive that is slow from now on;
+/// and how many questions it was asked since.
+fn on_a_slow_drive(dir: &Path) -> (Control, Renderer, Told, Arc<AtomicUsize>) {
+    let (mut control, renderer, told) = control_on_hand();
+    let (a, b) = (full("a", dir), full("b", dir));
+    let read = |path: &Path| Arc::new(OnceLock::from(CacheKey::of(path, &[], RATE).ok()));
+    let cached = |spec: &TrackSpec| Cached {
+        source: spec.source().unwrap(),
+        engine_rate: RATE,
+        file: read(spec.media.as_deref().unwrap()),
+        file_rate: RATE,
+        media: silence(),
+    };
+    let slots = |spec: &TrackSpec| {
+        spec.aux.each_ref().map(|aux| {
+            let path = &aux.as_ref().unwrap().path;
+            let mut aux = Aux::new(path.clone(), RATE);
+            aux.file = read(path);
+            aux.state = AuxState::Ready;
+            aux.music = Some(silence());
+            Some(aux)
+        })
+    };
+    control.cache = Some(cached(&a));
+    control.aux = slots(&a);
+    control.handle(Message::Load(1, Some(a), None));
+    control.spare = Some(cached(&b));
+    control.spare_aux = slots(&b).into_iter().flatten().collect();
+    control.handle(Message::Next(Some(b), EndAction::PlayNext));
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = asked.clone();
+    control.disk = Disk::new(Box::new(move |source, rate| {
+        count.fetch_add(1, Ordering::SeqCst);
+        thread::sleep(SLOW);
+        CacheKey::of(&source.path, &source.ltc, rate).ok()
+    }));
+    (control, renderer, told, asked)
+}
+
+#[test]
+fn a_load_waits_for_a_slow_drive_once_not_for_each_file() {
+    let dir = tempfile::tempdir().unwrap();
+    for next in ["b", "a"] {
+        let (mut control, _renderer, _, asked) = on_a_slow_drive(dir.path());
+        let next = Box::new((full(next, dir.path()), EndAction::PlayNext));
+        let from = Instant::now();
+        control.handle(Message::Load(3, Some(full("a", dir.path())), Some(next)));
+        let took = from.elapsed();
+        // By the count, as a slow machine takes longer: one answered, one given up on.
+        let first = asked.load(Ordering::SeqCst);
+        assert!((1..=2).contains(&first), "{first} questions, {took:?}");
+        // Any late answer is in by then.
+        thread::sleep(SLOW * 2);
+        control.handle(Message::Load(4, Some(full("a", dir.path())), None));
+        assert!(asked.load(Ordering::SeqCst) > first, "the next asks again");
+    }
+}
+
+/// How long a pause takes that is pressed just after another next track was chosen.
+fn pause_after_another_next(dir: &Path) -> Duration {
+    let (mut control, mut renderer, told, _) = on_a_slow_drive(dir);
+    let messages = control.messages.clone();
+    let next = Message::Next(Some(full("c", dir)), EndAction::PlayNext);
+    let person = thread::spawn(move || {
+        let mut heard = |seq, status| {
+            let end = Instant::now() + Duration::from_secs(10);
+            let mut out = vec![0.0; 2 * 48];
+            while !(lock(&told).last()).is_some_and(|at| at.seq == seq && at.status == status)
+                && Instant::now() < end
+            {
+                renderer.render(&mut out, 1_000_000_000);
+                thread::sleep(Duration::from_millis(1));
+            }
+        };
+        messages.send(Message::Play(2)).unwrap();
+        heard(2, Status::Playing);
+        let pressed = Instant::now();
+        messages.send(next).unwrap();
+        messages.send(Message::Pause(3, pressed)).unwrap();
+        heard(3, Status::Paused);
+        let took = pressed.elapsed();
+        messages.send(Message::Shutdown).unwrap();
+        took
+    });
+    control.run();
+    person.join().unwrap()
+}
+
+#[test]
+fn a_pause_just_after_another_next_track_waits_for_a_slow_drive_once() {
+    // An answer for each of the three files `b` had takes three times `SLOW`.
+    let most = SLOW * 5 / 2;
+    let dir = tempfile::tempdir().unwrap();
+    // A machine that holds one run back seldom holds three.
+    let mut took = vec![];
+    while took.len() < 3 && took.last().is_none_or(|last| *last >= most) {
+        took.push(pause_after_another_next(dir.path()));
+    }
+    assert!(took.last().unwrap() < &most, "{took:?}");
+}
+
+#[test]
+fn an_answer_that_comes_once_the_command_has_no_time_left_does_not_stop_the_next_from_asking() {
+    let drive = Arc::new(Drive::default());
+    let looked = drive.clone();
+    let mut disk = Disk::new(Box::new(move |source, rate| looked.look(source, rate)));
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let source = Source {
+        path: file.path().into(),
+        ltc: vec![],
+    };
+    drive.hang(true);
+    assert!(disk.look(&source, RATE).is_none());
+    drive.hang(false);
+    thread::sleep(Duration::from_millis(50));
+    assert!(disk.look(&source, RATE).is_none());
+    thread::sleep(Duration::from_millis(50));
+    assert_eq!(drive.asked(), 1, "no time is left to ask in");
+    let until = Instant::now() + Duration::from_secs(10);
+    let answered = std::iter::repeat_with(|| {
+        disk.new_command();
+        disk.look(&source, RATE)
+    });
+    assert!(answered
+        .take_while(|_| Instant::now() < until)
+        .any(|answer| answer.is_some()));
 }
