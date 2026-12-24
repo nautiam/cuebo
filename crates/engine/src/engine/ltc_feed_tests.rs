@@ -140,6 +140,7 @@ fn a_next_track_sent_again_after_the_core_ran_on_into_it_keeps_the_number_it_run
         next.cached = Some(Cached {
             source: b.source().unwrap(),
             engine_rate: control.engine_rate,
+            file: Default::default(),
             file_rate: 48_000,
             media: media(96_000),
         });
@@ -192,7 +193,7 @@ fn a_load_lets_go_of_the_next_track_cleared_before_it() {
         media: None,
         ..spec(id, 48_000)
     };
-    control.load(1, Some(silent("a")), None);
+    control.load(1, Some(silent("a")), None, true);
     control.set_next(Some(silent("b")), EndAction::PlayNext);
     control.set_next(None, EndAction::Stop);
     let fed = |control: &Control| control.next_fed().map(|(spec, ..)| spec.id.clone());
@@ -201,6 +202,7 @@ fn a_load_lets_go_of_the_next_track_cleared_before_it() {
         2,
         Some(silent("c")),
         Some((silent("d"), EndAction::PlayNext)),
+        true,
     );
     assert_eq!(fed(&control).as_deref(), Some("d"));
 }

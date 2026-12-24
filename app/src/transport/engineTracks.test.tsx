@@ -5,6 +5,7 @@ import type { EngineTrack, MediaAnalysis, SlotMix } from "../backend/port";
 import { useDocument } from "../document/store";
 import { openApp, sampleProject } from "../test/app";
 import { useMixPreview } from "./engineTracks";
+import { createTransport } from "./index";
 
 function analysis(sampleRate: number, seconds: number): MediaAnalysis {
   const buckets = Math.ceil((sampleRate * seconds) / 256);
@@ -168,6 +169,26 @@ test("the project opened again while it is open can be played, and the engine ha
   expect(screen.queryByText("Reading audio…")).toBeNull();
   await waitFor(() => expect(sentTracks(backend).at(-1)).toHaveLength(2));
   expect(sentTracks(backend).length).toBeGreaterThan(before);
+});
+
+test("the project opened again is loaded without music before it is loaded with it", async () => {
+  const backend = new ShowBackend();
+  const doc = show(backend);
+  const { services } = await openApp(
+    doc,
+    backend,
+    createTransport(backend, () => 0),
+  );
+  const loads = () =>
+    backend.audio.sent.flatMap(([name, , track]) =>
+      name === "load" || name === "edit" ? [(track as EngineTrack | null)?.mediaPath ?? null] : [],
+    );
+  await waitFor(() => expect(loads().at(-1)).toBe(SONGS[0]));
+  const before = loads().length;
+  await act(() => services.lifecycle.openProject("/shows/a.cuebo"));
+  await waitFor(() => expect(loads().at(-1)).toBe(SONGS[0]));
+  // Without the first, the engine takes the second for an edit and keeps the music it has.
+  expect(loads().slice(before)).toEqual([null, SONGS[0]]);
 });
 
 test("a failed send is only logged", async () => {

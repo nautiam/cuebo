@@ -48,6 +48,9 @@ notes of 0.1.0 before you rely on it.
 - Opening a project again while it is open, or its backup or a **Save As** copy of it, no longer
   leaves its tracks at *Reading audio…* with **Play** off. The same held for a music file put
   back in its place and found again with **Locate File…**.
+- A music or video file changed on disk is heard as it is now once its track is loaded again,
+  as when the project is opened again. Before, the waveform was the new file's and the sound
+  was still the old one's. A track that is playing goes on with what it has.
 - The Windows `setup.exe` has the Cuebo icon.
 - Changing the cues or an OSC destination's **Offset (ms)** while playing no longer loses a
   cue. Before, one due in the few milliseconds the change came in was sometimes not sent, and

@@ -8,7 +8,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -2472,6 +2472,11 @@ fn same_music(a: &TrackSpec, b: &TrackSpec) -> bool {
         && aux_paths(a) == aux_paths(b)
 }
 
+fn same_file(a: Option<&TrackSpec>, b: Option<&TrackSpec>) -> bool {
+    a.zip(b)
+        .is_some_and(|(a, b)| a.id == b.id && a.source() == b.source())
+}
+
 fn aux_paths(spec: &TrackSpec) -> [Option<&Path>; 2] {
     spec.aux
         .each_ref()
@@ -2482,6 +2487,7 @@ fn aux_paths(spec: &TrackSpec) -> [Option<&Path>; 2] {
 struct Aux {
     path: PathBuf,
     engine_rate: u32,
+    file: FileRead,
     state: AuxState,
     music: Option<Music>,
     loading: Option<Loading>,
@@ -2492,10 +2498,19 @@ impl Aux {
         Aux {
             path,
             engine_rate,
+            file: FileRead::default(),
             state: AuxState::Preparing { progress: 0.0 },
             music: None,
             loading: None,
         }
+    }
+
+    fn changed(&self) -> bool {
+        let source = Source {
+            path: self.path.clone(),
+            ltc: Vec::new(),
+        };
+        changed(&source, self.engine_rate, &self.file)
     }
 
     fn waits(&self) -> bool {
@@ -2587,22 +2602,46 @@ struct Unheard {
     came: i64,
 }
 
+/// The file as it was right before it was read, set by the thread that reads it; `None` inside
+/// when it could not be asked, as one that was missing.
+type FileRead = Arc<OnceLock<Option<CacheKey>>>;
+
+/// Asks the disk. A file that cannot be asked is no other file: the music kept of it plays on.
+fn changed(source: &Source, rate: u32, read: &FileRead) -> bool {
+    let Some(then) = read.get() else {
+        return false;
+    };
+    CacheKey::of(&source.path, &source.ltc, rate).is_ok_and(|now| then.as_ref() != Some(&now))
+}
+
 struct Loading {
     id: u64,
     source: Source,
     engine_rate: u32,
+    file: FileRead,
     cancel: Arc<AtomicBool>,
+}
+
+impl Loading {
+    fn changed(&self) -> bool {
+        changed(&self.source, self.engine_rate, &self.file)
+    }
 }
 
 #[derive(Clone)]
 struct Cached {
     source: Source,
     engine_rate: u32,
+    file: FileRead,
     file_rate: u32,
     media: Music,
 }
 
 impl Cached {
+    fn changed(&self) -> bool {
+        changed(&self.source, self.engine_rate, &self.file)
+    }
+
     /// The same music for another track: a stream gets a playhead of its own.
     fn share(&self) -> Option<Cached> {
         let media = match &self.media {
@@ -2670,6 +2709,7 @@ impl SentNext {
 struct SentMusic {
     source: Source,
     engine_rate: u32,
+    file: FileRead,
     file_rate: u32,
     media: WeakMusic,
 }
@@ -2688,6 +2728,7 @@ impl SentMusic {
         SentMusic {
             source: cached.source.clone(),
             engine_rate: cached.engine_rate,
+            file: cached.file.clone(),
             file_rate: cached.file_rate,
             media,
         }
@@ -2701,6 +2742,7 @@ impl SentMusic {
         Some(Cached {
             source: self.source.clone(),
             engine_rate: self.engine_rate,
+            file: self.file.clone(),
             file_rate: self.file_rate,
             media,
         })
@@ -3186,7 +3228,7 @@ impl Control {
                 let enabled = self.return_to_start;
                 self.send(Command::ReturnToStart { seq, enabled });
             }
-            Message::Load(seq, spec, next) => self.load(seq, spec, next.map(|next| *next)),
+            Message::Load(seq, spec, next) => self.load(seq, spec, next.map(|next| *next), true),
             Message::Edit(seq, spec, next, resume) => {
                 let number = resume.map_or(0, |(_, number)| number);
                 self.edit(seq, spec, next.map(|next| *next), resume);
@@ -5439,14 +5481,15 @@ impl Control {
             self.answer(seq);
             return;
         }
+        let again = !same_file(self.spec.as_ref(), Some(&spec));
         // A chase puts it at the timecode itself.
         let Some((resume, number)) = resume.filter(|_| self.driver == Driver::App) else {
-            self.load(seq, Some(spec), next);
+            self.load(seq, Some(spec), next, again);
             return;
         };
         // Only what comes last answers `seq`: the app must not take the stop before it for it.
         let before = seq.saturating_sub(1);
-        self.load(before, Some(spec), next);
+        self.load(before, Some(spec), next, again);
         let sought = if resume.play { before } else { seq };
         self.handle(Message::Seek(sought, resume.position_samples, number));
         if resume.play {
@@ -5461,7 +5504,15 @@ impl Control {
         self.send(Command::ReturnToStart { seq, enabled });
     }
 
-    fn load(&mut self, seq: u64, spec: Option<TrackSpec>, next: Option<(TrackSpec, EndAction)>) {
+    /// `again`: files that changed on disk are read again. Not for an edit of the track loaded,
+    /// which may be playing.
+    fn load(
+        &mut self,
+        seq: u64,
+        spec: Option<TrackSpec>,
+        next: Option<(TrackSpec, EndAction)>,
+        again: bool,
+    ) {
         // The same music with another timecode: retimed where it plays. Anything else is loaded
         // again, the same track too: the core may have run on from it already.
         let new_timecode = matches!((&spec, &self.spec), (Some(a), Some(b))
@@ -5485,8 +5536,18 @@ impl Control {
         self.media_problem = None;
         self.fault_told = None;
         let wanted = spec.as_ref().and_then(TrackSpec::source);
+        let same_next = same_file(
+            self.next.as_ref().map(|next| &next.spec),
+            next.as_ref().map(|(next, _)| next),
+        );
         // A plain load is followed by the app's next track; one it carries comes with it.
         self.drop_next();
+        if again {
+            self.forget_changed();
+        }
+        if again || !same_next {
+            self.forget_changed_next();
+        }
         // Loading the track that was next: its music is ready already.
         if let Some(spare) = self
             .spare
@@ -5636,6 +5697,25 @@ impl Control {
         self.feed_senders();
     }
 
+    fn forget_changed(&mut self) {
+        self.cache.take_if(|cached| cached.changed());
+        if self.loading.as_ref().is_some_and(Loading::changed) {
+            self.cancel_loading();
+        }
+        for aux in &mut self.aux {
+            aux.take_if(|aux| aux.changed());
+        }
+    }
+
+    /// The same for what a dropped next track left.
+    fn forget_changed_next(&mut self) {
+        self.spare.take_if(|spare| spare.changed());
+        if self.background.as_ref().is_some_and(Loading::changed) {
+            self.cancel_background();
+        }
+        self.spare_aux.retain(|aux| !aux.changed());
+    }
+
     fn cancel_loading(&mut self) {
         if let Some(loading) = self.loading.take() {
             loading.cancel.store(true, Ordering::Relaxed);
@@ -5695,9 +5775,12 @@ impl Control {
         let (loader, messages, rate) =
             (self.loader.clone(), self.messages.clone(), self.engine_rate);
         let (wanted, flag, caching) = (source.clone(), cancel.clone(), self.caching.clone());
+        let file = FileRead::default();
+        let read = file.clone();
         let started = thread::Builder::new()
             .name("cuebo-load".into())
             .spawn(move || {
+                let _ = read.set(CacheKey::of(&wanted.path, &wanted.ltc, rate).ok());
                 let mut progress = |progress| {
                     let _ = messages.send(Message::Preparing { id, progress });
                 };
@@ -5713,6 +5796,7 @@ impl Control {
                 id,
                 source,
                 engine_rate: rate,
+                file,
                 cancel,
             }),
             Err(error) => {
@@ -5785,6 +5869,7 @@ impl Control {
                 self.spare = Some(Cached {
                     source: loading.source,
                     engine_rate: loading.engine_rate,
+                    file: loading.file,
                     file_rate: info.sample_rate,
                     media,
                 });
@@ -5899,7 +5984,10 @@ impl Control {
             };
             if let Some(aux) = slots.and_then(|slots| slots[index].as_mut()) {
                 match loading {
-                    Some(loading) => aux.loading = Some(loading),
+                    Some(loading) => {
+                        aux.file = loading.file.clone();
+                        aux.loading = Some(loading);
+                    }
                     None => aux.state = AuxState::Failed(AuxFailure::NotStarted),
                 }
             }
@@ -6064,6 +6152,7 @@ impl Control {
         self.cache = Some(Cached {
             source: loading.source,
             engine_rate: loading.engine_rate,
+            file: loading.file,
             file_rate: info.sample_rate,
             media: media.clone(),
         });
@@ -6194,7 +6283,11 @@ impl Control {
         if promised.is_some() {
             self.cleared_next = promised;
         }
+        let same = same_file(self.next.as_ref().map(|next| &next.spec), spec.as_ref());
         self.drop_next();
+        if !same {
+            self.forget_changed_next();
+        }
         let wanted = spec.as_ref().and_then(TrackSpec::source);
         self.keep_for_next(source, wanted);
         let Some(spec) = spec else {
@@ -6352,6 +6445,7 @@ impl Control {
             self.cache
                 .as_ref()
                 .filter(|cached| cached.source == source && cached.engine_rate == rate)
+                .filter(|cached| !cached.changed())
                 .and_then(Cached::share)
         });
         if let Some(cached) = shared {
@@ -6384,6 +6478,7 @@ impl Control {
                 next.cached = Some(Cached {
                     source: loading.source,
                     engine_rate: loading.engine_rate,
+                    file: loading.file,
                     file_rate: info.sample_rate,
                     media,
                 });
@@ -8196,6 +8291,7 @@ mod tests {
         let cached = Cached {
             source,
             engine_rate: 48_000,
+            file: FileRead::default(),
             file_rate: 48_000,
             media: Music::Stream(Arc::new(stream)),
         };
