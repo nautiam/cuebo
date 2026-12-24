@@ -67,6 +67,9 @@ before you rely on it.
   changes while it plays keeps what it has, also after a pause, until it is chosen again or the
   file is picked again in the track dialog. A next track read ahead before its file changed plays
   the version read ahead.
+- With **Go to the start when changing tracks** off, a **Play** pressed past the old end of a longer
+  file, before Cuebo has read its new length, starts the track over and stays there. Wait for the new
+  waveform before you press **Play**, or seek to the place again.
 - While **Chase** is on, the loaded track is not loaded again when its file changes, also when the
   timecode stands: in a show, sound without a gap matters more. A track chosen while **Chase** is
   on plays the changed file.
@@ -78,8 +81,8 @@ before you rely on it.
   again once the drive answers.
 - When OSC is turned on just as an audio device with long buffers stalls, the cues of about one
   buffer can still go out early.
-- Linux: while the file dialog shows an error of its own, the progress of an export stands still, and
-  a `.cuebo` file opened from the file manager is not opened, until that error is closed.
+- Linux: while the file dialog shows an error of its own, the progress of an export stands still,
+  and a `.cuebo` file opened from the file manager is not opened, until that error is closed.
 
 ## [0.4.0] - 2026-12-24
 
