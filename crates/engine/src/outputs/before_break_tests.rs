@@ -1046,7 +1046,10 @@ impl Stalling<'_> {
             }
             if let Some(feed) = feed.take_if(|_| fed_at < told(at_nanos)) {
                 sleep_to(fed_at);
-                stalls.lock().unwrap().starts(epoch.elapsed());
+                // All rendered was heard: it waits for the next render, however late that is told.
+                let waits = map.heard_rendered_until() < fed_at;
+                let starts = if waits { told(at_nanos) } else { now() };
+                stalls.lock().unwrap().starts(Duration::from_nanos(starts));
                 sender.feed(feed);
             }
             sleep_to(told(at_nanos));
@@ -1306,19 +1309,23 @@ fn a_sender_fed_while_the_device_stalls_sends_all_that_is_heard_after_it() {
     }
 }
 
-/// Also when each buffer is told after it was heard, which at first looks like a stall.
+/// Also when each buffer is told after it was heard, which at first looks like a stall: told at
+/// 90 ms and at 130 ms.
 #[test]
 fn a_sender_fed_while_the_device_plays_sends_nothing_heard_before_that() {
-    for lead in [10, -60] {
-        joined_sends_from(
-            Stalling {
-                lead,
-                stalls: &[],
-                fed: Some(100),
-                ..ONCE
-            },
-            // Cue 20 is heard 2 ms after the feed, which an idle sender may take as long to see.
-            20..=21,
-        );
-    }
+    let fed = Stalling {
+        stalls: &[],
+        fed: Some(100),
+        ..ONCE
+    };
+    // Cue 20 is heard 2 ms after the feed, which an idle sender may take as long to see.
+    joined_sends_from(fed, 20..=21);
+    let told_late = Stalling {
+        lead: -50,
+        buffer: 40 * MS,
+        buffers: 10,
+        ..fed
+    };
+    // Held back before that render it says nothing of it; at the render, cue 26 is the first.
+    joined_sends_from(told_late, 20..=25);
 }
