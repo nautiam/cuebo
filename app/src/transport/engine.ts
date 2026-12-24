@@ -54,10 +54,13 @@ const sameTrack = (a: EngineTrack | null, b: EngineTrack | null) =>
 /**
  * The playhead of the playback engine. The state answers at once from what was asked; the
  * engine's events then confirm it, and `tick` moves the playhead between them. `now` is in ms.
+ * `rereads` tells whether the changed file of a track is being read again: a play that the engine
+ * refuses meanwhile may only lack the file's new sample rate, so it goes on starting.
  */
 export function createEngineTransport(
   audio: AudioPort,
   now: () => number,
+  rereads: (trackId: string) => boolean = () => false,
 ): Transport & { tick(): void; dispose(): void } {
   let state: TransportState = {
     status: "stopped",
@@ -105,7 +108,9 @@ export function createEngineTransport(
       next.status === "playing" && heard
         ? heard.atMs + ((next.positionSamples - heard.positionSamples) * 1000) / next.sampleRate
         : null;
+    next.refused = next.status === "starting" && !!next.refused;
     const same =
+      next.refused === !!state.refused &&
       next.status === state.status &&
       next.trackId === state.trackId &&
       next.positionSamples === state.positionSamples &&
@@ -203,6 +208,12 @@ export function createEngineTransport(
     set({ status: event.status, positionSamples, driver });
   };
 
+  const waitsForRead = () => {
+    if (!state.trackId || !rereads(state.trackId)) return false;
+    set({ refused: true });
+    return true;
+  };
+
   const onEvent = (event: EngineTransportState) => {
     const driver = event.driver ?? "app";
     // Leaving a chase counts too: the commands sent during it were answered by stopping it.
@@ -219,6 +230,9 @@ export function createEngineTransport(
     }
     hear(event);
     const changed = event.status !== state.status;
+    if (state.status === "starting" && !event.playPending && event.status !== "playing") {
+      if (waitsForRead()) return;
+    }
     const confirmsPause = pauseSeq !== null && event.seq === pauseSeq;
     if (confirmsPause) pauseSeq = null;
     if (event.status === "playing" && holdAt !== null) {
@@ -258,7 +272,8 @@ export function createEngineTransport(
         (field) =>
           status?.[field]?.code === "media" && !sameProblem(status[field], before?.[field]),
       );
-    set({ engine: engineOf(status), ...(failed ? { status: beforeStart } : {}) });
+    const ends = failed && !waitsForRead();
+    set({ engine: engineOf(status), ...(ends ? { status: beforeStart } : {}) });
   });
 
   const tick = () => {
@@ -276,16 +291,16 @@ export function createEngineTransport(
     return position;
   };
 
-  /** False when there is nothing to play, or it plays already. */
-  const startPlay = () => {
+  /** False when there is nothing to play, or it plays already. `asked`: it was starting before. */
+  const startPlay = (asked = false) => {
     if (!track || track.frames === 0) return false;
     if (state.status === "playing" || state.status === "starting") return false;
     // The engine cannot play a long track until its cache on disk is made.
-    if (useEngineStatus.getState().status?.preparing?.trackId === track.id) return false;
+    if (!asked && useEngineStatus.getState().status?.preparing?.trackId === track.id) return false;
     startedFrom = state.positionSamples >= last() ? first() : state.positionSamples;
     holdAt = startedFrom;
     beforeStart = state.status;
-    set({ status: "starting" });
+    set({ status: "starting", refused: false });
     return true;
   };
 
@@ -332,6 +347,7 @@ export function createEngineTransport(
       if (!next || !edits) {
         audio.load(nextSeq(), next && engineTrack(next), wanted);
         if (resume) transport.seek(resume.positionSamples);
+        if (resume?.play && startPlay(true)) audio.play(nextSeq());
         return;
       }
       if (!resume) {
@@ -339,7 +355,7 @@ export function createEngineTransport(
         return;
       }
       const position = moveTo(resume.positionSamples);
-      const play = resume.play && startPlay();
+      const play = resume.play && startPlay(true);
       // The engine answers the load with the seq before, and only the last step with this one.
       nextSeq();
       audio.edit(nextSeq(), engineTrack(next), wanted, { positionSamples: position, play });

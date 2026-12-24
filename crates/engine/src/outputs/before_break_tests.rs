@@ -1,5 +1,6 @@
 //! What is due in the last milliseconds before a break, which the sender reads ahead of.
 
+use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -1273,13 +1274,13 @@ fn a_waiting_cue_lets_nothing_past_a_pause_told_far_too_late() {
     end_told_off_by(8, scene).check(mark, |ran| ran.bytes().concat() == [1]);
 }
 
-/// Fed while it plays: the first cue sent, then each once, in order, and none early.
-fn joined_sends_from(joined: Stalling, first: u8) {
+/// Fed while it plays: one of `first` is sent first, then each once, in order, and none early.
+fn joined_sends_from(joined: Stalling, first: RangeInclusive<u8>) {
     not_held_back(HELD, || {
         let (sent, held) = joined.cues(0);
         let early = sent.iter().filter(|(_, late)| *late < -500_000).count();
         let in_order = sent.is_sorted_by(|(a, _), (b, _)| a + 1 == *b);
-        let starts = sent.first().is_some_and(|(mark, _)| *mark == first);
+        let starts = sent.first().is_some_and(|(mark, _)| first.contains(mark));
         let seen = format!("{early} early: {sent:?}");
         (
             early == 0 && in_order && starts && sent.len() > 20,
@@ -1300,7 +1301,7 @@ fn a_sender_fed_while_the_device_stalls_sends_all_that_is_heard_after_it() {
                 fed: Some(fed),
                 ..ONCE
             },
-            30,
+            30..=30,
         );
     }
 }
@@ -1316,7 +1317,8 @@ fn a_sender_fed_while_the_device_plays_sends_nothing_heard_before_that() {
                 fed: Some(100),
                 ..ONCE
             },
-            20,
+            // Cue 20 is heard 2 ms after the feed, which an idle sender may take as long to see.
+            20..=21,
         );
     }
 }

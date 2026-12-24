@@ -168,10 +168,8 @@ test("a track that does not play is loaded again with the file it shares", async
   show.heard(show.first, "stopped");
   show.backend.seedMedia(A, analysis(30, 0.5));
   await locate(show, A);
-  expect(show.loads()).toEqual([
-    [show.first, null, 0],
-    [show.first, A, 30 * 48_000],
-  ]);
+  expect(show.loads()).toEqual([[show.first, A, 30 * 48_000]]);
+  expect(show.transport.getState()).toMatchObject({ status: "stopped", positionSamples: 48_000 });
 });
 
 test("the playing track given a file another track has takes it as it is now", async () => {

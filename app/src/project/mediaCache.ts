@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import type { Backend, BackendError, MediaAnalysis, ReadFile, Track } from "../backend/port";
+import { nextTrackOf } from "../document/nextTrack";
 import { useDocument } from "../document/store";
 import { useEngineStatus } from "../transport/engineStatus";
 import type { Transport } from "../transport/port";
@@ -39,8 +40,8 @@ let backend: Backend | null = null;
 let transport: Transport | null = null;
 /** The playing track that is to be loaded again once it no longer plays. */
 let owed: string | null = null;
-/** What the engine had said before the file was read again here: that is no news any more. */
-let outdated: ReadFile | null = null;
+/** By path, what the engine had said before the file was read again here: no news any more. */
+const outdated = new Map<string, string>();
 // Reads under way, by cache key; one dropped from here is cancelled and its result thrown away.
 const running = new Map<string, AbortController>();
 /** What was read of a file before the read under way, by cache key; stays here if that fails. */
@@ -67,9 +68,17 @@ export function initMediaCache(target: Backend, playing: Transport): void {
   const stopTransport = playing.subscribe(() => {
     if (owed || Object.keys(useCache.getState().held).length > 0) queueMicrotask(settle);
   });
+  const stopStatus = useEngineStatus.subscribe(() => {
+    for (const file of [engineFile(), nextFile()]) {
+      const known = file && outdated.get(file.path);
+      if (known && !engineHas(file.path, known)) outdated.delete(file.path);
+    }
+    if (Object.keys(useCache.getState().held).length > 0) queueMicrotask(settle);
+  });
   unwatch = () => {
     stopDocument();
     stopTransport();
+    stopStatus();
   };
 }
 
@@ -86,34 +95,53 @@ function shown(cache: Cache, trackId: string | null, key: string): MediaState | 
 
 /** Under a chase the timecode may go on at any moment, so what stands counts as playing. */
 export function mayPlay(playing: Transport): boolean {
-  const { status, driver } = playing.getState();
-  return status === "playing" || status === "starting" || driver === "chase";
+  const { status, driver, refused } = playing.getState();
+  return status === "playing" || (status === "starting" && !refused) || driver === "chase";
 }
 
-/** Gives each track the new read of its file: the playing one only once it no longer plays. */
+/**
+ * Gives each track the new read of its file: the playing one only once it no longer plays, and the
+ * next one only when the engine has read that version ahead, since it goes on with what it has.
+ */
 function settle(): void {
   if (!transport) return;
-  const { trackId } = transport.getState();
+  const { trackId, refused, sampleRate } = transport.getState();
   const plays = mayPlay(transport);
   const { byPath, held, loads } = useCache.getState();
   // Another track is loaded: loading this one again will look at its files by itself.
   if (owed !== trackId) owed = null;
+  const nextId = nextTrackOf(useDocument.getState().document, trackId)?.id;
   const kept: Record<string, Held> = {};
   for (const [id, one] of Object.entries(held)) {
     const now = byPath[one.key];
     if (!now || now.status === "loading") kept[id] = one;
+    else if (id === nextId && otherVersionNext(one.key, now)) kept[id] = one;
     else if (id !== trackId || sameRead(one.state, now)) continue;
     else if (plays && !cannotPlay(one, now)) kept[id] = one;
     else if (now.status === "ready" && !engineRead(one.key, now.analysis)) owed = id;
   }
   const again = owed !== null && !plays && !kept[owed];
   if (again) {
-    outdated = engineFile();
+    outdate(engineFile());
     owed = null;
   }
   if (again || Object.keys(kept).length < Object.keys(held).length) {
     useCache.setState({ held: kept, loads: again ? loads + 1 : loads });
   }
+  // The file was read, and there is nothing new to load the track with.
+  if (refused && trackId && !again && !kept[trackId]) {
+    if (trackLength(trackId)?.sampleRate === sampleRate) transport.pause();
+  }
+}
+
+/** Whether the file of a track is being read again, or is about to be. */
+export function rereads(trackId: string): boolean {
+  return keepsVersion(trackId) || otherVersionPlays(trackId);
+}
+
+/** Whether a track keeps what it had while its file is read again. */
+export function keepsVersion(trackId: string | null): boolean {
+  return trackId !== null && !!useCache.getState().held[trackId];
 }
 
 /** The engine has the new file and refuses it at the old sample rate: no sound is cut. */
@@ -128,13 +156,41 @@ function engineRead(key: string, analysis: MediaAnalysis): boolean {
   return !!file && key.startsWith(`${file.path}\u0000`) && file.stamp === analysis.stamp;
 }
 
+/**
+ * Gone on to its next track, the engine tells the files first and the track after: until then the
+ * file read ahead is the one it plays.
+ */
+function otherVersionNext(key: string, now: MediaState): boolean {
+  const stamp = stampOf(now);
+  const file = [nextFile(), engineFile()].find((one) => one && key.startsWith(`${one.path}\u0000`));
+  return !!file && !!stamp && file.stamp !== stamp;
+}
+
+function engineHas(path: string, stamp: string): boolean {
+  return [engineFile(), nextFile()].some((file) => file?.path === path && file.stamp === stamp);
+}
+
 function engineFile(): ReadFile | null {
   return useEngineStatus.getState().status?.files?.[0] ?? null;
+}
+
+function nextFile(): ReadFile | null {
+  return useEngineStatus.getState().status?.nextFile ?? null;
+}
+
+function outdate(file: ReadFile | null): void {
+  if (file) outdated.set(file.path, file.stamp);
+}
+
+/** Whether the engine has another version of a file than `stamp`, which was not known at its last read. */
+export function isNews(file: ReadFile, stamp: string): boolean {
+  return file.stamp !== stamp && outdated.get(file.path) !== file.stamp;
 }
 
 function sameRead(before: MediaState, now: MediaState): boolean {
   if (before.status !== "ready" || now.status !== "ready") return false;
   const [a, b] = [before.analysis, now.analysis];
+  if (a.stamp && b.stamp) return a.stamp === b.stamp;
   return (
     a.sampleRate === b.sampleRate &&
     a.channels === b.channels &&
@@ -179,20 +235,19 @@ export function clearMediaCache(): void {
   for (const key of [...running.keys()]) stop(key);
   lastGood.clear();
   owed = null;
-  outdated = null;
+  outdated.clear();
   useCache.setState({ byPath: {}, held: {} });
 }
 
 /**
  * Drops what is known about one file, so it is read again (after relinking). Tracks that have the
- * file keep what they show until then, but for the loaded one when it is stopped: without music
- * for a moment, the engine looks at the file again. Called before the edit that gives a track the
- * file: that one has nothing to keep.
+ * file keep what they show until then. Called before the edit that gives a track the file: that
+ * one has nothing to keep.
  */
 export function forgetMedia(path: string): void {
   hold(path);
-  const file = engineFile();
-  if (file?.path === path) outdated = file;
+  outdated.delete(path);
+  for (const file of [nextFile(), engineFile()]) if (file?.path === path) outdate(file);
   const { byPath } = useCache.getState();
   for (const key of keysOf(path)) {
     const state = byPath[key];
@@ -247,9 +302,8 @@ export function otherVersionPlays(trackId: string | null): boolean {
   const key = mainKey(track);
   const stamp = key && !lastGood.has(key) && stampOf(useCache.getState().byPath[key]);
   const file = engineFile();
-  if (!stamp || file?.path !== track?.media.main?.absolutePath) return false;
-  if (file?.path === outdated?.path && file?.stamp === outdated?.stamp) return false;
-  return file?.stamp !== stamp;
+  if (!stamp || !file || file.path !== track?.media.main?.absolutePath) return false;
+  return isNews(file, stamp);
 }
 
 function stampOf(state: MediaState | undefined): string | null {
@@ -257,14 +311,11 @@ function stampOf(state: MediaState | undefined): string | null {
 }
 
 function hold(path: string): void {
-  const { trackId, status, driver } = transport?.getState() ?? {};
-  const stopped = status === "stopped" && driver !== "chase";
   const cache = useCache.getState();
   const held = { ...cache.held };
   for (const track of useDocument.getState().document.tracks) {
     const key = mainKey(track);
     if (!key || track.media.main?.absolutePath !== path) continue;
-    if (stopped && track.id === trackId) continue;
     const state = shown(cache, track.id, key);
     if (state?.status === "ready") held[track.id] = { key, state };
   }

@@ -792,7 +792,8 @@ dựng không có lõi phát âm thanh, như khi giao diện chạy trong trình
 ra đúng kênh bạn định, và không kênh nào bị cắt.
 
 - **Thanh dưới cùng:** một đồng hồ mảnh cho khe 1, mỗi kênh có phát gì đó một vạch, ở bên phải,
-  sau các nút tắt tiếng. Đồng hồ này không ghi tên kênh và bỏ qua các kênh **Tắt**.
+  sau các nút tắt tiếng. Đồng hồ này không ghi tên kênh và bỏ qua các kênh **Tắt**;
+  để con trỏ trên đèn ở cuối vạch thì thấy số kênh.
 - **Cài đặt > Đầu ra âm thanh:** một đồng hồ cho khe 1 dưới các kênh của nó, có tên thứ mỗi
   kênh phát (*Trái*, *Phải*, *Mono*, *LTC*, *Tắt*), và một đồng hồ cho **Khe 2** và **Khe 3**
   dưới các kênh của khe khi khe đang bật.

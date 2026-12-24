@@ -3,6 +3,7 @@ import { expect, test, vi } from "vitest";
 import { MemoryAudio, MemoryBackend } from "../backend/memory";
 import type { EngineTrack, MediaAnalysis } from "../backend/port";
 import { useDocument } from "../document/store";
+import { updateSection } from "../settings/store";
 import { useShowMode } from "../show/showMode";
 import { openApp, sampleProject } from "../test/app";
 import { createTransport } from "../transport";
@@ -25,6 +26,11 @@ class Disk {
 
   write(path: string, seconds: number) {
     this.files.set(path, { version: (this.files.get(path)?.version ?? 0) + 1, seconds });
+  }
+
+  /** The file as it was before, with the date it had. */
+  putBack(path: string, version: number, seconds: number) {
+    this.files.set(path, { version, seconds });
   }
 
   look(path: string) {
@@ -61,24 +67,42 @@ class DiskAudio extends MemoryAudio {
       file(track?.aux[1]?.path, look),
     ];
     const nextFile = file(next?.mediaPath, look);
-    // Heard later, as every event of the engine.
-    setTimeout(() => act(() => this.setStatus({ files, nextFile })), 0);
+    return { files, nextFile };
   }
 
-  /** The engine goes on to its next track with the files it read ahead. */
+  /** Heard later, as every event of the engine. */
+  private tell(files: ReturnType<DiskAudio["read"]>) {
+    setTimeout(() => act(() => this.setStatus(files)), 0);
+  }
+
+  /** Gone on to its next track with the files read ahead: told before where the playhead is. */
+  goOn() {
+    this.setStatus(this.read(this.next, null, false));
+  }
+
   override emitTransport(state: Parameters<MemoryAudio["emitTransport"]>[0]) {
+    if (this.next && state.trackId === this.next.id) this.goOn();
     super.emitTransport(state);
-    if (this.next && state.trackId === this.next.id) this.read(this.next, null, false);
   }
 
   override load(...args: Parameters<MemoryAudio["load"]>) {
     super.load(...args);
-    this.read(args[1], args[2]?.next, true);
+    this.tell(this.read(args[1], args[2]?.next, true));
   }
 
   override edit(...args: Parameters<MemoryAudio["edit"]>) {
     super.edit(...args);
-    this.read(args[1], args[2]?.next, false);
+    this.tell(this.read(args[1], args[2]?.next, false));
+  }
+
+  /** A next track of the same file keeps the music read ahead, whatever its length. */
+  override setNext(...args: Parameters<MemoryAudio["setNext"]>) {
+    super.setNext(...args);
+    const path = args[0]?.mediaPath;
+    if (path && path !== this.next?.mediaPath) this.stamps.set(path, this.disk.look(path).stamp);
+    this.next = args[0];
+    const nextFile = path ? { path, stamp: this.stamps.get(path) ?? "" } : null;
+    setTimeout(() => act(() => this.setStatus({ nextFile })), 0);
   }
 }
 
@@ -389,7 +413,7 @@ test("the track's own file picked again in its dialog is read as it is now", asy
   await pick(show, "Edit", "Choose File…", A);
   expect(trackLength(show.first)?.frames).toBe(90 * RATE);
   expect((await show.backend.audio.status()).files?.[0]?.stamp).toBe("2@1");
-  expect(show.loads().at(-1)).toEqual(["edit", show.first, 90]);
+  expect(show.loads().at(-1)).toEqual(["load", show.first, 90]);
 });
 
 const added = () => trackLength(useDocument.getState().document.tracks.at(-1)?.id ?? "")?.frames;
@@ -437,7 +461,7 @@ test("a changed file that cannot be read keeps its track as it was until chosen 
   disk.broken.add(A);
   await select(first);
   expect(trackLength(first)?.frames).toBe(60 * RATE);
-  expect(loads().at(-1)).toEqual(["edit", first, 60]);
+  expect(loads().at(-1)).toEqual(["load", first, 60]);
   await settle();
   expect(reads(A)).toBe(2);
   // Once for each time it is chosen.
@@ -682,4 +706,247 @@ test("a pause that loads a file of another sample rate leaves the playhead at it
     positionSamples: 30 * 44_100,
   });
   expect(backend.audio.sent.filter(([name]) => name === "seek").at(-1)?.[2]).toBe(30 * 44_100);
+});
+
+const RATE_PROBLEM = { code: "media", message: "another sample rate" } as const;
+
+/** The engine opened a file of another sample rate than the track has: it cannot play it. */
+function refuse({ backend, first }: Show) {
+  act(() => {
+    backend.audio.setStatus({ mediaProblem: RATE_PROBLEM });
+    backend.audio.emitTransport({ trackId: first, status: "stopped", positionSamples: 0 });
+  });
+}
+
+test("a play while the chosen track's changed file is read again is not lost", async () => {
+  const { backend, disk, first, second, select, heard, loads, transport } = await opened([A, B]);
+  await select(second);
+  disk.write(A, 90);
+  const release = backend.holdAnalyses();
+  await select(first);
+  expect(trackLength(first)?.frames).toBe(60 * RATE);
+  act(() => transport.play());
+  expect(transport.getState().status).toBe("starting");
+  heard(first);
+  const before = loads().length;
+  release();
+  await settle();
+  expect(transport.getState().status).toBe("playing");
+  expect(loads().slice(before)).toEqual([]);
+  act(() => transport.pause());
+  heard(first, "paused");
+  await settle();
+  expect(trackLength(first)?.frames).toBe(90 * RATE);
+});
+
+test("a play the engine refuses for the file's new sample rate starts once that is read", async () => {
+  const show = await opened([A, B]);
+  const { backend, disk, first, second, select, transport } = show;
+  await select(second);
+  disk.rates.set(A, 44_100);
+  disk.write(A, 60);
+  const release = backend.holdAnalyses();
+  await select(first);
+  act(() => transport.seek(10 * RATE));
+  act(() => transport.play());
+  refuse(show);
+  // Still shown as starting, so that Pause can take it back.
+  expect(transport.getState().status).toBe("starting");
+  release();
+  await settle();
+  expect(transport.getState()).toMatchObject({ status: "starting", sampleRate: 44_100 });
+  expect(backend.audio.sent.filter(([name]) => name === "edit").at(-1)?.[4]).toEqual({
+    positionSamples: 10 * 44_100,
+    play: true,
+  });
+});
+
+test("a play refused in the same breath as the file is told changed starts as well", async () => {
+  const show = await opened([A, B]);
+  const { backend, disk, first, second, select, transport } = show;
+  await select(second);
+  disk.rates.set(A, 44_100);
+  disk.write(A, 60);
+  const tell = backend.audio.setStatus.bind(backend.audio);
+  vi.spyOn(backend.audio, "setStatus").mockImplementationOnce((status) =>
+    tell({ ...status, mediaProblem: RATE_PROBLEM }),
+  );
+  act(() => useDocument.getState().selectTrack(first));
+  act(() => transport.play());
+  await settle();
+  expect(backend.audio.sent.filter(([name]) => name === "pause")).toEqual([]);
+  expect(transport.getState()).toMatchObject({ status: "starting", sampleRate: 44_100 });
+});
+
+test("a refused play that was paused, or whose file is picked again later, does not start", async () => {
+  const show = await opened([A, B]);
+  const { backend, disk, first, second, select, transport } = show;
+  await select(second);
+  disk.rates.set(A, 44_100);
+  disk.write(A, 60);
+  let release = backend.holdAnalyses();
+  await select(first);
+  act(() => transport.play());
+  refuse(show);
+  act(() => transport.pause());
+  release();
+  await settle();
+  expect(transport.getState().status).not.toBe("starting");
+
+  await select(second);
+  disk.rates.set(A, RATE);
+  disk.write(A, 60);
+  await select(first);
+  await select(second);
+  disk.rates.set(A, 44_100);
+  disk.write(A, 60);
+  disk.broken.add(A);
+  release = backend.holdAnalyses();
+  await select(first);
+  act(() => transport.play());
+  refuse(show);
+  release();
+  await settle();
+  // Nothing more to wait for.
+  expect(transport.getState().status).toBe("stopped");
+  disk.broken.delete(A);
+  await pick(show, "Edit", "Choose File…", A);
+  expect(trackLength(first)?.sampleRate).toBe(44_100);
+  expect(transport.getState().status).toBe("stopped");
+});
+
+test("a refused play starts too when the file was written once more before it was read", async () => {
+  const show = await opened([A, B]);
+  const { backend, disk, first, second, select, transport } = show;
+  await select(second);
+  disk.rates.set(A, 44_100);
+  disk.write(A, 60);
+  disk.growing = A;
+  const release = backend.holdAnalyses();
+  await select(first);
+  act(() => transport.play());
+  refuse(show);
+  const from = backend.audio.sent.length;
+  release();
+  await settle();
+  const sent = backend.audio.sent.slice(from).map(([name]) => name);
+  expect(sent.filter((name) => ["load", "edit", "play"].includes(name))).toEqual(["load", "play"]);
+  expect(transport.getState()).toMatchObject({ status: "starting", sampleRate: 44_100 });
+});
+
+test("a play waiting for a long track's cache goes on when its new length is read first", async () => {
+  const { backend, disk, first, second, select, transport } = await opened([A, B]);
+  await select(second);
+  disk.rates.set(A, 44_100);
+  disk.write(A, 60);
+  const release = backend.holdAnalyses();
+  await select(first);
+  act(() => transport.play());
+  act(() => backend.audio.setStatus({ preparing: { trackId: first, progress: 0.1 } }));
+  release();
+  await settle();
+  expect(backend.audio.sent.filter(([name]) => name === "edit").at(-1)?.[4]).toMatchObject({
+    play: true,
+  });
+  expect(transport.getState().status).toBe("starting");
+});
+
+test("a file put back as it was is seen as changed again", async () => {
+  const show = await opened([A, B]);
+  show.disk.write(A, 90);
+  await pick(show, "Edit", "Choose File…", A);
+  expect(trackLength(show.first)?.frames).toBe(90 * RATE);
+  await show.select(show.second);
+  show.disk.putBack(A, 1, 60);
+  await show.select(show.first);
+  expect(trackLength(show.first)?.frames).toBe(60 * RATE);
+});
+
+test.each([
+  { what: "longer", seconds: 90, rate: RATE, at: 30 },
+  { what: "as long", seconds: 60, rate: RATE, at: 30 },
+  { what: "at another sample rate", seconds: 60, rate: 44_100, at: 30 },
+  { what: "shorter than where it stands", seconds: 20, rate: RATE, at: 20 },
+  { what: "shorter, at another sample rate", seconds: 20, rate: 44_100, at: 20 },
+])("a stopped track keeps its place when its file is picked again, $what", async (now) => {
+  const show = await opened([A, B]);
+  const { backend, disk, first, transport } = show;
+  act(() => transport.seek(30 * RATE));
+  disk.write(A, now.seconds);
+  disk.rates.set(A, now.rate);
+  await pick(show, "Edit", "Choose File…", A);
+  expect(trackLength(first)).toEqual({ sampleRate: now.rate, frames: now.seconds * now.rate });
+  expect((await backend.audio.status()).files?.[0]?.stamp).toBe("2@1");
+  expect(transport.getState()).toMatchObject({
+    status: "stopped",
+    sampleRate: now.rate,
+    positionSamples: now.at * now.rate,
+  });
+  expect(backend.audio.sent.filter(([name]) => name === "seek").at(-1)?.[2]).toBe(
+    now.at * now.rate,
+  );
+});
+
+test.each([RATE, 44_100])(
+  "the place kept between tracks outlives a changed file, %i Hz",
+  async (rate) => {
+    const { disk, first, second, select, transport } = await opened([A, B]);
+    act(() => void updateSection("tracks", { skipToStartOnChange: false }));
+    act(() => transport.seek(30 * RATE));
+    await select(second);
+    disk.write(A, 90);
+    disk.rates.set(A, rate);
+    await select(first);
+    expect(trackLength(first)?.frames).toBe(90 * rate);
+    expect(transport.getState()).toMatchObject({ sampleRate: rate, positionSamples: 30 * rate });
+  },
+);
+
+test.each([90, 60])(
+  "the next track plays the version it shows, its file now %i s",
+  async (seconds) => {
+    const show = await opened([A, B, "/music/c.wav"]);
+    const { backend, disk, first, second, play, heard, reads, loads } = show;
+    const third = useDocument.getState().document.tracks[2]?.id ?? "";
+    play(first);
+    disk.write(B, seconds);
+    const looks = reads(B);
+    const from = backend.audio.sent.length;
+    act(() => {
+      forgetMedia(B);
+      useDocument.getState().setTrackMedia(third, B);
+    });
+    await settle();
+    expect(trackLength(third)?.frames).toBe(seconds * RATE);
+    // The engine read the file ahead before it changed, and goes on with that.
+    expect(trackLength(second)?.frames).toBe(60 * RATE);
+    const before = loads().length;
+    act(() => backend.audio.goOn());
+    await settle();
+    heard(second);
+    await settle();
+    expect(trackLength(second)?.frames).toBe(60 * RATE);
+    expect(show.nexts(from).filter((next) => (next as EngineTrack | null)?.id === second)).toEqual(
+      [],
+    );
+    expect(loads().slice(before)).toEqual([]);
+    heard(second, "paused");
+    await settle();
+    expect(loads().slice(before)).toEqual([["load", second, seconds]]);
+    expect(trackLength(second)?.frames).toBe(seconds * RATE);
+    expect((await backend.audio.status()).files?.[0]?.stamp).toBe("2@1");
+    expect(reads(B)).toBe(looks + 1);
+  },
+);
+
+test("a next track that kept its version has the changed file once it is chosen", async () => {
+  const { disk, first, second, play, select, loads } = await opened([A, B]);
+  play(first);
+  disk.write(B, 90);
+  act(() => forgetMedia(B));
+  await settle();
+  expect(trackLength(second)?.frames).toBe(60 * RATE);
+  await select(second);
+  expect(trackLength(second)?.frames).toBe(90 * RATE);
+  expect(loads().at(-1)).toEqual(["load", second, 90]);
 });

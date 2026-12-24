@@ -23,13 +23,16 @@ builds of `main` come from CI.
   **Locate File…**, no longer stops the music. If the file changed on disk, the other track has
   it as it is now, and the playing track takes it once it pauses or stops.
 - Giving another track the next track's music file no longer makes Cuebo stop at the end of the
-  playing track while that file is read again.
+  playing track while that file is read again. If the file changed on disk, the next track plays
+  and shows the version read ahead for it; it has the changed file once it is chosen, or once it
+  pauses or stops.
 - When a music or video file changed on disk while the project is open, choosing its track again
   gives its waveform and length as they are now, together with the sound. Before, the sound was
   the new file's and the waveform and length the old one's, so a longer file was cut short and
-  a shorter one ended in silence. A track that is playing goes on with what it has, and takes
-  the new file by itself once it pauses or stops. Cues past the end of a shorter file stay in
-  the project.
+  a shorter one ended in silence. Cuebo looks for a changed file when a track is loaded, not
+  while it plays: a track whose file changes while it plays keeps what it has, also after a
+  pause, until it is chosen again or the file is picked again in the track dialog. Cues past the
+  end of a shorter file stay in the project.
 - While **Chase** is on, the loaded track is not loaded again when its file changes, also when the
   timecode stands: in a show, sound without a gap matters more. A track chosen while **Chase** is
   on plays the changed file, but keeps the waveform and length it had, so a longer file is cut
@@ -41,7 +44,8 @@ builds of `main` come from CI.
   also when it could not be read the first time.
 - Picking the same file again in the track dialog, for the track's music or for Media 2 and
   Media 3, reads it as it is now: its length and its sound. So does adding a new track with a
-  file another track has. The loaded track takes it once it no longer plays and **Chase** is off.
+  file another track has. The loaded track takes it once it no longer plays and **Chase** is off,
+  and the playhead stays at its time, or goes to the end of a file that is shorter than that.
 - Windows: uninstalling what `setup.exe` installed no longer leaves `.cuebo` files tied to a
   file type that is gone, and leaves them alone when another program opens them by then.
 - An A–B loop stays at its times when the music file of its track is replaced by one of another
