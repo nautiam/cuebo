@@ -367,6 +367,10 @@ impl<S: Schedule> Run<S> {
         // ahead is fed with the one after it before the track before it is heard out.
         let mut before_switch: Vec<(Option<S::Track>, u64, u64)> = Vec::new();
         let mut after_track = false;
+        // Fed when all that is rendered was heard: when, until when that was, and its anchor.
+        let mut joined: Option<(u64, u64, Anchor)> = None;
+        // Fed before its clock first rendered.
+        let mut from_start = false;
         while !self.stop.load(Ordering::Acquire) {
             while let Some(packet) = owed.due(self.epoch.elapsed().as_nanos() as u64) {
                 self.deliver(&packet, &mut failures);
@@ -435,6 +439,8 @@ impl<S: Schedule> Run<S> {
                     rendered = u64::MAX;
                     leads = Leads::default();
                     before_switch.clear();
+                    joined = None;
+                    from_start = false;
                 } else if let Some(old) = &feed {
                     before_switch.retain(|(_, loads, _)| next.loaded <= *loads);
                     if let Some(from) = watch.feed_changed(old, &next) {
@@ -453,6 +459,7 @@ impl<S: Schedule> Run<S> {
                 Some(_) => u64::MAX,
                 None => feed.map.heard_rendered_until(),
             };
+            from_start |= until == u64::MAX;
             if until != rendered {
                 let now = self.epoch.elapsed().as_nanos() as u64;
                 if rendered == u64::MAX {
@@ -493,6 +500,15 @@ impl<S: Schedule> Run<S> {
                 loading = true;
                 self.rest(IDLE, owed.next());
                 continue;
+            }
+            // The device stalled, or tells its buffers late: the next render shows which.
+            if S::PAST_BREAKS && !from_start && following.is_none() && anchor.playing {
+                let now = self.epoch.elapsed().as_nanos() as u64;
+                if now > until && joined.get_or_insert((now, until, anchor)).1 == until {
+                    rendered = u64::MAX;
+                    self.rest(IDLE, owed.next());
+                    continue;
+                }
             }
             // What was waiting goes out by the new line: nothing sent twice or jumped over. Off it,
             // the break below locates anew.
@@ -590,19 +606,32 @@ impl<S: Schedule> Run<S> {
                 playing = anchor.playing;
                 let (position, at, at_switch) = restart(&anchor, &smoother, switched.take());
                 let late_track = std::mem::take(&mut after_track);
+                let joined = joined.take().filter(|_| !late_track);
+                let broke = joined.is_some_and(|(.., last)| last.generation != anchor.generation);
                 let began = match feed.map.began(anchor.generation) {
                     Some(began) if !at_switch => {
                         // A sender that saw no break before this one started in the middle of
                         // it: what was heard before it started is not late, it is gone. The
                         // anchor in effect is often already heard, so `heard` may be past it.
-                        let late = if before.is_some() || late_track {
+                        let late = if before.is_some() || late_track || broke {
                             LATE_MAX_MS
                         } else {
                             0
                         };
                         let late = late * i64::from(feed.engine_rate) / 1000;
                         let now = self.epoch.elapsed().as_nanos() as u64;
-                        let heard = smoother.position_at(now).saturating_sub(late);
+                        // What a stall cuts off is still to be heard, by a later line.
+                        let heard_at = |nanos| {
+                            let heard = smoother.position_at(nanos);
+                            stall.map_or(heard, |stall| heard.min(stall))
+                        };
+                        let heard = match joined {
+                            Some((at, until, last)) if !broke => {
+                                let end = position_at_break(last, until, feed.engine_rate);
+                                heard_at(at).max(end)
+                            }
+                            _ => heard_at(now).saturating_sub(late),
+                        };
                         began.max(heard)
                     }
                     _ => position,

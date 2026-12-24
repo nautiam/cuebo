@@ -11,6 +11,8 @@ builds of `main` come from CI.
 
 - OSC cues no longer go out early when the audio device stalls right after OSC is turned on
   while playing, or right after the audio stream is reopened while playing.
+- Turning OSC on, or adding an OSC destination, while the audio device stalls no longer loses the
+  cues heard right after the device goes on.
 - A file added to Media 2 or 3 of the loaded track is read as it is on disk, also when it
   changed after the next track had read it ahead.
 - Play, Pause and seek no longer wait for a drive that hangs, such as a network drive that is
