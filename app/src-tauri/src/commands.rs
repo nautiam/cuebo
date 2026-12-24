@@ -5,7 +5,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cuebo_exchange::{ExchangeError, Table};
-use cuebo_media::{LtcHint, LtcReport, MediaError, MediaInfo, Peaks, WindowError, WindowReader};
+use cuebo_media::{
+    FileStamp, LtcHint, LtcReport, MediaError, MediaInfo, Peaks, WindowError, WindowReader,
+};
 use cuebo_project::{MediaStatus, Project, ProjectError, TemplateType};
 use serde::{Deserialize, Serialize};
 use tauri::http::HeaderMap;
@@ -196,8 +198,14 @@ const HINT_TAIL_BYTES: usize = 15;
 /// Little-endian: u32 sample rate, u32 channels, u64 frames, u32 frames per bucket,
 /// u32 bucket count, then that many f32 minima, then that many f32 maxima. Then the LTC hint:
 /// u16 channel (0xFFFF for none), u64 frame of the timecode at sample 0 (0 at a rate Cuebo lacks),
-/// u8 rate (0 other, 1 = 24, 2 = 25, 3 = 29.97 DF, 4 = 30), u32 measured fps × 1000.
-fn analysis_bytes(info: &MediaInfo, peaks: &Peaks, hint: Option<&LtcHint>) -> Vec<u8> {
+/// u8 rate (0 other, 1 = 24, 2 = 25, 3 = 29.97 DF, 4 = 30), u32 measured fps × 1000. Then, to the
+/// end, the stamp of the file read as ASCII; nothing when the disk could not be asked.
+fn analysis_bytes(
+    info: &MediaInfo,
+    peaks: &Peaks,
+    hint: Option<&LtcHint>,
+    stamp: Option<FileStamp>,
+) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(24 + peaks.min.len() * 8 + HINT_TAIL_BYTES);
     bytes.extend_from_slice(&info.sample_rate.to_le_bytes());
     bytes.extend_from_slice(&u32::from(info.channels).to_le_bytes());
@@ -218,6 +226,9 @@ fn analysis_bytes(info: &MediaInfo, peaks: &Peaks, hint: Option<&LtcHint>) -> Ve
     bytes.extend_from_slice(&frame.to_le_bytes());
     bytes.push(rate);
     bytes.extend_from_slice(&fps_milli.to_le_bytes());
+    if let Some(stamp) = stamp {
+        bytes.extend_from_slice(stamp.to_string().as_bytes());
+    }
     bytes
 }
 
@@ -529,13 +540,21 @@ pub async fn media_analyze(
     let cancel = analyses.flag(analysis_id);
     let analysis = tauri::async_runtime::spawn_blocking(move || {
         let exclude = exclude_channels.unwrap_or_default();
-        analyze_media(Path::new(&path), &exclude, &cancel)
+        let path = Path::new(&path);
+        // Before the read: a file changed during it is then taken for an older version.
+        let stamp = FileStamp::of(path).ok();
+        analyze_media(path, &exclude, &cancel).map(|read| (read, stamp))
     })
     .await
     .map_err(|error| CommandError::new("decode", error));
     analyses.done(analysis_id);
-    let (info, peaks, hint) = analysis??;
-    Ok(Response::new(analysis_bytes(&info, &peaks, hint.as_ref())))
+    let ((info, peaks, hint), stamp) = analysis??;
+    Ok(Response::new(analysis_bytes(
+        &info,
+        &peaks,
+        hint.as_ref(),
+        stamp,
+    )))
 }
 
 /// A video whose sound cannot be read is reported as an unreadable file, not as an audio format.
@@ -1094,7 +1113,7 @@ mod tests {
         let (info, peaks, hint) =
             cuebo_media::analyze(&fixture("audio/tone.wav"), &[], &cancel).unwrap();
         assert_eq!(hint, None);
-        let bytes = analysis_bytes(&info, &peaks, None);
+        let bytes = analysis_bytes(&info, &peaks, None, None);
         assert_eq!(u32_at(&bytes, 0), 48000);
         assert_eq!(u32_at(&bytes, 4), 2);
         assert_eq!(u64::from_le_bytes(bytes[8..16].try_into().unwrap()), 48000);
@@ -1137,7 +1156,7 @@ mod tests {
             rate: MeasuredRate::Known(FrameRate::F25),
             fps_milli: 25_000,
         };
-        let bytes = analysis_bytes(&info, &peaks, Some(&known));
+        let bytes = analysis_bytes(&info, &peaks, Some(&known), None);
         assert_eq!(bytes.len(), 24 + 2 * 8 + HINT_TAIL_BYTES);
         assert_eq!(tail(&bytes), (1, 90_000, 2, 25_000));
 
@@ -1151,11 +1170,11 @@ mod tests {
             ..known
         };
         assert_eq!(
-            tail(&analysis_bytes(&info, &peaks, Some(&other))),
+            tail(&analysis_bytes(&info, &peaks, Some(&other), None)),
             (1, 0, 0, 23_976)
         );
         assert_eq!(
-            tail(&analysis_bytes(&info, &peaks, None)),
+            tail(&analysis_bytes(&info, &peaks, None, None)),
             (u16::MAX, 0, 0, 0)
         );
         for (rate, code) in [
@@ -1166,6 +1185,13 @@ mod tests {
         ] {
             assert_eq!(rate_code(MeasuredRate::Known(rate)), code);
         }
+        let stamp = FileStamp {
+            size: 7,
+            modified_ns: -1,
+        };
+        let stamped = analysis_bytes(&info, &peaks, Some(&known), Some(stamp));
+        assert_eq!(stamped[..bytes.len()], bytes);
+        assert_eq!(&stamped[bytes.len()..], b"7@-1");
     }
 
     fn found(channel: u16, rate: MeasuredRate, fps_milli: u32, runs: Vec<LtcRun>) -> ChannelLtc {

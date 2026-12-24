@@ -302,9 +302,9 @@ export function createEngineTransport(
         listeners.delete(listener);
       };
     },
-    load(next, promise, resume) {
-      const retimed = retimes(track, next);
-      const edits = track !== null && track.id === next?.id;
+    load(next, promise, resume, again = false) {
+      const retimed = !again && retimes(track, next);
+      const edits = !again && track !== null && track.id === next?.id;
       track = next;
       heard = null;
       pauseSeq = null;
@@ -331,6 +331,7 @@ export function createEngineTransport(
       });
       if (!next || !edits) {
         audio.load(nextSeq(), next && engineTrack(next), wanted);
+        if (resume) transport.seek(resume.positionSamples);
         return;
       }
       if (!resume) {

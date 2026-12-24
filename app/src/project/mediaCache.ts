@@ -1,7 +1,9 @@
 import { useEffect } from "react";
 import { create } from "zustand";
-import type { Backend, BackendError, MediaAnalysis, Track } from "../backend/port";
+import type { Backend, BackendError, MediaAnalysis, ReadFile, Track } from "../backend/port";
 import { useDocument } from "../document/store";
+import { useEngineStatus } from "../transport/engineStatus";
+import type { Transport } from "../transport/port";
 import { useSession } from "./session";
 
 export type MediaState =
@@ -15,11 +17,34 @@ const NONE: MediaState = { status: "none" };
 const LOADING: MediaState = { status: "loading" };
 const MISSING: MediaState = { status: "missing" };
 
-const useCache = create<{ byPath: Record<string, MediaState> }>(() => ({ byPath: {} }));
+interface Held {
+  key: string;
+  state: MediaState;
+}
+
+interface Cache {
+  byPath: Record<string, MediaState>;
+  /**
+   * What each track keeps while its file is read again. The playing one would stop without it, and
+   * the next one would no longer be promised to the engine.
+   */
+  held: Record<string, Held>;
+  /** Each step up has the loaded track loaded again, for the engine to look at its files. */
+  loads: number;
+}
+
+const useCache = create<Cache>(() => ({ byPath: {}, held: {}, loads: 0 }));
 
 let backend: Backend | null = null;
+let transport: Transport | null = null;
+/** The playing track that is to be loaded again once it no longer plays. */
+let owed: string | null = null;
+/** What the engine had said before the file was read again here: that is no news any more. */
+let outdated: ReadFile | null = null;
 // Reads under way, by cache key; one dropped from here is cancelled and its result thrown away.
 const running = new Map<string, AbortController>();
+/** What was read of a file before the read under way, by cache key; stays here if that fails. */
+const lastGood = new Map<string, MediaState>();
 let unwatch: (() => void) | null = null;
 
 /** The channels a track leaves out, sorted and joined: the same set always gives the same text. */
@@ -30,13 +55,94 @@ export function channelsKey(channels: readonly number[] | undefined): string {
 const cacheKey = (path: string, channels: string) => `${path}\u0000${channels}`;
 const channelsOf = (channels: string) => (channels === "" ? [] : channels.split(",").map(Number));
 
-export function initMediaCache(target: Backend): void {
+export function initMediaCache(target: Backend, playing: Transport): void {
   backend = target;
+  transport = playing;
   clearMediaCache();
   unwatch?.();
-  unwatch = useDocument.subscribe((state, before) => {
+  const stopDocument = useDocument.subscribe((state, before) => {
     if (state.document.tracks !== before.document.tracks) dropUnused(state.document.tracks);
   });
+  // An edit that plays on goes through "stopped" for a moment, so what is left after it counts.
+  const stopTransport = playing.subscribe(() => {
+    if (owed || Object.keys(useCache.getState().held).length > 0) queueMicrotask(settle);
+  });
+  unwatch = () => {
+    stopDocument();
+    stopTransport();
+  };
+}
+
+/** The key of a track's main media, or null without one. */
+function mainKey(track: Track | undefined): string | null {
+  const path = track?.media.main?.absolutePath;
+  return path ? cacheKey(path, channelsKey(track.ltcChannels)) : null;
+}
+
+function shown(cache: Cache, trackId: string | null, key: string): MediaState | undefined {
+  const held = trackId ? cache.held[trackId] : undefined;
+  return held?.key === key ? held.state : cache.byPath[key];
+}
+
+/** Under a chase the timecode may go on at any moment, so what stands counts as playing. */
+export function mayPlay(playing: Transport): boolean {
+  const { status, driver } = playing.getState();
+  return status === "playing" || status === "starting" || driver === "chase";
+}
+
+/** Gives each track the new read of its file: the playing one only once it no longer plays. */
+function settle(): void {
+  if (!transport) return;
+  const { trackId } = transport.getState();
+  const plays = mayPlay(transport);
+  const { byPath, held, loads } = useCache.getState();
+  // Another track is loaded: loading this one again will look at its files by itself.
+  if (owed !== trackId) owed = null;
+  const kept: Record<string, Held> = {};
+  for (const [id, one] of Object.entries(held)) {
+    const now = byPath[one.key];
+    if (!now || now.status === "loading") kept[id] = one;
+    else if (id !== trackId || sameRead(one.state, now)) continue;
+    else if (plays && !cannotPlay(one, now)) kept[id] = one;
+    else if (now.status === "ready" && !engineRead(one.key, now.analysis)) owed = id;
+  }
+  const again = owed !== null && !plays && !kept[owed];
+  if (again) {
+    outdated = engineFile();
+    owed = null;
+  }
+  if (again || Object.keys(kept).length < Object.keys(held).length) {
+    useCache.setState({ held: kept, loads: again ? loads + 1 : loads });
+  }
+}
+
+/** The engine has the new file and refuses it at the old sample rate: no sound is cut. */
+function cannotPlay({ key, state }: Held, now: MediaState): boolean {
+  if (state.status !== "ready" || now.status !== "ready") return false;
+  return state.analysis.sampleRate !== now.analysis.sampleRate && engineRead(key, now.analysis);
+}
+
+/** Whether the engine has the version of the file that `analysis` was made of. */
+function engineRead(key: string, analysis: MediaAnalysis): boolean {
+  const file = engineFile();
+  return !!file && key.startsWith(`${file.path}\u0000`) && file.stamp === analysis.stamp;
+}
+
+function engineFile(): ReadFile | null {
+  return useEngineStatus.getState().status?.files?.[0] ?? null;
+}
+
+function sameRead(before: MediaState, now: MediaState): boolean {
+  if (before.status !== "ready" || now.status !== "ready") return false;
+  const [a, b] = [before.analysis, now.analysis];
+  return (
+    a.sampleRate === b.sampleRate &&
+    a.channels === b.channels &&
+    a.frames === b.frames &&
+    a.min.length === b.min.length &&
+    a.min.every((value, index) => value === b.min[index]) &&
+    a.max.every((value, index) => value === b.max[index])
+  );
 }
 
 function stop(key: string): void {
@@ -61,21 +167,114 @@ function dropUnused(tracks: readonly Track[]): void {
     for (const aux of [aux1, aux2]) if (aux) wanted.add(cacheKey(aux.absolutePath, ""));
   }
   drop([...running.keys()].filter((key) => !wanted.has(key)));
+  for (const key of lastGood.keys()) if (!wanted.has(key)) lastGood.delete(key);
+  const held = Object.entries(useCache.getState().held);
+  const kept = held.filter(
+    ([id, one]) => mainKey(tracks.find((track) => track.id === id)) === one.key,
+  );
+  if (kept.length < held.length) useCache.setState({ held: Object.fromEntries(kept) });
 }
 
 export function clearMediaCache(): void {
   for (const key of [...running.keys()]) stop(key);
-  useCache.setState({ byPath: {} });
+  lastGood.clear();
+  owed = null;
+  outdated = null;
+  useCache.setState({ byPath: {}, held: {} });
 }
 
-/** Drops what is known about one file, so it is read again (after relinking). */
+/**
+ * Drops what is known about one file, so it is read again (after relinking). Tracks that have the
+ * file keep what they show until then, but for the loaded one when it is stopped: without music
+ * for a moment, the engine looks at the file again. Called before the edit that gives a track the
+ * file: that one has nothing to keep.
+ */
 export function forgetMedia(path: string): void {
-  const prefix = `${path}\u0000`;
-  drop(Object.keys(useCache.getState().byPath).filter((key) => key.startsWith(prefix)));
+  hold(path);
+  const file = engineFile();
+  if (file?.path === path) outdated = file;
+  const { byPath } = useCache.getState();
+  for (const key of keysOf(path)) {
+    const state = byPath[key];
+    if (state?.status === "ready") lastGood.set(key, state);
+  }
+  drop(keysOf(path));
+}
+
+/** Reads the files of a track once more whose last read failed: when it is chosen again. */
+export function readFailedAgain(trackId: string | null): void {
+  const track = useDocument.getState().document.tracks.find((other) => other.id === trackId);
+  if (!track) return;
+  const { main, aux1, aux2 } = track.media;
+  const { byPath } = useCache.getState();
+  const failed = (key: string) => {
+    const status = byPath[key]?.status;
+    return status === "error" || status === "missing" || (status === "ready" && lastGood.has(key));
+  };
+  const paths = new Set([main, aux1, aux2].flatMap((ref) => ref?.absolutePath ?? []));
+  for (const path of paths) if (keysOf(path).some(failed)) forgetMedia(path);
+}
+
+/**
+ * Has the engine look again at a file of Media 2 or 3 that the loaded track uses already: its path
+ * stays, so nothing else tells the engine. Waits until the track no longer plays.
+ */
+export function loadSlotFileAgain(path: string): void {
+  const trackId = transport?.getState().trackId;
+  const track = useDocument.getState().document.tracks.find((other) => other.id === trackId);
+  if (!track || ![track.media.aux1, track.media.aux2].some((aux) => aux?.absolutePath === path)) {
+    return;
+  }
+  owed = track.id;
+  queueMicrotask(settle);
+}
+
+function keysOf(path: string): string[] {
+  return Object.keys(useCache.getState().byPath).filter((key) => key.startsWith(`${path}\u0000`));
+}
+
+/** The versions of a file as last read, whatever a track still keeps. */
+export function stampsOf(path: string): string[] {
+  return keysOf(path).flatMap((key) => stampOf(useCache.getState().byPath[key]) ?? []);
+}
+
+/**
+ * Whether the engine plays another version of the track's music than the one last read here. One
+ * that could not be read waits until its track is chosen again.
+ */
+export function otherVersionPlays(trackId: string | null): boolean {
+  const track = useDocument.getState().document.tracks.find((other) => other.id === trackId);
+  const key = mainKey(track);
+  const stamp = key && !lastGood.has(key) && stampOf(useCache.getState().byPath[key]);
+  const file = engineFile();
+  if (!stamp || file?.path !== track?.media.main?.absolutePath) return false;
+  if (file?.path === outdated?.path && file?.stamp === outdated?.stamp) return false;
+  return file?.stamp !== stamp;
+}
+
+function stampOf(state: MediaState | undefined): string | null {
+  return state?.status === "ready" ? (state.analysis.stamp ?? null) : null;
+}
+
+function hold(path: string): void {
+  const { trackId, status, driver } = transport?.getState() ?? {};
+  const stopped = status === "stopped" && driver !== "chase";
+  const cache = useCache.getState();
+  const held = { ...cache.held };
+  for (const track of useDocument.getState().document.tracks) {
+    const key = mainKey(track);
+    if (!key || track.media.main?.absolutePath !== path) continue;
+    if (stopped && track.id === trackId) continue;
+    const state = shown(cache, track.id, key);
+    if (state?.status === "ready") held[track.id] = { key, state };
+  }
+  useCache.setState({ held });
 }
 
 function put(key: string, state: MediaState): void {
-  useCache.setState({ byPath: { ...useCache.getState().byPath, [key]: state } });
+  const { byPath, held } = useCache.getState();
+  useCache.setState({ byPath: { ...byPath, [key]: state } });
+  if (Object.keys(held).length > 0) queueMicrotask(settle);
 }
 
 // The hooks below ask again whenever what they show is gone from the cache: a project opened
@@ -93,12 +292,16 @@ function ensure(path: string, channels: string): void {
   };
   backend.analyzeMedia(path, channelsOf(channels), reading.signal).then(
     (analysis) => {
-      if (current()) put(key, { status: "ready", analysis });
+      if (!current()) return;
+      lastGood.delete(key);
+      put(key, { status: "ready", analysis });
     },
     (error: BackendError) => {
       if (!current()) return;
       // A file that vanished after the project was opened needs relinking like any missing one.
-      put(key, error.code === "io" ? MISSING : { status: "error", error });
+      const failed: MediaState = error.code === "io" ? MISSING : { status: "error", error };
+      // One that another program is still writing keeps its track as it was.
+      put(key, lastGood.get(key) ?? failed);
     },
   );
 }
@@ -115,6 +318,11 @@ export function readMediaWindow(
   return backend.readWindow(path, channelsOf(channelsKey(channels)), startFrame, frames, signal);
 }
 
+/** Steps up when the loaded track is to be loaded again; see `useTransportSync`. */
+export function useMediaLoads(): number {
+  return useCache((cache) => cache.loads);
+}
+
 export function onMediaChange(listener: () => void): () => void {
   return useCache.subscribe(listener);
 }
@@ -124,7 +332,8 @@ export function trackLength(trackId: string): { sampleRate: number; frames: numb
   const track = useDocument.getState().document.tracks.find((other) => other.id === trackId);
   const path = track?.media.main?.absolutePath;
   if (!path || useSession.getState().unverifiedPaths.includes(path)) return null;
-  const state = useCache.getState().byPath[cacheKey(path, channelsKey(track?.ltcChannels))];
+  const key = cacheKey(path, channelsKey(track?.ltcChannels));
+  const state = shown(useCache.getState(), trackId, key);
   if (state?.status !== "ready") return null;
   return { sampleRate: state.analysis.sampleRate, frames: state.analysis.frames };
 }
@@ -142,10 +351,13 @@ export function useTrackMedia(trackId: string | null): MediaState {
     (state) => media !== null && state.unverifiedPaths.includes(media.absolutePath),
   );
   const path = media && !missing ? media.absolutePath : null;
-  const state = useCache((cache) => (path ? cache.byPath[cacheKey(path, channels)] : undefined));
+  const state = useCache((cache) =>
+    path ? shown(cache, trackId, cacheKey(path, channels)) : undefined,
+  );
+  const read = useCache((cache) => (path ? cache.byPath[cacheKey(path, channels)] : undefined));
   useEffect(() => {
-    if (path && !state) ensure(path, channels);
-  }, [path, channels, state]);
+    if (path && !read) ensure(path, channels);
+  }, [path, channels, read]);
 
   if (!media) return NONE;
   if (missing) return MISSING;
@@ -157,7 +369,8 @@ export function useTrackMedia(trackId: string | null): MediaState {
  * use, so the engine can be told the length of tracks that are not selected.
  */
 export function useTracksMedia(tracks: readonly Track[]): MediaState[] {
-  const byPath = useCache((cache) => cache.byPath);
+  const cache = useCache();
+  const { byPath } = cache;
   const unverified = useSession((state) => state.unverifiedPaths);
   const wanted = tracks.map((track) => {
     const path = track.media.main?.absolutePath ?? null;
@@ -174,7 +387,7 @@ export function useTracksMedia(tracks: readonly Track[]): MediaState[] {
     const one = wanted[index];
     if (!track.media.main) return NONE;
     if (!one) return MISSING;
-    return byPath[cacheKey(one.path, one.channels)] ?? LOADING;
+    return shown(cache, track.id, cacheKey(one.path, one.channels)) ?? LOADING;
   });
 }
 

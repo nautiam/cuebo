@@ -12,8 +12,8 @@ use cuebo_engine::{
     DeviceRef, Driver, EndAction, Engine, EngineEvent, EngineStatus, InProblem, InterfaceInfo,
     Levels, LoopRange, LtcSlot, LtcSlotState, LtcSlotStatus, MediaReason, MtcConfig,
     MusicSlotState, MusicSlotStatus, OpenDevice, OscDestination, OscEvent, OscOutState,
-    OscOutStatus, OutputState, Problem, Resume, SlotLevels, SlotMix, Status, StreamConfig,
-    TimecodeInStatus, TrackSpec, TransportState,
+    OscOutStatus, OutputState, Problem, ReadFile, Resume, SlotLevels, SlotMix, Status,
+    StreamConfig, TimecodeInStatus, TrackSpec, TransportState,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -486,7 +486,25 @@ pub struct StatusPayload {
     pub preparing: Option<PreparingPayload>,
     pub music_slot: MusicSlotPayload,
     pub aux: [AuxPayload; 2],
+    pub files: [Option<FilePayload>; 3],
+    pub next_file: Option<FilePayload>,
     pub output_delay_ms: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct FilePayload {
+    pub path: String,
+    /// The same text as at the end of what `media_analyze` gives for this version of the file.
+    pub stamp: String,
+}
+
+impl From<&ReadFile> for FilePayload {
+    fn from(file: &ReadFile) -> FilePayload {
+        FilePayload {
+            path: file.path.to_string_lossy().into_owned(),
+            stamp: file.stamp.to_string(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -907,6 +925,11 @@ pub fn status_payload(status: &EngineStatus) -> StatusPayload {
             AuxPayload::from(&status.aux[0]),
             AuxPayload::from(&status.aux[1]),
         ],
+        files: status
+            .files
+            .each_ref()
+            .map(|file| file.as_ref().map(FilePayload::from)),
+        next_file: status.next_file.as_ref().map(FilePayload::from),
         output_delay_ms: status.output_delay_ms,
     }
 }
@@ -1703,6 +1726,8 @@ fn stopped_status() -> &'static EngineStatus {
         music_slot: Default::default(),
         osc: Vec::new(),
         aux: Default::default(),
+        files: Default::default(),
+        next_file: None,
         output_delay_ms: 0,
     })
 }
@@ -2217,7 +2242,7 @@ pub fn transport_set_next(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cuebo_engine::{MediaProblem, Preparing};
+    use cuebo_engine::{FileStamp, MediaProblem, Preparing};
     use serde_json::{json, Value};
     use settings::ChannelSource as Route;
 
@@ -2310,6 +2335,8 @@ mod tests {
                 music_slot: Default::default(),
                 osc: Vec::new(),
                 aux: Default::default(),
+                files: Default::default(),
+                next_file: None,
                 output_delay_ms: 0,
             })
         }
@@ -3122,6 +3149,8 @@ mod tests {
             music_slot: Default::default(),
             osc: Vec::new(),
             aux: Default::default(),
+            files: Default::default(),
+            next_file: None,
             output_delay_ms: 0,
         };
         let value = serde_json::to_value(status_payload(&status)).unwrap();
@@ -3191,6 +3220,8 @@ mod tests {
                 osc: Vec::new(),
                 music_slot: Default::default(),
                 aux: Default::default(),
+                files: Default::default(),
+                next_file: None,
                 output_delay_ms: 0,
             };
             let problem = status_payload(&status).problem.unwrap();
@@ -3526,6 +3557,30 @@ mod tests {
         assert_eq!(
             value["aux"],
             json!([{ "state": "empty" }, { "state": "ready" }])
+        );
+    }
+
+    #[test]
+    fn status_says_which_version_of_each_file_was_read() {
+        let file = |path: &str| ReadFile {
+            path: path.into(),
+            stamp: FileStamp {
+                size: 12,
+                modified_ns: 1_766_550_000_123_456_789,
+            },
+        };
+        let mut status = Fake::default().status();
+        status.files = [Some(file("/a.wav")), None, None];
+        status.next_file = Some(file("/b.wav"));
+        let value = serde_json::to_value(status_payload(&status)).unwrap();
+        let stamp = "12@1766550000123456789";
+        assert_eq!(
+            value["files"],
+            json!([{ "path": "/a.wav", "stamp": stamp }, null, null])
+        );
+        assert_eq!(
+            value["nextFile"],
+            json!({ "path": "/b.wav", "stamp": stamp })
         );
     }
 

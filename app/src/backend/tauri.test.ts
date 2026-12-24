@@ -1281,6 +1281,22 @@ test("no hint is 0xFFFF, and bytes from an older shell have no tail", () => {
   expect(() => decodeAnalysis(short.buffer)).toThrow();
 });
 
+test("the stamp of the file read follows the hint", () => {
+  const stamped = (text: string) => {
+    const base = new Uint8Array(withHint(1, 90_000n, 2, 25_000));
+    const out = new Uint8Array(base.length + text.length);
+    out.set(base);
+    out.set(new TextEncoder().encode(text), base.length);
+    return out.buffer;
+  };
+  const read = decodeAnalysis(stamped("120@1766550000123456789"));
+  expect(read.stamp).toBe("120@1766550000123456789");
+  expect(read.ltcHint?.frame).toBe(90_000);
+  expect(decodeAnalysis(stamped("7@-1")).stamp).toBe("7@-1");
+  expect(decodeAnalysis(stamped("")).stamp).toBeNull();
+  expect(() => decodeAnalysis(stamped("120"))).toThrow();
+});
+
 test("aborting analyzeMedia cancels that analysis in the shell, and each has its own id", async () => {
   const backend = new TauriBackend();
   let fail: (error: unknown) => void = () => {};

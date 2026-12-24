@@ -105,7 +105,8 @@ const HEADER_BYTES = 24;
 
 /**
  * The layout written by `media_analyze`, little-endian: u32 sample rate, u32 channels,
- * u64 frames, u32 frames per bucket, u32 bucket count, then the minima, then the maxima.
+ * u64 frames, u32 frames per bucket, u32 bucket count, then the minima, then the maxima. Then
+ * the LTC hint and, as text to the end, the stamp of the file.
  */
 export function decodeAnalysis(buffer: ArrayBuffer): MediaAnalysis {
   const malformed: BackendError = { code: "decode", message: "malformed waveform data" };
@@ -113,8 +114,13 @@ export function decodeAnalysis(buffer: ArrayBuffer): MediaAnalysis {
   const view = new DataView(buffer);
   const buckets = view.getUint32(20, true);
   const wave = HEADER_BYTES + buckets * 8;
-  // An older shell stops after the waveform; a newer one adds the LTC hint.
-  if (buffer.byteLength !== wave && buffer.byteLength !== wave + HINT_BYTES) throw malformed;
+  // An older shell stops after the waveform.
+  const hinted = buffer.byteLength !== wave;
+  if (buffer.byteLength < wave || (hinted && buffer.byteLength < wave + HINT_BYTES)) {
+    throw malformed;
+  }
+  const stamp = hinted ? new TextDecoder().decode(new Uint8Array(buffer, wave + HINT_BYTES)) : "";
+  if (stamp !== "" && !/^\d+@-?\d+$/.test(stamp)) throw malformed;
   return {
     sampleRate: view.getUint32(0, true),
     channels: view.getUint32(4, true),
@@ -123,7 +129,8 @@ export function decodeAnalysis(buffer: ArrayBuffer): MediaAnalysis {
     // Read in place: every platform Cuebo runs on is little-endian.
     min: new Float32Array(buffer, HEADER_BYTES, buckets),
     max: new Float32Array(buffer, HEADER_BYTES + buckets * 4, buckets),
-    ltcHint: buffer.byteLength === wave ? null : decodeHint(view, wave),
+    ltcHint: hinted ? decodeHint(view, wave) : null,
+    stamp: stamp || null,
   };
 }
 

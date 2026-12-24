@@ -19,6 +19,8 @@ use timecode::artnet::ARTNET_PORT;
 use timecode::ltc::dbfs_to_amplitude;
 use timecode::FrameRate;
 
+use cuebo_media::FileStamp;
+
 use crate::block_stream::{BlockSource, BlockStream, Streams, Window};
 use crate::chase::{ChaseConfig, ChaseState, Chaser, InputProblem, TimecodeSample, TimecodeSource};
 use crate::core::{
@@ -439,8 +441,20 @@ pub struct EngineStatus {
     pub music_slot: MusicSlotStatus,
     /// Slots 2 and 3 of the current track.
     pub aux: [AuxState; 2],
+    /// What was read for the current track: its music, then slots 2 and 3. None until the read
+    /// begins, and for a file the disk could not be asked about.
+    pub files: [Option<ReadFile>; 3],
+    /// The music read ahead for the next track.
+    pub next_file: Option<ReadFile>,
     /// How much later slot 1 plays so that the music slots keep up with it.
     pub output_delay_ms: u32,
+}
+
+/// A file, as the engine holds it: the app draws and measures this version of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReadFile {
+    pub path: PathBuf,
+    pub stamp: FileStamp,
 }
 
 // A status goes out only when it changes, so its size costs little.
@@ -2069,6 +2083,8 @@ impl Public {
             preparing: None,
             music_slot: MusicSlotStatus::default(),
             aux: Default::default(),
+            files: Default::default(),
+            next_file: None,
             output_delay_ms: 0,
         };
         Public {
@@ -2698,6 +2714,27 @@ impl Disk {
         held.retain(|one| self.changed(one));
         held.into_iter().map(|(_, _, read)| read).collect()
     }
+}
+
+fn told(path: &Path, read: &FileRead) -> Option<ReadFile> {
+    let key = read.get()?.as_ref()?;
+    Some(ReadFile {
+        path: path.to_path_buf(),
+        stamp: key.stamp(),
+    })
+}
+
+fn read_file(
+    source: &Source,
+    cached: Option<&Cached>,
+    loading: Option<&Loading>,
+) -> Option<ReadFile> {
+    let cached = cached.filter(|cached| cached.source == *source);
+    let loading = loading.filter(|loading| loading.source == *source);
+    let read = cached
+        .map(|cached| &cached.file)
+        .or(loading.map(|loading| &loading.file))?;
+    told(&source.path, read)
 }
 
 struct Loading {
@@ -3406,7 +3443,10 @@ impl Control {
                 self.reopen(Some(device));
                 let _ = done.send(());
             }
-            Message::Next(spec, end) => self.set_next(spec, end),
+            Message::Next(spec, end) => {
+                self.set_next(spec, end);
+                self.publish_status();
+            }
             Message::Mtc(config, sink) => self.set_mtc(config, sink),
             Message::MidiPorts(ports) => self.midi_ports_listed(&ports),
             Message::Artnet(config, sink) => self.set_artnet(config, sink),
@@ -3474,7 +3514,10 @@ impl Control {
             Message::LtcSlots(slots) => self.set_ltc_slots(slots),
             Message::DeviceFound(found) => self.device_found(found),
             Message::Preparing { id, progress } => self.prepared(id, progress),
-            Message::Loaded { id, result } => self.loaded(id, result),
+            Message::Loaded { id, result } => {
+                self.loaded(id, result);
+                self.publish_status();
+            }
             Message::Shutdown => {}
         }
     }
@@ -7032,12 +7075,28 @@ impl Control {
             .aux
             .each_ref()
             .map(|aux| aux.as_ref().map_or(AuxState::Empty, |aux| aux.state));
+        status.files = self.files_read();
+        status.next_file = self.next.as_ref().and_then(|next| {
+            let source = next.spec.source()?;
+            read_file(&source, next.cached.as_ref(), next.loading.as_ref())
+        });
         if status == self.status {
             return;
         }
         self.status = status;
         *lock(&self.public.status) = self.status.clone();
         (self.events)(EngineEvent::Status(self.status.clone()));
+    }
+
+    fn files_read(&self) -> [Option<ReadFile>; 3] {
+        let source = self.spec.as_ref().and_then(TrackSpec::source);
+        let music = source
+            .and_then(|source| read_file(&source, self.cache.as_ref(), self.loading.as_ref()));
+        let [two, three] = self.aux.each_ref().map(|aux| {
+            let aux = aux.as_ref()?;
+            told(&aux.path, &aux.file)
+        });
+        [music, two, three]
     }
 
     fn send(&mut self, command: Command) {

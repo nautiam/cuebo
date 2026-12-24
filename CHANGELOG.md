@@ -17,6 +17,28 @@ builds of `main` come from CI.
   gone, or for each file of a slow one: when a track is loaded or the next one changes, Cuebo
   looks for changed files for 200 ms at most in all, then goes on with the music it has. The
   files it did not get to come first the next time.
+- Giving another track the music file that is playing, in the track dialog or with
+  **Locate File…**, no longer stops the music. If the file changed on disk, the other track has
+  it as it is now, and the playing track takes it once it pauses or stops.
+- Giving another track the next track's music file no longer makes Cuebo stop at the end of the
+  playing track while that file is read again.
+- When a music or video file changed on disk while the project is open, choosing its track again
+  gives its waveform and length as they are now, together with the sound. Before, the sound was
+  the new file's and the waveform and length the old one's, so a longer file was cut short and
+  a shorter one ended in silence. A track that is playing goes on with what it has, and takes
+  the new file by itself once it pauses or stops. Cues past the end of a shorter file stay in
+  the project.
+- While **Chase** is on, the loaded track is not loaded again when its file changes, also when the
+  timecode stands: in a show, sound without a gap matters more. A track chosen while **Chase** is
+  on plays the changed file, but keeps the waveform and length it had, so a longer file is cut
+  short. Turn **Chase** off, or choose another track and then this one again, to put that right.
+  When the changed file has another sample rate, such a track has all of it at once.
+- A changed file that cannot be read, such as one another program is still writing, leaves its
+  track with the waveform and length it had. Choosing the track again reads the file once more,
+  also when it could not be read the first time.
+- Picking the same file again in the track dialog, for the track's music or for Media 2 and
+  Media 3, reads it as it is now: its length and its sound. So does adding a new track with a
+  file another track has. The loaded track takes it once it no longer plays and **Chase** is off.
 
 ## [0.4.0] - 2026-12-24
 

@@ -7,7 +7,9 @@ use std::fs::{self, File};
 use std::io::{self, BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime};
+
+use cuebo_media::FileStamp;
 
 use crate::block_stream::BlockSource;
 use crate::media::{
@@ -31,8 +33,7 @@ const TEMP_EXTENSION: &str = "tmp";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CacheKey {
     path: PathBuf,
-    size: u64,
-    modified_ns: i128,
+    stamp: FileStamp,
     ltc: Vec<u16>,
     rate: u32,
 }
@@ -41,21 +42,20 @@ impl CacheKey {
     pub fn of(path: &Path, ltc: &[u16], rate: u32) -> Result<CacheKey, MediaError> {
         let io = |error: io::Error| MediaError::Io(error.to_string());
         let path = std::path::absolute(path).map_err(io)?;
-        let meta = fs::metadata(&path).map_err(io)?;
-        let modified_ns = match meta.modified().map_err(io)?.duration_since(UNIX_EPOCH) {
-            Ok(after) => after.as_nanos() as i128,
-            Err(before) => -(before.duration().as_nanos() as i128),
-        };
+        let stamp = FileStamp::of(&path).map_err(io)?;
         let mut ltc = ltc.to_vec();
         ltc.sort_unstable();
         ltc.dedup();
         Ok(CacheKey {
             path,
-            size: meta.len(),
-            modified_ns,
+            stamp,
             ltc,
             rate,
         })
+    }
+
+    pub fn stamp(&self) -> FileStamp {
+        self.stamp
     }
 
     pub fn file_name(&self) -> String {
@@ -74,8 +74,8 @@ impl CacheKey {
         let mut bytes = Vec::with_capacity(path.len() + 64);
         bytes.extend_from_slice(&(path.len() as u64).to_le_bytes());
         bytes.extend_from_slice(path);
-        bytes.extend_from_slice(&self.size.to_le_bytes());
-        bytes.extend_from_slice(&self.modified_ns.to_le_bytes());
+        bytes.extend_from_slice(&self.stamp.size.to_le_bytes());
+        bytes.extend_from_slice(&self.stamp.modified_ns.to_le_bytes());
         bytes.extend_from_slice(&(self.ltc.len() as u32).to_le_bytes());
         for channel in &self.ltc {
             bytes.extend_from_slice(&channel.to_le_bytes());

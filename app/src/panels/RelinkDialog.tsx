@@ -6,7 +6,7 @@ import { forgetMedia, useTrackMedia } from "../project/mediaCache";
 import { useSession } from "../project/session";
 import { useServices } from "../services";
 import { editsLocked, useShowMode } from "../show/showMode";
-import { VIDEO_SLOTS } from "../video/sources";
+import { trustSlotFile, VIDEO_SLOTS } from "../video/sources";
 import "./tracks.css";
 import { useUi } from "./ui";
 
@@ -50,7 +50,7 @@ function RelinkBody({ track }: { track: Track }) {
     const picked = await backend.pickSlotFile();
     if (!picked) return;
     if (editsLocked()) return close();
-    useSession.getState().trustPath(picked);
+    trustSlotFile(track.id, picked);
     // The offset and the hiding of the slot stay.
     useDocument.getState().setVideoSlot(track.id, slot, picked);
     close();

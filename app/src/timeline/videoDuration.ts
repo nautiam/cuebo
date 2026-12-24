@@ -5,6 +5,8 @@ interface Known {
   url: string;
   /** null: still reading, or the file gave no length. */
   seconds: number | null;
+  /** The file may have changed: the next new address is read, and this length shown until then. */
+  stale?: boolean;
 }
 
 const useDurations = create<{ byPath: Record<string, Known> }>(() => ({ byPath: {} }));
@@ -16,8 +18,14 @@ export function setVideoProbe(make: () => HTMLVideoElement): void {
   makeProbe = make;
 }
 
+/** Only for when every video gets a new address: a length is read again from nothing else. */
 export function forgetVideoDurations(): void {
   useDurations.setState({ byPath: {} });
+}
+
+export function readVideoDurationAgain(path: string): void {
+  const known = useDurations.getState().byPath[path];
+  if (known) put(path, { ...known, stale: true });
 }
 
 function put(path: string, known: Known): void {
@@ -37,7 +45,8 @@ function probe(path: string, url: string): void {
     video.removeAttribute("src");
     // Without a src, load() stops the fetch under way, so the element can be let go.
     video.load();
-    if (useDurations.getState().byPath[path]?.url === url) put(path, { url, seconds });
+    const current = useDurations.getState().byPath[path];
+    if (current?.url === url) put(path, { ...current, seconds });
   };
   const timer = setTimeout(() => finish(null), PROBE_TIMEOUT_MS);
   const onLoaded = () => {
@@ -59,13 +68,8 @@ export function useVideoDuration(path: string | null, url: string | null): numbe
   useEffect(() => {
     if (!path || !url) return;
     const current = useDurations.getState().byPath[path];
-    if (current && (current.url === url || current.seconds !== null)) return;
+    if (current && (current.url === url || (current.seconds !== null && !current.stale))) return;
     probe(path, url);
   }, [path, url]);
-  // Forgotten while it is shown, with the address as it was. Apart from the effect above: with
-  // the same file in both slots, that one would answer each other's reads without end.
-  useEffect(() => {
-    if (path && url && !known && !useDurations.getState().byPath[path]) probe(path, url);
-  }, [path, url, known]);
   return known?.seconds ?? null;
 }

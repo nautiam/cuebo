@@ -69,9 +69,10 @@ export interface Transport {
    * Puts the playhead at the start of the pre-roll, stopped; the same music with another
    * timecode keeps it where it is. `next` comes with it so the engine keeps the next track's
    * cache from the start of the load. `resume` is where the loaded track goes on when it loads
-   * again with other music.
+   * again with other music. `again` has the engine look at the files of the loaded track, and read
+   * those that changed; only for a track that does not play, and it does not start it.
    */
-  load(track: LoadedTrack | null, next?: NextPromise, resume?: Resume): void;
+  load(track: LoadedTrack | null, next?: NextPromise, resume?: Resume, again?: boolean): void;
   play(): void;
   pause(): void;
   /** Clamped to the pre-roll start and the end of the audio. */

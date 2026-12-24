@@ -3,6 +3,7 @@ import { useDocument } from "../document/store";
 import { useUi } from "../panels/ui";
 import { useSettings } from "../settings/store";
 import { editsLocked } from "../show/showMode";
+import { forgetMedia } from "./mediaCache";
 import { useSession } from "./session";
 
 function isAudio(path: string): boolean {
@@ -36,6 +37,7 @@ export function addAskedFiles(paths: string[], hasLtc: boolean): void {
   useUi.setState({ ltcAsk: null });
   if (editsLocked() || paths.length === 0) return;
   const defaults = useSettings.getState().settings.trackDefaults;
+  for (const path of paths) forgetMedia(path);
   const ids = useDocument
     .getState()
     .addTracks(paths.map((mediaPath) => ({ mediaPath, ...defaults })));

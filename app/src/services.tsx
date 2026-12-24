@@ -8,6 +8,7 @@ import { initLoopState } from "./osc/loopState";
 import { initStatus } from "./osc/status";
 import { closeDialogs } from "./panels/ui";
 import { createBackups } from "./project/backup";
+import { initFileVersions } from "./project/fileVersions";
 import { createLifecycle, type Lifecycle } from "./project/lifecycle";
 import { initMediaCache } from "./project/mediaCache";
 import { useSession } from "./project/session";
@@ -46,7 +47,7 @@ export async function boot(
   stopPrevious?.();
   const settings = await initSettings(backend);
   initI18n(language ?? resolveLanguage(settings.language, navigator.language));
-  initMediaCache(backend);
+  initMediaCache(backend, transport);
   useDocument.getState().reset(
     newProject(() => crypto.randomUUID()),
     true,
@@ -69,6 +70,7 @@ export async function boot(
   const stopLifecycle = lifecycle.start();
   const stopBackups = backups.start();
   const stopEngineStatus = initEngineStatus(backend.audio);
+  const stopFileVersions = initFileVersions(transport);
   const stopShowMode = initShowMode(transport);
   const stopLoops = initLoops(transport, backend.audio);
   const stopLoopState = initLoopState(transport, backend.audio);
@@ -77,6 +79,7 @@ export async function boot(
     stopLifecycle();
     stopBackups();
     stopEngineStatus();
+    stopFileVersions();
     stopShowMode();
     stopLoops();
     stopLoopState();
