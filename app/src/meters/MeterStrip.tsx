@@ -17,7 +17,7 @@ export interface MeterStripProps {
   slot: 1 | 2 | 3;
   /** What each channel plays, from the routing; a channel past the list is named by number. */
   routing: readonly ChannelSource[];
-  /** The thin strip of the transport bar, with no names. */
+  /** The thin strip of the transport bar: no names, and only the channels that play something. */
   compact?: boolean;
 }
 
@@ -37,6 +37,9 @@ export const MeterStrip = memo(function MeterStrip({ slot, routing, compact }: M
   );
   const live = useMeterFeed((state) => state.slots.find((one) => one.slot === slot)?.live ?? false);
   const channels = count >= 0 ? count : routing.length;
+  const shown = Array.from({ length: channels }, (_, channel) => channel).filter(
+    (channel) => !compact || (routing[channel] ?? "mute") !== "mute",
+  );
   const root = useRef<HTMLDivElement>(null);
   const meters = useRef<ChannelMeter[]>([]);
   // The highest peak of each channel in the reports since the last frame; none is read twice.
@@ -93,9 +96,8 @@ export const MeterStrip = memo(function MeterStrip({ slot, routing, compact }: M
       aria-label={t("meters.slot", { n: slot })}
     >
       {live ? null : <span className="meter-no-device">{t("meters.noDevice")}</span>}
-      {Array.from({ length: channels }, (_, channel) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a column is its channel
-        <div key={channel} className="meter-channel">
+      {shown.map((channel) => (
+        <div key={channel} className="meter-channel" data-channel={channel}>
           {compact ? null : <span className="meter-name">{name(channel)}</span>}
           {/* biome-ignore lint/a11y/useSemanticElements: <meter> cannot hold the peak mark and the scale */}
           <div
@@ -127,8 +129,8 @@ export const MeterStrip = memo(function MeterStrip({ slot, routing, compact }: M
 
 function paint(root: HTMLElement | null, meters: readonly ChannelMeter[]): void {
   if (!root) return;
-  root.querySelectorAll<HTMLElement>(".meter-channel").forEach((element, channel) => {
-    const meter = meters[channel];
+  root.querySelectorAll<HTMLElement>(".meter-channel").forEach((element) => {
+    const meter = meters[Number(element.dataset.channel)];
     if (!meter) return;
     const column = element.querySelector<HTMLElement>(".meter-column");
     const bar = element.querySelector<HTMLElement>(".meter-bar");

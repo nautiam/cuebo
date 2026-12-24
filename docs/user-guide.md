@@ -830,8 +830,8 @@ A level meter shows the peak of each output channel of a device slot, as it goes
 the routing, the **OUT** volume, the LTC level, **Mute** and **Mono**. Use it to see that the
 music and the timecode reach the channels you meant, and that nothing clips.
 
-- **Bottom bar:** a thin meter for slot 1, one bar per channel, at the right, after the mute
-  buttons. It has no channel names.
+- **Bottom bar:** a thin meter for slot 1, one bar per channel that plays something, at the
+  right, after the mute buttons. It has no channel names, and leaves out **Mute** channels.
 - **Settings > Audio Output:** a meter for slot 1 under its channels, with the name of what
   each channel plays (*Left*, *Right*, *Mono*, *LTC*, *Mute*), and one for **Slot 2** and
   **Slot 3** under their channels while the slot is switched on.
@@ -846,8 +846,8 @@ How to read it:
 - The round light at the right of a bar turns red when a peak reaches 0 dBFS, the top of the
   scale: the sound on that channel clipped. It stays red until you click it. Each channel has
   its own light.
-- A **Mute** channel stays empty. A **Mono** channel shows the music as it goes out, left and
-  right added and halved.
+- In Settings, a **Mute** channel stays empty. A **Mono** channel shows the music as it goes
+  out, left and right added and halved.
 - With no device open for the slot, the meter is dimmed and says *No device*. Slot 1 still
   moves then, since Cuebo plays in silence on its own clock: the routing can be checked
   before the device is plugged in. Slot 2 or 3 shows its channels empty until its device

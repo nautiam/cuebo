@@ -151,9 +151,8 @@ warning.
   package is called `cuebo`; Cuebo is in the applications menu, or run `cuebo`.
 - **What it needs.** The `.deb` depends on WebKitGTK 4.1 and GTK 3 for the window
   (`libwebkit2gtk-4.1-0`, `libgtk-3-0`) and on ALSA for sound (`libasound2`), so apt installs
-  them with Cuebo. The `.rpm` asks for ALSA (`alsa-lib`); whether it also asks for WebKitGTK
-  and GTK has not been checked, so if Cuebo does not start, install `webkit2gtk4.1` and
-  `gtk3` with dnf. Cuebo plays through ALSA; on a system with PipeWire or
+  them with Cuebo. The `.rpm` asks for all three as well, so dnf installs them; it has not been
+  tried on Fedora yet. Cuebo plays through ALSA; on a system with PipeWire or
   PulseAudio, their ALSA devices are in the list too.
 - **Video.** Playing a video needs GStreamer plugins that are not installed with Cuebo; on
   Ubuntu 24.04, `sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-libav`. See
