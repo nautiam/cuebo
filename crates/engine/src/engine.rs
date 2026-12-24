@@ -2508,12 +2508,12 @@ impl Aux {
         }
     }
 
-    fn changed(&self, disk: &mut Disk) -> bool {
+    fn held(&self) -> Held {
         let source = Source {
             path: self.path.clone(),
             ltc: Vec::new(),
         };
-        disk.changed(&source, self.engine_rate, &self.file)
+        (source, self.engine_rate, self.file.clone())
     }
 
     fn waits(&self) -> bool {
@@ -2609,6 +2609,9 @@ struct Unheard {
 /// when it could not be asked, as one that was missing.
 type FileRead = Arc<OnceLock<Option<CacheKey>>>;
 
+/// A file the engine holds the music of, or reads, at an engine rate.
+type Held = (Source, u32, FileRead);
+
 type Look = Box<dyn Fn(&Source, u32) -> Option<CacheKey> + Send>;
 
 /// Asks about files on a thread of its own: a drive that hangs must not hold Pause or Play.
@@ -2619,6 +2622,8 @@ struct Disk {
     late: bool,
     /// How much longer this command may wait.
     left: Duration,
+    /// The files asked about, the one that had its turn the longest ago first.
+    turns: Vec<FileRead>,
 }
 
 impl Disk {
@@ -2638,6 +2643,7 @@ impl Disk {
             answers,
             late: false,
             left: DISK_WAIT,
+            turns: Vec::new(),
         }
     }
 
@@ -2663,11 +2669,34 @@ impl Disk {
     }
 
     /// A file that cannot be asked is no other file: the music kept of it plays on.
-    fn changed(&mut self, source: &Source, rate: u32, read: &FileRead) -> bool {
+    fn changed(&mut self, (source, rate, read): &Held) -> bool {
         let Some(then) = read.get() else {
             return false;
         };
-        (self.look(source, rate)).is_some_and(|now| then.as_ref() != Some(&now))
+        let left = self.left;
+        let now = self.look(source, *rate);
+        // One cut short by those before it keeps its turn; one that had the whole wait does not,
+        // or a file that always takes longer would hide the others.
+        if self.left < left && (!self.late || left == DISK_WAIT) {
+            self.turns.retain(|one| !Arc::ptr_eq(one, read));
+            self.turns.push(read.clone());
+        }
+        now.is_some_and(|now| then.as_ref() != Some(&now))
+    }
+
+    /// Those of `held` that changed. A slow drive tells of a few in one command: the others come
+    /// first in the next.
+    fn all_changed(&mut self, mut held: Vec<Held>) -> Vec<FileRead> {
+        self.turns.retain(|one| Arc::strong_count(one) > 1);
+        // One not seen before was read since: it comes last.
+        for (_, _, read) in &held {
+            if !self.turns.iter().any(|one| Arc::ptr_eq(one, read)) {
+                self.turns.push(read.clone());
+            }
+        }
+        held.sort_by_key(|(_, _, read)| self.turns.iter().position(|one| Arc::ptr_eq(one, read)));
+        held.retain(|one| self.changed(one));
+        held.into_iter().map(|(_, _, read)| read).collect()
     }
 }
 
@@ -2680,8 +2709,8 @@ struct Loading {
 }
 
 impl Loading {
-    fn changed(&self, disk: &mut Disk) -> bool {
-        disk.changed(&self.source, self.engine_rate, &self.file)
+    fn held(&self) -> Held {
+        (self.source.clone(), self.engine_rate, self.file.clone())
     }
 }
 
@@ -2695,8 +2724,8 @@ struct Cached {
 }
 
 impl Cached {
-    fn changed(&self, disk: &mut Disk) -> bool {
-        disk.changed(&self.source, self.engine_rate, &self.file)
+    fn held(&self) -> Held {
+        (self.source.clone(), self.engine_rate, self.file.clone())
     }
 
     /// The same music for another track: a stream gets a playhead of its own.
@@ -5607,17 +5636,14 @@ impl Control {
         );
         // A plain load is followed by the app's next track; one it carries comes with it.
         self.drop_next();
-        if again {
-            self.forget_changed();
-        }
         if again || !same_next {
-            self.forget_changed_next();
+            self.forget_changed(again);
         } else if let (Some(new), Some(old)) = (&spec, &self.spec) {
             // Only a file the edit adds: the disk is not asked for any other.
             self.spare_aux.retain(|aux| {
                 let path = Some(aux.path.as_path());
                 let added = aux_paths(new).contains(&path) && !aux_paths(old).contains(&path);
-                !added || !aux.changed(&mut self.disk)
+                !added || !self.disk.changed(&aux.held())
             });
         }
         // Loading the track that was next: its music is ready already.
@@ -5769,23 +5795,34 @@ impl Control {
         self.feed_senders();
     }
 
-    fn forget_changed(&mut self) {
-        self.cache.take_if(|cached| cached.changed(&mut self.disk));
-        if (self.loading.as_ref()).is_some_and(|loading| loading.changed(&mut self.disk)) {
-            self.cancel_loading();
+    /// Forgets the music of files that changed on disk: what a dropped next track left, and the
+    /// loaded track's if `loaded`.
+    fn forget_changed(&mut self, loaded: bool) {
+        let mut held = Vec::new();
+        if loaded {
+            held.extend(self.cache.iter().map(Cached::held));
+            held.extend(self.loading.iter().map(Loading::held));
+            held.extend(self.aux.iter().flatten().map(Aux::held));
         }
-        for aux in &mut self.aux {
-            aux.take_if(|aux| aux.changed(&mut self.disk));
+        held.extend(self.spare.iter().map(Cached::held));
+        held.extend(self.background.iter().map(Loading::held));
+        held.extend(self.spare_aux.iter().map(Aux::held));
+        let changed = self.disk.all_changed(held);
+        let changed = |file: &FileRead| changed.iter().any(|one| Arc::ptr_eq(one, file));
+        if loaded {
+            self.cache.take_if(|cached| changed(&cached.file));
+            if (self.loading.as_ref()).is_some_and(|loading| changed(&loading.file)) {
+                self.cancel_loading();
+            }
+            for aux in &mut self.aux {
+                aux.take_if(|aux| changed(&aux.file));
+            }
         }
-    }
-
-    /// The same for what a dropped next track left.
-    fn forget_changed_next(&mut self) {
-        self.spare.take_if(|spare| spare.changed(&mut self.disk));
-        if (self.background.as_ref()).is_some_and(|loading| loading.changed(&mut self.disk)) {
+        self.spare.take_if(|spare| changed(&spare.file));
+        if (self.background.as_ref()).is_some_and(|loading| changed(&loading.file)) {
             self.cancel_background();
         }
-        self.spare_aux.retain(|aux| !aux.changed(&mut self.disk));
+        self.spare_aux.retain(|aux| !changed(&aux.file));
     }
 
     fn cancel_loading(&mut self) {
@@ -6358,7 +6395,7 @@ impl Control {
         let same = same_file(self.next.as_ref().map(|next| &next.spec), spec.as_ref());
         self.drop_next();
         if !same {
-            self.forget_changed_next();
+            self.forget_changed(false);
         }
         let wanted = spec.as_ref().and_then(TrackSpec::source);
         self.keep_for_next(source, wanted);
@@ -6517,7 +6554,7 @@ impl Control {
             self.cache
                 .as_ref()
                 .filter(|cached| cached.source == source && cached.engine_rate == rate)
-                .filter(|cached| !cached.changed(&mut self.disk))
+                .filter(|cached| !self.disk.changed(&cached.held()))
                 .and_then(Cached::share)
         });
         if let Some(cached) = shared {

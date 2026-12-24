@@ -291,3 +291,83 @@ fn an_answer_that_comes_once_the_command_has_no_time_left_does_not_stop_the_next
         .take_while(|_| Instant::now() < until)
         .any(|answer| answer.is_some()));
 }
+
+/// The files whose music is kept: of the track loaded, and the music of the next one.
+fn kept(control: &Control) -> Vec<Held> {
+    let next = control.next.as_ref().and_then(|next| next.cached.as_ref());
+    let music = [&control.cache, &control.spare].into_iter().flatten();
+    let slots = control.aux.iter().flatten().map(Aux::held);
+    music.chain(next).map(Cached::held).chain(slots).collect()
+}
+
+/// How many loads of `a`, with `b` next if `with_next`, it takes to see that `changed` did, on
+/// a drive that takes `takes` ms to tell of a file. None when it is never seen.
+fn loads_to_see(changed: &str, with_next: bool, takes: fn(&str) -> u64) -> Option<u64> {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut control, _renderer, _, _) = on_a_slow_drive(dir.path());
+    if !with_next {
+        control.disk = Disk::new(Box::new(|_, _| None));
+        control.handle(Message::Next(None, EndAction::Stop));
+        control.spare = None;
+        control.spare_aux.clear();
+    }
+    control.disk = Disk::new(Box::new(move |source, rate| {
+        let name = source.path.file_name().unwrap().to_string_lossy();
+        thread::sleep(Duration::from_millis(takes(&name)));
+        CacheKey::of(&source.path, &source.ltc, rate).ok()
+    }));
+    let path = dir.path().join(changed);
+    let mut held = kept(&control).into_iter();
+    let (_, _, read) = held.find(|(source, _, _)| source.path == path).unwrap();
+    let mut load = |seq: u64| {
+        let spec = full("a", dir.path());
+        control.handle(Message::Load(seq, Some(spec), None));
+        if with_next {
+            let next = full("b", dir.path());
+            control.handle(Message::Next(Some(next), EndAction::PlayNext));
+            // Read again after each load, as its thread does.
+            for aux in control
+                .next
+                .iter()
+                .flat_map(|next| next.aux.iter().flatten())
+            {
+                let _ = aux.file.set(CacheKey::of(&aux.path, &[], RATE).ok());
+            }
+        }
+        // The one given up on is answered before the next load.
+        if std::mem::take(&mut control.disk.late) {
+            let _ = control.disk.answers.recv();
+        }
+        (kept(&control).iter()).any(|(_, _, file)| Arc::ptr_eq(file, &read))
+    };
+    // Every file had its turn before.
+    assert!((10..15).all(&mut load));
+    std::fs::write(&path, "another").unwrap();
+    (1..=20).find(|loads| !load(20 + loads))
+}
+
+#[test]
+fn every_file_of_a_track_is_seen_to_have_changed_on_an_evenly_slow_drive() {
+    for changed in ["a", "a2", "a3"] {
+        let loads = loads_to_see(changed, false, |_| 150);
+        assert!(loads.is_some(), "{changed} at 150 ms");
+    }
+    let loads = loads_to_see("a3", false, |_| 80);
+    assert!(loads.is_some(), "a3 at 80 ms");
+}
+
+#[test]
+fn a_slow_drive_tells_of_every_file_with_a_next_track_too() {
+    for changed in ["a3", "b"] {
+        let loads = loads_to_see(changed, true, |_| 110);
+        assert!(loads.is_some(), "{changed}");
+    }
+}
+
+#[test]
+fn a_file_the_drive_never_tells_of_in_time_does_not_hide_the_others() {
+    for changed in ["a", "a3"] {
+        let loads = loads_to_see(changed, false, |name| if name == "a2" { 240 } else { 120 });
+        assert!(loads.is_some(), "{changed}");
+    }
+}

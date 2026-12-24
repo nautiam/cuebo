@@ -15,7 +15,8 @@ builds of `main` come from CI.
   changed after the next track had read it ahead.
 - Play, Pause and seek no longer wait for a drive that hangs, such as a network drive that is
   gone, or for each file of a slow one: when a track is loaded or the next one changes, Cuebo
-  looks for changed files for 200 ms at most in all, then goes on with the music it has.
+  looks for changed files for 200 ms at most in all, then goes on with the music it has. The
+  files it did not get to come first the next time.
 
 ## [0.4.0] - 2026-12-24
 
