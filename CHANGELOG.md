@@ -41,6 +41,8 @@ builds of `main` come from CI.
 - Picking the same file again in the track dialog, for the track's music or for Media 2 and
   Media 3, reads it as it is now: its length and its sound. So does adding a new track with a
   file another track has. The loaded track takes it once it no longer plays and **Chase** is off.
+- Windows: uninstalling what `setup.exe` installed no longer leaves `.cuebo` files tied to a
+  file type that is gone, and leaves them alone when another program opens them by then.
 
 ## [0.4.0] - 2026-12-24
 

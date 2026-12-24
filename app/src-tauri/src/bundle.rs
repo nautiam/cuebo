@@ -146,6 +146,21 @@ fn the_linux_packages_teach_the_system_the_type_of_a_cuebo_file() {
 }
 
 #[test]
+fn the_windows_uninstaller_looks_after_the_type_the_installer_registers() {
+    let conf = conf();
+    assert_eq!(
+        conf["bundle"]["windows"]["nsis"]["installerHooks"],
+        "windows/installer-hooks.nsh"
+    );
+    let association = &conf["bundle"]["fileAssociations"][0];
+    let ext = association["ext"][0].as_str().unwrap();
+    let name = association["name"].as_str().unwrap();
+    let hooks = include_str!("../windows/installer-hooks.nsh");
+    assert!(hooks.contains(&format!("!define CUEBO_EXT \"Software\\Classes\\.{ext}\"")));
+    assert!(hooks.contains(&format!("!define CUEBO_TYPE \"{name}\"")));
+}
+
+#[test]
 fn the_packages_describe_cuebo_as_the_readme_does() {
     // Without one the deb says "(none)".
     let long = conf()["bundle"]["longDescription"]
