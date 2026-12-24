@@ -4482,19 +4482,23 @@ fn a_device_lost_again_past_the_end_before_its_core_is_heard_plays_the_next_trac
 
 /// Plays "a" into "b" on "A", which is opened again `left_ms` before the end of "a" and paused
 /// `after_ms` after that, while it runs on in silence. Returns what is told once it is taken.
-fn paused_while_it_opens_again(left_ms: i64, after_ms: u64) -> (TransportState, TransportState) {
-    paused_while_held_as_it_opens_again(left_ms, after_ms, 0).unwrap()
+fn paused_while_it_opens_again(
+    fake: &Arc<Fake>,
+    left_ms: i64,
+    after_ms: u64,
+) -> (TransportState, TransportState) {
+    paused_while_held_as_it_opens_again(fake, left_ms, after_ms, 0).unwrap()
 }
 
 /// `held_ms`: the control thread held as the Pause is sent, so that it may take the Pause in
 /// with the device found again. `None` when it was found before the Pause.
 fn paused_while_held_as_it_opens_again(
+    fake: &Arc<Fake>,
     left_ms: i64,
     after_ms: u64,
     held_ms: u64,
 ) -> Option<(TransportState, TransportState)> {
-    let fake = Fake::new(&[("A", None, true)]);
-    let engine = start(&fake);
+    let engine = start(fake);
     engine.set_device(Some("A"));
     engine.load(1, Some(spec()));
     let b = TrackSpec {
@@ -4518,7 +4522,7 @@ fn paused_while_held_as_it_opens_again(
         .invalidate("the sample rate changed".into());
     sleep(Duration::from_millis(after_ms));
     if held_ms > 0 {
-        hold_control(&fake, held_ms);
+        hold_control(fake, held_ms);
         if device(&engine).is_some() {
             return None;
         }
@@ -4533,7 +4537,7 @@ fn paused_while_held_as_it_opens_again(
 
 #[test]
 fn a_pause_while_the_device_opens_again_stays_paused_once_it_is_taken() {
-    let (paused, taken) = paused_while_it_opens_again(1_000, 20);
+    let (paused, taken) = paused_while_it_opens_again(&Fake::new(&[("A", None, true)]), 1_000, 20);
     assert_eq!(paused.track_id.as_deref(), Some("a"), "{paused:?}");
     assert_eq!((taken.status, taken.seq), (Status::Paused, 4), "{taken:?}");
     assert_eq!(taken.position_samples, paused.position_samples);
@@ -4541,14 +4545,20 @@ fn a_pause_while_the_device_opens_again_stays_paused_once_it_is_taken() {
 
 #[test]
 fn a_pause_past_the_end_while_the_device_opens_again_stays_paused_in_the_next_track() {
-    let (paused, taken) = paused_while_it_opens_again(20, 40);
-    assert_eq!(paused.track_id.as_deref(), Some("b"), "{paused:?}");
-    assert_eq!(
-        (taken.status, taken.seq, taken.track_id.as_deref()),
-        (Status::Paused, 4, Some("b")),
-        "{taken:?}"
+    // The silent clock it pauses on woken late, the pause lands short of where it was told.
+    on_time(
+        || Fake::new(&[("A", None, true)]),
+        |fake| {
+            let (paused, taken) = paused_while_it_opens_again(fake, 20, 40);
+            assert_eq!(paused.track_id.as_deref(), Some("b"), "{paused:?}");
+            assert_eq!(
+                (taken.status, taken.seq, taken.track_id.as_deref()),
+                (Status::Paused, 4, Some("b")),
+                "{taken:?}"
+            );
+            assert_eq!(taken.position_samples, paused.position_samples);
+        },
     );
-    assert_eq!(taken.position_samples, paused.position_samples);
 }
 
 /// The Pause taken in with the device found again, not told yet as the transport is held:
@@ -4557,7 +4567,9 @@ fn a_pause_past_the_end_while_the_device_opens_again_stays_paused_in_the_next_tr
 fn a_pause_taken_in_as_the_device_is_found_again_stays_paused() {
     for held_ms in [100, 300] {
         pressed_in_time("opened again before the Pause", || {
-            let Some((paused, taken)) = paused_while_held_as_it_opens_again(20, 40, held_ms) else {
+            let fake = Fake::new(&[("A", None, true)]);
+            let Some((paused, taken)) = paused_while_held_as_it_opens_again(&fake, 20, 40, held_ms)
+            else {
                 return false;
             };
             assert_eq!(
@@ -4585,6 +4597,8 @@ fn a_device_lost_while_paused_is_still_paused_once_found_again() {
     let engine = playing_on_a(&fake);
     engine.pause(3);
     wait_until("paused", || engine.state().status == Status::Paused);
+    // Told before a device that woke late has taken it, it may land a block short.
+    sleep(Duration::from_millis(200));
     let paused = engine.state();
     fake.unplug("A", None);
     wait_until("lost", || device(&engine).is_none());

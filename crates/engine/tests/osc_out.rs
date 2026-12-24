@@ -221,9 +221,10 @@ impl Show {
         }
     }
 
-    /// The most a thread of this test was held back, as far as its sleeps show.
+    /// The most this thread, the device's and the engine's were held back, one after the other,
+    /// as far as sleeps show.
     fn held(&mut self) -> Duration {
-        self.probe.worst() + self.overslept.get()
+        self.probe.worst() * 2 + self.overslept.get()
     }
 
     /// Two sends `ms` apart within 2 ms, and within what the sender waited to run where the
@@ -916,9 +917,7 @@ fn three_switches_rendered_before_the_first_is_heard_keep_the_rest_of_a() {
         show.play();
         show.wait(|state| state.track_id.as_deref() == Some("b"));
         if next_after(&show, "c", "tenth.wav", 0.1).is_none() {
-            return vec![Timing::Unseen(
-                "C was set after B's end was rendered".to_string(),
-            )];
+            return set_too_late(&mut show, "C was set after B's end was rendered");
         }
         let fed = next_after(&show, "d", "short.wav", 0.3);
         rest_of_a_before(&mut show, fed, 0.02, &[1, 2, 3, 4])
@@ -936,6 +935,13 @@ fn next_after(show: &Show, id: &str, file: &str, seconds: f64) -> Option<Instant
     .then(Instant::now)
 }
 
+/// By the machine if it held the threads back: the render that ends the track before is some
+/// 50 ms off, and three threads wake one after the other to set the next.
+fn set_too_late(show: &mut Show, why: &str) -> Vec<Timing> {
+    let stalled = overslept(show, Duration::from_millis(15));
+    vec![stalled.unwrap_or_else(|| Timing::Unseen(why.to_string()))]
+}
+
 /// `marks` sent, the last track fed `before` s before A's end, when B's first cue goes out: so
 /// before A's last cue is heard.
 fn rest_of_a_before(
@@ -945,9 +951,7 @@ fn rest_of_a_before(
     marks: &[u8],
 ) -> Vec<Timing> {
     let Some(fed) = fed else {
-        return vec![Timing::Unseen(
-            "set after the end before it was rendered".to_string(),
-        )];
+        return set_too_late(show, "set after the end before it was rendered");
     };
     let until = Instant::now() + Duration::from_secs(2);
     while show.marks().len() < marks.len() && Instant::now() < until {

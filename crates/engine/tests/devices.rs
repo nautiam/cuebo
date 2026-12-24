@@ -381,6 +381,22 @@ fn seconds_in(engine: &Engine) -> f64 {
     engine.state().position_samples as f64 / 48_000.0
 }
 
+/// The line runs on from `before` for `seconds` more, at the pace of the clock. By its own
+/// stamps: a state is as old as the engine's last wake.
+fn assert_runs_on(engine: &Engine, before: &TransportState, seconds: f64) {
+    let moved = |state: &TransportState| {
+        (state.position_samples - before.position_samples) as f64 / 48_000.0
+    };
+    let after = wait_for(engine, |state| moved(state) >= seconds);
+    assert_eq!(after.status, Status::Playing);
+    let heard = |state: &TransportState| state.heard_at_unix_ms.expect("playing") / 1e3;
+    let (moved, elapsed) = (moved(&after), heard(&after) - heard(before));
+    assert!(
+        moved >= seconds && (moved - elapsed).abs() < 0.1,
+        "moved {moved:.3} s in {elapsed:.3} s"
+    );
+}
+
 #[test]
 fn a_lost_device_runs_on_in_silence() {
     let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
@@ -406,17 +422,9 @@ fn slot_1_lost_while_playing_runs_on() {
     let (fake, rates) = (Arc::new(Fake::default()), Arc::default());
     let engine = playing_long(&fake, &rates);
     sleep(Duration::from_millis(500));
-    let (before, at) = (seconds_in(&engine), Instant::now());
+    let before = engine.state();
     lose(&engine, &fake);
-    sleep(Duration::from_millis(1_500));
-    let state = engine.state();
-    assert_eq!(state.status, Status::Playing);
-    let moved = seconds_in(&engine) - before;
-    let elapsed = at.elapsed().as_secs_f64();
-    assert!(
-        (moved - elapsed).abs() < 0.1,
-        "moved {moved:.3} s in {elapsed:.3} s"
-    );
+    assert_runs_on(&engine, &before, 1.5);
 }
 
 /// The run on starts where the music is heard, not where the core had rendered to.
@@ -728,15 +736,9 @@ fn a_second_loss_does_not_go_back_to_an_old_seek() {
     engine.play(5);
     wait_for(&engine, |state| state.status == Status::Playing);
     sleep(Duration::from_millis(1_000));
-    let (before, at) = (seconds_in(&engine), Instant::now());
+    let before = engine.state();
     lose(&engine, &fake);
-    sleep(Duration::from_millis(300));
-    let moved = seconds_in(&engine) - before;
-    let elapsed = at.elapsed().as_secs_f64();
-    assert!(
-        (moved - elapsed).abs() < 0.1,
-        "moved {moved:.3} s in {elapsed:.3} s"
-    );
+    assert_runs_on(&engine, &before, 0.3);
 }
 
 /// Stalled near the end: the line has passed it, and the track does not start again.

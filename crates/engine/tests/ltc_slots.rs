@@ -1502,16 +1502,19 @@ fn music_turned_on_while_playing_joins_when_the_delay_is_enough() {
 
 #[test]
 fn a_slot_waiting_to_join_says_so_until_it_is_in_or_behind() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    set_latency(&fake, "ltc b", 25);
+    on_time(a_slot_waiting_to_join);
+}
+
+fn a_slot_waiting_to_join(fake: &Arc<Fake>) {
+    set_latency(fake, "music", 10);
+    set_latency(fake, "ltc a", 25);
+    set_latency(fake, "ltc b", 25);
     let joining = |engine: &Engine| engine.status().ltc_slots[1].joining;
     let off = LtcSlot {
         music: false,
         ..music_slot("ltc b")
     };
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a")), Some(off.clone())]);
+    let engine = engine_with(fake, vec![Some(music_slot("ltc a")), Some(off.clone())]);
     wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
     assert!(!joining(&engine));
     engine.play(2);
@@ -1525,7 +1528,7 @@ fn a_slot_waiting_to_join_says_so_until_it_is_in_or_behind() {
 
     engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(off)]);
     sleep(Duration::from_millis(200));
-    set_latency(&fake, "ltc b", 200);
+    set_latency(fake, "ltc b", 200);
     engine.set_ltc_slots(vec![Some(music_slot("ltc a")), Some(music_slot("ltc b"))]);
     wait_until("slot 3 waits", || joining(&engine));
     wait_until("slot 3 behind", || behind(&engine, 1));
@@ -1900,10 +1903,13 @@ fn losing_the_music_device_silences_the_music_slots() {
 
 #[test]
 fn turning_music_off_while_playing_fades_and_frees_the_tap() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
+    on_time(turning_music_off);
+}
+
+fn turning_music_off(fake: &Arc<Fake>) {
+    set_latency(fake, "music", 10);
+    set_latency(fake, "ltc a", 25);
+    let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
     wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
     engine.play(2);
     wait_until("play", || engine.state().status == Status::Playing);
@@ -1912,13 +1918,13 @@ fn turning_music_off_while_playing_fades_and_frees_the_tap() {
         music: false,
         ..music_slot("ltc a")
     };
-    record(&fake, &["ltc a"]);
+    record(fake, &["ltc a"]);
     sleep(Duration::from_millis(200));
     assert_taps(&engine, 1, "a tap while the music plays");
     engine.set_ltc_slots(vec![Some(off.clone())]);
     sleep(Duration::from_millis(300));
     assert_taps(&engine, 0, "the tap freed");
-    let played = samples(&fake, "ltc a");
+    let played = samples(fake, "ltc a");
     assert!(played.iter().any(|(_, value)| *value > 0.0));
     assert!(played.last().is_some_and(|(_, value)| *value == 0.0));
     // Faded, the last sound before the silence is close to it; cut, it is anywhere on the ramp.
@@ -1937,13 +1943,13 @@ fn turning_music_off_while_playing_fades_and_frees_the_tap() {
     }
     engine.set_ltc_slots(vec![Some(music_slot("ltc a"))]);
     sleep(Duration::from_millis(2500));
-    record(&fake, &["music", "ltc a"]);
+    record(fake, &["music", "ltc a"]);
     sleep(Duration::from_secs(1));
-    let worst = worst_offset(&fake, "music", "ltc a");
+    let worst = worst_offset(fake, "music", "ltc a");
     assert!(
         worst < 3.0,
         "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
-        late_at_worst(&fake)
+        late_at_worst(fake)
     );
 }
 
@@ -2083,11 +2089,14 @@ fn a_lost_music_slot_keeps_the_shared_delay_through_the_next_stop() {
 
 #[test]
 fn moving_a_music_slot_to_another_device_frees_its_tap() {
-    let fake = Fake::new();
-    set_latency(&fake, "music", 10);
-    set_latency(&fake, "ltc a", 25);
-    set_latency(&fake, "ltc b", 25);
-    let engine = engine_with(&fake, vec![Some(music_slot("ltc a"))]);
+    on_time(moving_a_music_slot);
+}
+
+fn moving_a_music_slot(fake: &Arc<Fake>) {
+    set_latency(fake, "music", 10);
+    set_latency(fake, "ltc a", 25);
+    set_latency(fake, "ltc b", 25);
+    let engine = engine_with(fake, vec![Some(music_slot("ltc a"))]);
     wait_until("a delay for slot 2", || output_delay_ms(&engine) > 0);
     engine.play(2);
     wait_until("play", || engine.state().status == Status::Playing);
@@ -2098,13 +2107,13 @@ fn moving_a_music_slot_to_another_device_frees_its_tap() {
         assert_taps(&engine, 1, "one tap for the slot");
     }
     sleep(Duration::from_millis(2500));
-    record(&fake, &["music", "ltc a"]);
+    record(fake, &["music", "ltc a"]);
     sleep(Duration::from_secs(1));
-    let worst = worst_offset(&fake, "music", "ltc a");
+    let worst = worst_offset(fake, "music", "ltc a");
     assert!(
         worst < 3.0,
         "slot 2 is {worst} samples off slot 1, the fake {:?} late at worst",
-        late_at_worst(&fake)
+        late_at_worst(fake)
     );
 }
 
@@ -2484,8 +2493,7 @@ fn ten_losses_and_returns_leak_nothing() {
 }
 
 /// Playing a second, slot 1 on the fake `music`, with `delay_ms` of output delay.
-fn playing_to_artnet_and_mtc(delay_ms: u32) -> (Arc<Fake>, Engine, Sent, Stamped) {
-    let fake = Fake::new();
+fn playing_to_artnet_and_mtc(fake: &Arc<Fake>, delay_ms: u32) -> (Engine, Sent, Stamped) {
     let engine = Engine::start_with_devices(
         loader(),
         fake.clone(),
@@ -2519,7 +2527,7 @@ fn playing_to_artnet_and_mtc(delay_ms: u32) -> (Arc<Fake>, Engine, Sent, Stamped
     engine.play(2);
     wait_until("play", || engine.state().status == Status::Playing);
     sleep(Duration::from_secs(1));
-    (fake, engine, artnet, mtc)
+    (engine, artnet, mtc)
 }
 
 /// How slot 1 comes back while playing.
@@ -2534,19 +2542,25 @@ enum Back {
 /// The longest stands of Art-Net and MTC from just before slot 1 comes back, with `delay_ms`
 /// of output delay and blocks of `block` frames once it is back; and where each began, in ms
 /// from the moment slot 1 went or was replugged.
-fn stands_as_slot_1_comes_back(back: Back, delay_ms: u32, block: usize) -> [(f64, f64); 2] {
-    stands_as_slot_1_comes_back_while(back, delay_ms, block, |_| {})
+fn stands_as_slot_1_comes_back(
+    fake: &Arc<Fake>,
+    back: Back,
+    delay_ms: u32,
+    block: usize,
+) -> [(f64, f64); 2] {
+    stands_as_slot_1_comes_back_while(fake, back, delay_ms, block, |_| {})
 }
 
 /// As `stands_as_slot_1_comes_back`, with `meanwhile` done every 10 ms until half a second
 /// after slot 1 is back.
 fn stands_as_slot_1_comes_back_while(
+    fake: &Arc<Fake>,
     back: Back,
     delay_ms: u32,
     block: usize,
     meanwhile: impl Fn(&Engine),
 ) -> [(f64, f64); 2] {
-    let (fake, engine, artnet, mtc) = playing_to_artnet_and_mtc(delay_ms);
+    let (engine, artnet, mtc) = playing_to_artnet_and_mtc(fake, delay_ms);
     let event = match back {
         Back::Replugged => {
             fake.unplug("music");
@@ -2665,7 +2679,8 @@ fn stands_as_slot_1_comes_back_measured() {
     for back in [Back::Replugged, Back::Invalidated] {
         for &(delay_ms, block) in &cases {
             {
-                let [artnet, mtc] = stands_as_slot_1_comes_back(back, delay_ms, block);
+                let [artnet, mtc] =
+                    stands_as_slot_1_comes_back(&Fake::new(), back, delay_ms, block);
                 println!(
                     "{back:?} D={delay_ms} block={block}: Art-Net {:.0} ms at {:+.0}, MTC {:.0} ms at {:+.0}",
                     artnet.0, artnet.1, mtc.0, mtc.1
@@ -2678,14 +2693,16 @@ fn stands_as_slot_1_comes_back_measured() {
 #[test]
 fn the_outputs_never_stand_as_slot_1_comes_back() {
     for back in [Back::Replugged, Back::Invalidated] {
-        // Standing until the new core's first block is about 190 ms here.
-        let [artnet, mtc] = stands_as_slot_1_comes_back(back, 0, 9_600);
-        assert!(
-            artnet.0 < 100.0 && mtc.0 < 100.0,
-            "{back:?}: Art-Net stood {:.0} ms, MTC {:.0} ms",
-            artnet.0,
-            mtc.0
-        );
+        on_time(|fake| {
+            // Standing until the new core's first block is about 190 ms here.
+            let [artnet, mtc] = stands_as_slot_1_comes_back(fake, back, 0, 9_600);
+            assert!(
+                artnet.0 < 100.0 && mtc.0 < 100.0,
+                "{back:?}: Art-Net stood {:.0} ms, MTC {:.0} ms",
+                artnet.0,
+                mtc.0
+            );
+        });
     }
 }
 
@@ -2693,20 +2710,24 @@ fn the_outputs_never_stand_as_slot_1_comes_back() {
 fn the_outputs_never_stand_when_fed_as_slot_1_comes_back() {
     // Each `set_next` feeds every sender, maybe before the new core takes over.
     let no_next = |engine: &Engine| engine.set_next(None, EndAction::Stop);
-    let [artnet, mtc] = stands_as_slot_1_comes_back_while(Back::Invalidated, 0, 9_600, no_next);
-    assert!(
-        artnet.0 < 100.0 && mtc.0 < 100.0,
-        "Art-Net stood {:.0} ms, MTC {:.0} ms",
-        artnet.0,
-        mtc.0
-    );
+    on_time(|fake| {
+        let [artnet, mtc] =
+            stands_as_slot_1_comes_back_while(fake, Back::Invalidated, 0, 9_600, no_next);
+        assert!(
+            artnet.0 < 100.0 && mtc.0 < 100.0,
+            "Art-Net stood {:.0} ms, MTC {:.0} ms",
+            artnet.0,
+            mtc.0
+        );
+    });
 }
 
 /// Paused before the new core may have taken over: the timecode runs on at most a block of
 /// it, then goes back to where it paused.
 #[test]
 fn a_pause_as_slot_1_comes_back_runs_on_at_most_a_block() {
-    let (fake, engine, artnet, _) = playing_to_artnet_and_mtc(0);
+    let fake = Fake::new();
+    let (engine, artnet, _) = playing_to_artnet_and_mtc(&fake, 0);
     fake.plugs["music"].block.store(9_600, Ordering::SeqCst);
     let health = fake.plugs["music"].health.lock().unwrap().clone().unwrap();
     health.invalidate("the sample rate changed".into());
@@ -2747,7 +2768,8 @@ enum Then {
 /// Settings changed while slot 1's new core has yet to take over are not lost, whatever
 /// comes next: the senders are fed when a core takes over.
 fn settings_changed_as_slot_1_comes_back(then: Then) {
-    let (fake, engine, artnet, _) = playing_to_artnet_and_mtc(0);
+    let fake = Fake::new();
+    let (engine, artnet, _) = playing_to_artnet_and_mtc(&fake, 0);
     fake.plugs["music"].block.store(9_600, Ordering::SeqCst);
     let health = fake.plugs["music"].health.lock().unwrap().clone().unwrap();
     health.invalidate("the sample rate changed".into());

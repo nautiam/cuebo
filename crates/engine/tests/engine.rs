@@ -114,25 +114,24 @@ fn plays_in_silence_without_a_device() {
     let (engine, _) = start(None);
     engine.load(
         1,
-        Some(spec("a", Some(wav("one.wav", 48_000, 1.0)), 48_000, 1.0)),
+        Some(spec("a", Some(wav("two.wav", 48_000, 2.0)), 48_000, 2.0)),
     );
-    let asked = Instant::now();
+    let asked = unix_ms();
     engine.play(2);
     let playing = wait_for(&engine, |state| state.status == Status::Playing);
-    let confirmed = Instant::now();
+    let confirmed = unix_ms();
     assert_eq!((playing.status, playing.seq), (Status::Playing, 2));
-    sleep(Duration::from_millis(300));
-    // Bounded by the time that really passed, which a slow machine stretches.
-    let least = confirmed.elapsed();
-    let state = engine.state();
-    let most = asked.elapsed();
-    let samples = |time: Duration| (time.as_secs_f64() * 48_000.0) as i64;
-    let slack = 4_800;
+    let state = wait_for(&engine, |state| state.position_samples >= 43_200);
     assert_eq!(state.status, Status::Playing);
+    assert!(state.position_samples >= 43_200, "{state:?}");
+    // 0.9 s of it, however late it is told.
+    assert!(unix_ms() - asked < 1_300.0, "slow: {state:?}");
+    // By its own stamp: told by a thread that wakes late, it is old when it is read.
+    let heard = state.heard_at_unix_ms.expect("playing");
+    let started = heard - state.position_samples as f64 / 48.0;
     assert!(
-        (samples(least) - slack..=samples(most) + slack).contains(&state.position_samples),
-        "{} after {least:?}..{most:?}",
-        state.position_samples
+        (asked - 10.0..=confirmed + 100.0).contains(&started),
+        "started at {started}, asked at {asked}, seen at {confirmed}: {state:?}"
     );
     assert!(engine.status().device.is_none());
 }

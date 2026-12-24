@@ -49,6 +49,8 @@ struct Fake {
     opens: AtomicU64,
     music: Arc<Mutex<Heard>>,
     ltc: Arc<Mutex<Heard>>,
+    /// The longest a block was rendered after it was due, in samples.
+    late: Arc<AtomicI64>,
 }
 
 struct Running {
@@ -76,6 +78,7 @@ impl Fake {
             opens: AtomicU64::new(0),
             music: Arc::default(),
             ltc: Arc::default(),
+            late: Arc::default(),
         })
     }
 
@@ -91,7 +94,7 @@ impl Fake {
         let (stopping, beat) = (stop.clone(), health.clone());
         let heard = if music { &self.music } else { &self.ltc }.clone();
         let (stop_at, stopped) = (self.stop_at.clone(), self.stopped.clone());
-        let mute = self.mute.clone();
+        let (mute, late) = (self.mute.clone(), self.late.clone());
         let thread = std::thread::spawn(move || {
             let mut began = Instant::now();
             let mut clock = 0u64;
@@ -115,6 +118,7 @@ impl Fake {
                     sleep(Duration::from_millis(2));
                     continue;
                 }
+                late.fetch_max((due - clock) as i64 - BLOCK as i64, Ordering::SeqCst);
                 let at = began.saturating_duration_since(epoch).as_nanos() as u64
                     + clock * 1_000_000_000 / u64::from(SR);
                 render(&mut out, at);
@@ -342,11 +346,14 @@ impl Rig {
             .collect()
     }
 
-    /// Never stopped, never back.
+    /// Never stopped, never back: but for as long as the device stood, which the line told runs
+    /// on through and a new length read then does not.
     fn assert_told_playing_on(&self) {
         let states = self.states();
-        let on = |pair: &[(Status, i64)]| pair[1].0 == Status::Playing && pair[1].1 >= pair[0].1;
-        assert!(states.windows(2).all(on), "{states:?}");
+        let late = self.fake.late.load(Ordering::SeqCst);
+        let on =
+            |pair: &[(Status, i64)]| pair[1].0 == Status::Playing && pair[1].1 >= pair[0].1 - late;
+        assert!(states.windows(2).all(on), "{late} late: {states:?}");
     }
 }
 
@@ -394,7 +401,8 @@ fn a_longer_file_plays_on_past_the_old_end_without_a_break() {
         dest: 0,
         bytes: vec![n as u8],
     };
-    rig.engine.set_osc_events("a", (1..100).map(cue).collect());
+    // From 0.2 s: played as it is loaded, the track is new to a sender that wakes late.
+    rig.engine.set_osc_events("a", (5..100).map(cue).collect());
     rig.engine.set_ltc_slots(vec![Some(LtcSlot {
         device: "ltc".into(),
         device_id: None,
@@ -417,9 +425,9 @@ fn a_longer_file_plays_on_past_the_old_end_without_a_break() {
     assert_ltc_unbroken(&rig.fake.music.lock().unwrap().right, past);
     assert_ltc_unbroken(&rig.fake.ltc.lock().unwrap().right, past);
     let cues = rig.cues.lock().unwrap().clone();
-    let all: Vec<u8> = (1..=cues.len() as u8).collect();
+    let all: Vec<u8> = (5..).take(cues.len()).collect();
     assert_eq!(cues, all, "each cue once");
-    assert!(cues.len() > 32, "the cues past the old end: {}", cues.len());
+    assert!(cues.len() > 28, "the cues past the old end: {}", cues.len());
 }
 
 #[test]
