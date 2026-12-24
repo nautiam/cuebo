@@ -3,6 +3,8 @@ import type { Transport } from "../transport/port";
 import { readSlotFileAgain } from "../video/sources";
 import {
   forgetMedia,
+  isNews,
+  keepsVersion,
   mayPlay,
   onMediaChange,
   otherVersionPlays,
@@ -39,6 +41,9 @@ export function initFileVersions(transport: Transport): () => void {
     const { files, nextFile } = useEngineStatus.getState().status ?? {};
     const main = files?.[0];
     if (main && otherVersionPlays(trackId)) {
+      // Not read again: a refused play has nothing to wait for.
+      const waits = transport.getState().refused && !keepsVersion(trackId);
+      if (followed.has(main.path) && waits) transport.pause();
       if (!files?.slice(1).some((file) => file?.path === main.path)) {
         follow(main.path, forgetMedia);
       } else if (!plays) {
@@ -46,7 +51,7 @@ export function initFileVersions(transport: Transport): () => void {
         follow(main.path, readSlotFileAgain);
       }
     }
-    if (nextFile && stampsOf(nextFile.path).some((stamp) => stamp !== nextFile.stamp)) {
+    if (nextFile && stampsOf(nextFile.path).some((stamp) => isNews(nextFile, stamp))) {
       follow(nextFile.path, forgetMedia);
     }
     if (plays) return;

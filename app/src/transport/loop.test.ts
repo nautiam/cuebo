@@ -5,7 +5,7 @@ import type { FrameRate, TransportDriver } from "../backend/port";
 import { useDocument } from "../document/store";
 import { runOscCommand } from "../osc/commands";
 import { LOOP_STATE_EVERY_MS } from "../osc/loopState";
-import { forgetMedia, trackLength, useTrackMedia } from "../project/mediaCache";
+import { clearMediaCache, trackLength, useTrackMedia } from "../project/mediaCache";
 import type { Services } from "../services";
 import { runAction } from "../shortcuts/actions";
 import { effectiveKeymap } from "../shortcuts/bindings";
@@ -270,12 +270,11 @@ test("a loop the engine refuses is sent again a moment later, and a new one at o
 });
 
 test("a loop waits for the track's length and is sent once the media is read again", async () => {
-  const doc = await open();
-  const path = doc.tracks[0]?.media.main?.absolutePath ?? "";
+  await open();
   run("toggleLoop");
   const range = lastLoop();
   expect(range).not.toBeNull();
-  act(() => forgetMedia(path));
+  act(clearMediaCache);
   expect(lastLoop()).toBeNull();
   at(10);
   const media = renderHook(() => useTrackMedia(loaded()));

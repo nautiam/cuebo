@@ -151,6 +151,15 @@ test("load puts the playhead at the pre-roll start and sends the track", () => {
   expect(transport.getState().trackId).toBeNull();
 });
 
+test("a play pressed just before the engine is to look at the files again still starts", () => {
+  const { transport, sent } = setup();
+  transport.seek(24000);
+  transport.play();
+  transport.load(track, undefined, { positionSamples: 24000, play: true }, true);
+  expect(sent.slice(-3).map(([name]) => name)).toEqual(["load", "seek", "play"]);
+  expect(transport.getState()).toMatchObject({ status: "starting", positionSamples: 24000 });
+});
+
 test("a new offset for the playing track keeps the playhead where the engine plays it", () => {
   const fake = setup();
   fake.transport.seek(48000);
