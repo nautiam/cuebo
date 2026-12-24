@@ -300,7 +300,7 @@ export function createEngineTransport(
     startedFrom = state.positionSamples >= last() ? first() : state.positionSamples;
     holdAt = startedFrom;
     beforeStart = state.status;
-    set({ status: "starting", refused: false });
+    set({ status: "starting", refused: false, positionSamples: startedFrom });
     return true;
   };
 
@@ -344,10 +344,12 @@ export function createEngineTransport(
         positionSamples: first(),
         sampleRate: next?.sampleRate ?? IDLE_SAMPLE_RATE,
       });
+      // A play there would start the track over.
+      const pastEnd = !!resume && resume.positionSamples > last();
       if (!next || !edits) {
         audio.load(nextSeq(), next && engineTrack(next), wanted);
         if (resume) transport.seek(resume.positionSamples);
-        if (resume?.play && startPlay(true)) audio.play(nextSeq());
+        if (resume?.play && !pastEnd && startPlay(true)) audio.play(nextSeq());
         return;
       }
       if (!resume) {
@@ -355,7 +357,7 @@ export function createEngineTransport(
         return;
       }
       const position = moveTo(resume.positionSamples);
-      const play = resume.play && startPlay(true);
+      const play = resume.play && !pastEnd && startPlay(true);
       // The engine answers the load with the seq before, and only the last step with this one.
       nextSeq();
       audio.edit(nextSeq(), engineTrack(next), wanted, { positionSamples: position, play });

@@ -950,3 +950,113 @@ test("a next track that kept its version has the changed file once it is chosen"
   expect(trackLength(second)?.frames).toBe(90 * RATE);
   expect(loads().at(-1)).toEqual(["load", second, 90]);
 });
+
+test.each([RATE, 44_100])(
+  "a file changed twice is followed again when Media 2 is picked again, %i Hz",
+  async (rate) => {
+    const show = await opened([A, B], SONG);
+    const { backend, disk, first, second, select, transport } = show;
+    await select(second);
+    disk.write(A, 90);
+    await select(first);
+    expect(trackLength(first)?.frames).toBe(90 * RATE);
+    disk.rates.set(A, rate);
+    disk.write(A, 30);
+    disk.write(SONG, 30);
+    await pickMedia2(show, SONG);
+    expect((await backend.audio.status()).files?.[0]?.stamp).toBe("3@1");
+    expect(trackLength(first)).toEqual({ sampleRate: rate, frames: 30 * rate });
+    act(() => transport.play());
+    expect(transport.getState()).toMatchObject({ status: "starting", sampleRate: rate });
+  },
+);
+
+test("the next track's file changed twice is followed again when a file is picked", async () => {
+  const show = await opened([A, B]);
+  const { backend, disk, first, second, select } = show;
+  await select(second);
+  disk.write(B, 90);
+  await select(first);
+  expect(trackLength(second)?.frames).toBe(90 * RATE);
+  disk.write(B, 30);
+  disk.write(A, 70);
+  await pick(show, "Edit", "Choose File…", A);
+  expect((await backend.audio.status()).nextFile?.stamp).toBe("3@1");
+  expect(trackLength(second)?.frames).toBe(30 * RATE);
+});
+
+test("a file written on and on is read once more for each pick, not without end", async () => {
+  const show = await opened([A, B], SONG);
+  const { disk, first, second, select, reads } = show;
+  await select(second);
+  disk.write(A, 60);
+  disk.growing = A;
+  await select(first);
+  await settle();
+  const looks = reads(A);
+  await pickMedia2(show, SONG);
+  await settle();
+  await settle();
+  expect(reads(A)).toBeLessThanOrEqual(looks + 1);
+});
+
+test.each([RATE, 44_100])(
+  "the place kept between tracks may lie past the old end of a longer file, %i Hz",
+  async (rate) => {
+    const { disk, first, second, select, transport } = await opened([A, B]);
+    act(() => void updateSection("tracks", { skipToStartOnChange: false }));
+    disk.write(B, 120);
+    await select(second);
+    await select(first);
+    await select(second);
+    act(() => transport.seek(80 * RATE));
+    disk.write(A, 90);
+    disk.rates.set(A, rate);
+    await select(first);
+    expect(transport.getState()).toMatchObject({ sampleRate: rate, positionSamples: 80 * rate });
+  },
+);
+
+test("a place the user moved from is not brought back by a longer file", async () => {
+  const show = await opened([A, B]);
+  const { disk, first, second, select, transport } = show;
+  act(() => void updateSection("tracks", { skipToStartOnChange: false }));
+  disk.write(B, 120);
+  await select(second);
+  await select(first);
+  await select(second);
+  act(() => transport.seek(80 * RATE));
+  await select(first);
+  expect(transport.getState().positionSamples).toBe(60 * RATE);
+  act(() => transport.seek(10 * RATE));
+  act(() => transport.seek(60 * RATE));
+  disk.write(A, 90);
+  await pick(show, "Edit", "Choose File…", A);
+  expect(transport.getState().positionSamples).toBe(60 * RATE);
+});
+
+test.each([
+  { what: "past the new end stands there", at: 30, to: 20, status: "stopped", plays: 0 },
+  { what: "at the old end starts over", at: 60, to: 0, status: "starting", plays: 1 },
+])("a refused play $what", async ({ at, to, status, plays }) => {
+  const show = await opened([A, B]);
+  const { backend, disk, first, second, select, transport } = show;
+  await select(second);
+  disk.rates.set(A, 44_100);
+  disk.write(A, 20);
+  const release = backend.holdAnalyses();
+  await select(first);
+  act(() => transport.seek(at * RATE));
+  act(() => transport.play());
+  refuse(show);
+  const from = backend.audio.sent.length;
+  release();
+  await settle();
+  const sent = backend.audio.sent.slice(from);
+  expect(transport.getState()).toMatchObject({ status, positionSamples: to * 44_100 });
+  expect(
+    sent.filter(([name, , , , resume]) => {
+      return name === "play" || (name === "edit" && (resume as { play?: boolean })?.play);
+    }),
+  ).toHaveLength(plays);
+});

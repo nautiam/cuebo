@@ -138,7 +138,8 @@ export function useTransportSync(): void {
   const { timing, settled } = useSelectedTrack();
   const returnToStart = useSettings((state) => state.settings.returnToStartOnStop);
   // Held until the new track's audio is read, since its length and rate come with it.
-  const carried = useRef<{ trackId: string; seconds: number } | null>(null);
+  // `end`: where the playhead stands instead, since the track, as last read, is too short for it.
+  const carried = useRef<{ trackId: string; seconds: number; end?: number } | null>(null);
   const loaded = useRef<LoadedTrack | null>(null);
   // The tracks promised to the transport since its last load, newest last.
   const promised = useRef<string[]>([]);
@@ -159,6 +160,8 @@ export function useTransportSync(): void {
   useEffect(
     () =>
       transport.subscribe((state) => {
+        const end = carried.current?.end;
+        if (end !== undefined && end !== state.positionSamples) carried.current = null;
         const moved = state.trackId !== null && promised.current.includes(state.trackId);
         if (!moved) return;
         promised.current = [];
@@ -188,6 +191,9 @@ export function useTransportSync(): void {
     loadsDone.current = loads;
     // The transport moved on to this track itself: it has it loaded and playing already.
     if (timing && before.trackId === timing.id && previous?.id !== timing.id) return;
+    const wanted = carried.current?.end === undefined ? null : carried.current.seconds;
+    const placeAt = (seconds: number, { sampleRate, frameRate }: LoadedTrack) =>
+      nearestFrameSample(Math.round(seconds * sampleRate), sampleRate, frameRate);
     // The engine needs the new frame rate or offset, but the playhead stays where it was; so it
     // does when the file changed and has another length.
     if (
@@ -202,8 +208,8 @@ export function useTransportSync(): void {
       promised.current = [];
       const play = before.status === "playing" || before.status === "starting";
       // A chase puts it at the timecode itself.
-      const resume =
-        before.driver === "chase" ? undefined : { positionSamples: before.positionSamples, play };
+      const positionSamples = wanted === null ? before.positionSamples : placeAt(wanted, timing);
+      const resume = before.driver === "chase" ? undefined : { positionSamples, play };
       transport.load(timing, upcoming.current, resume, again);
       return;
     }
@@ -217,9 +223,8 @@ export function useTransportSync(): void {
     ) {
       // Its file changed: the playhead keeps its time.
       promised.current = [];
-      const sample = Math.round((before.positionSamples / before.sampleRate) * timing.sampleRate);
       const resume = {
-        positionSamples: nearestFrameSample(sample, timing.sampleRate, timing.frameRate),
+        positionSamples: placeAt(wanted ?? before.positionSamples / before.sampleRate, timing),
         play: before.status === "playing" || before.status === "starting",
       };
       transport.load(timing, upcoming.current, resume, again);
@@ -238,13 +243,12 @@ export function useTransportSync(): void {
     promised.current = [];
     transport.load(timing, upcoming.current, undefined, again);
     const keep = carried.current;
-    const frameRate = useDocument
-      .getState()
-      .document.tracks.find((track) => track.id === timing?.id)?.frameRate;
-    if (!keep || !timing || !frameRate) return;
-    const sample = Math.round(keep.seconds * timing.sampleRate);
-    transport.seek(nearestFrameSample(sample, timing.sampleRate, frameRate));
-    if (settled) carried.current = null;
+    if (!keep || !timing) return;
+    const sample = placeAt(keep.seconds, timing);
+    transport.seek(sample);
+    if (!settled) return;
+    const short = timing.mediaPath !== null && sample > timing.frames;
+    carried.current = short ? { ...keep, end: timing.frames } : null;
   }, [transport, timing, settled, loads]);
   // After the load above: what it carried is not sent again, a load without it is.
   // biome-ignore lint/correctness/useExhaustiveDependencies: each load needs the promise again
