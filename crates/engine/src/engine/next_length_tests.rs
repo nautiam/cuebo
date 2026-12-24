@@ -137,3 +137,25 @@ fn a_longer_length_told_in_the_last_render_does_not_play_on_past_a_pause() {
     let core = longer_in_the_last_render(control, renderer, true);
     assert_eq!((core.status, core.position), (Status::Stopped, 24_000));
 }
+
+/// With no length told yet, its start is its end too: standing there is no end just reached.
+#[test]
+fn a_track_with_no_length_that_waits_at_its_start_does_not_play_once_told_one() {
+    let (mut control, mut renderer) = plays_a();
+    let b = spec("b", 0);
+    let mut next = control.new_next(b.clone(), EndAction::Advance, &mut vec![]);
+    next.cached = Some(read(&b));
+    control.next = Some(next);
+    control.send_next();
+    let number = control.nexts.back().unwrap().number;
+    while control.link.shared.read().loads != number {
+        render(&control, &mut renderer);
+    }
+    assert_eq!(renderer.core.snapshot().status, Status::Stopped);
+
+    control.set_next(Some(spec("b", 72_000)), EndAction::Advance);
+    control.follow(number);
+    let core = render(&control, &mut renderer);
+    assert_eq!(control.view.as_ref().unwrap().frames.0, 72_000);
+    assert_eq!((core.status, core.position), (Status::Stopped, 0));
+}
