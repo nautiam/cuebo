@@ -9,7 +9,16 @@
   font-size: var(--text-xs);
 }
 
+/* About nine channels, then it scrolls. */
+.meter-strip:not([data-compact]) {
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+/* Ten bars are as tall as the transport bar allows; more go on in further columns. */
 .meter-strip[data-compact="true"] {
+  flex-wrap: wrap;
+  max-height: 49px;
   gap: 1px;
   min-width: 64px;
   width: 96px;

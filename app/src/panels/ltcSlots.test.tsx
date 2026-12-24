@@ -1071,14 +1071,14 @@ test("every new text exists in English and in Vietnamese", () => {
   }
 });
 
-test("the transport bar has a thin meter of slot 1, one bar per channel", async () => {
+test("the transport bar has a thin meter of slot 1, one bar per channel that plays", async () => {
   const backend = new SlotBackend();
   current = backend.engine;
   await openApp(sampleProject(["/music/a.wav"]), backend);
   act(() => backend.engine.setStatus(RUNNING));
   const bar = within(screen.getByTestId("transport-bar")).getByTestId("meter-slot-1");
   expect(bar.dataset.compact).toBe("true");
-  expect(within(bar).getAllByRole("meter")).toHaveLength(4);
+  expect(within(bar).getAllByRole("meter")).toHaveLength(2);
   expect(within(bar).queryByText("Left")).toBeNull();
 });
 

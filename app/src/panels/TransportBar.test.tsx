@@ -1129,7 +1129,6 @@ test("the bar's meter names slot 1's channels from the routing of the name chose
   expect(strip.getAllByRole("meter").map((meter) => meter.getAttribute("aria-label"))).toEqual([
     "Channel 1, LTC",
     "Channel 2, Mono",
-    "Channel 3, Mute",
   ]);
 });
 

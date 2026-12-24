@@ -45,8 +45,11 @@ async function setup() {
   const services = await boot(backend, "en");
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(ServicesProvider, { value: services }, children);
-  const show = (routing: ChannelSource[] = ["left", "right"], slot: 1 | 2 | 3 = 1) =>
-    render(<MeterStrip slot={slot} routing={routing} />, { wrapper });
+  const show = (
+    routing: ChannelSource[] = ["left", "right"],
+    slot: 1 | 2 | 3 = 1,
+    compact = false,
+  ) => render(<MeterStrip slot={slot} routing={routing} compact={compact} />, { wrapper });
   const send = (slots: SlotLevels[]) => act(() => backend.engine.emitMeters(slots));
   return { engine: backend.engine, show, send, wrapper };
 }
@@ -123,6 +126,27 @@ test("the columns follow the number of channels the engine reports", async () =>
   expect(columns()[2]?.getAttribute("aria-valuenow")).toBe("-12");
   // Past the routing a channel is named by its number.
   expect(columns()[7]?.getAttribute("aria-label")).toBe("Channel 8, Channel 8");
+});
+
+test("the thin strip leaves out the channels that play nothing, and each bar keeps its channel", async () => {
+  const { show, send } = await setup();
+  const routing = Array.from({ length: 64 }, (): ChannelSource => "mute");
+  routing[1] = "left";
+  routing[62] = "ltc";
+  const { container } = show(routing, 1, true);
+  const names = () => columns().map((column) => column.getAttribute("aria-label"));
+  expect(names()).toEqual(["Channel 2, Left", "Channel 63, LTC"]);
+  const peaks = Array.from({ length: 66 }, () => 0);
+  peaks[1] = 0.5;
+  peaks[62] = 1;
+  send([{ slot: 1, live: true, peaks }]);
+  frame(0);
+  // The two channels past the routing are never played.
+  expect(names()).toEqual(["Channel 2, Left", "Channel 63, LTC"]);
+  expect(columns().map((column) => column.getAttribute("aria-valuenow"))).toEqual(["-6", "0"]);
+  expect(clips(container).map((clip) => clip.dataset.clipped)).toEqual(["false", "true"]);
+  fireEvent.click(clips(container)[1] as HTMLElement);
+  expect(clips(container)[1]?.dataset.clipped).toBe("false");
 });
 
 test("LTC turned off falls to the floor after the hold and the fall, and holds no old peak", async () => {

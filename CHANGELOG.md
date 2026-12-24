@@ -41,6 +41,9 @@ builds of `main` come from CI.
 - Picking the same file again in the track dialog, for the track's music or for Media 2 and
   Media 3, reads it as it is now: its length and its sound. So does adding a new track with a
   file another track has. The loaded track takes it once it no longer plays and **Chase** is off.
+- The level meter of the bottom bar no longer covers the cue list with a device of many channels,
+  such as the default device of Ubuntu, which offers 64: it shows only the channels that play
+  something. In Settings, the meter of such a device scrolls.
 
 ## [0.4.0] - 2026-12-24
 
