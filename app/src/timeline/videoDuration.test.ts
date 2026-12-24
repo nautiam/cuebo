@@ -1,5 +1,10 @@
 import { act, renderHook } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
+import { MemoryBackend } from "../backend/memory";
+import { boot, ServicesProvider } from "../services";
+import { sampleProject } from "../test/app";
+import { useVideoServing, useVideoSource } from "../video/sources";
 import { forgetVideoDurations, setVideoProbe, useVideoDuration } from "./videoDuration";
 
 interface Probe {
@@ -105,4 +110,70 @@ test("a probe stops its load when done, and gives up after 10 s", () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("a length forgotten while it is shown is read again from the same address", () => {
+  const shown = renderHook(() => useVideoDuration("/v/a.mp4", "media://a"));
+  loaded(probes[0], 10);
+  act(() => forgetVideoDurations());
+  expect(shown.result.current).toBeNull();
+  expect(probes).toHaveLength(2);
+  loaded(probes[1], 20);
+  expect(shown.result.current).toBe(20);
+});
+
+test("the same file in both slots is not read over and over", () => {
+  const shown = renderHook(() => [
+    useVideoDuration("/v/a.mp4", "media://aux1"),
+    useVideoDuration("/v/a.mp4", "media://aux2"),
+  ]);
+  expect(probes).toHaveLength(2);
+  loaded(probes[1], 10);
+  expect(shown.result.current).toEqual([10, 10]);
+  act(() => forgetVideoDurations());
+  expect(probes).toHaveLength(3);
+  loaded(probes[2], 20);
+  expect(shown.result.current).toEqual([20, 20]);
+});
+
+async function openVideo() {
+  const backend = new MemoryBackend();
+  const doc = sampleProject(["/m/a.wav"]);
+  const [track] = doc.tracks;
+  if (!track) throw new Error("no track");
+  const slot = { relativePath: null, offsetSeconds: 0, hidden: false, gainDb: 0, muted: false };
+  track.media.aux1 = { ...slot, absolutePath: "/v/a.mp4" };
+  backend.seedProject("/shows/a.cuebo", doc);
+  const services = await boot(backend, "en");
+  const { lifecycle } = services;
+  const open = () => act(() => lifecycle.openProject("/shows/a.cuebo"));
+  await open();
+  const wrapper = ({ children }: { children: ReactNode }) =>
+    createElement(ServicesProvider, { value: services }, children);
+  const shown = renderHook(
+    () => {
+      useVideoServing();
+      const source = useVideoSource(track.id, "aux1");
+      return useVideoDuration("/v/a.mp4", source?.status === "ready" ? source.url : null);
+    },
+    { wrapper },
+  );
+  await vi.waitFor(() => expect(probes).toHaveLength(1));
+  loaded(probes[0], 10);
+  expect(shown.result.current).toBe(10);
+  return { lifecycle, open, shown };
+}
+
+test("a video changed on disk has its new length once the project is opened again", async () => {
+  const { open, shown } = await openVideo();
+  await open();
+  await vi.waitFor(() => expect(probes).toHaveLength(2));
+  loaded(probes[1], 20);
+  expect(shown.result.current).toBe(20);
+});
+
+test.each(["newProject", "closeToStart"] as const)("%s forgets the lengths", async (leave) => {
+  const { lifecycle, shown } = await openVideo();
+  await act(() => lifecycle[leave]());
+  expect(shown.result.current).toBeNull();
 });
