@@ -835,6 +835,7 @@ impl World {
         self.command(
             Command::Retime {
                 track: track.clone(),
+                plays_on: true,
             },
             None,
         );

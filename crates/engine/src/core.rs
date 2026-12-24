@@ -265,8 +265,11 @@ pub enum Command {
     },
     /// New timing for the current track, same music: LTC follows from the next frame edge and
     /// the music goes on. Handed back unused when another track is current.
+    /// `plays_on`: no pause was sent since it was told to play, so a later end plays on from the
+    /// old one.
     Retime {
         track: Arc<LoadedTrack>,
+        plays_on: bool,
     },
     Routing([ChannelSource; MAX_CHANNELS]),
     Gains {
@@ -629,7 +632,7 @@ impl Core {
                 self.return_to_start = enabled;
             }
             Command::HoldAtEnd(enabled) => self.hold_at_end = enabled,
-            Command::Retime { track } => {
+            Command::Retime { track, plays_on } => {
                 if !self
                     .track
                     .as_ref()
@@ -653,7 +656,7 @@ impl Core {
                     self.generation += 1;
                 }
                 // Sent while it played, a later end came just after the old one.
-                if ended && self.position < self.last() && !self.hold_at_end {
+                if plays_on && ended && self.position < self.last() && !self.hold_at_end {
                     self.play();
                 }
                 return [old, None];

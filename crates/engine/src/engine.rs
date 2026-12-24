@@ -6955,6 +6955,7 @@ impl Control {
             let mix = track.mix;
             self.send(Command::Retime {
                 track: Arc::new(track),
+                plays_on: self.plays_on,
             });
             if old_mix != mix {
                 let loads = self.current;

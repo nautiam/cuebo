@@ -832,6 +832,7 @@ fn a_retime_moves_ltc_to_the_new_offset_on_the_next_frame_edge_and_keeps_the_mus
 
     let [old, none] = core.apply(Command::Retime {
         track: timed("01:00:30:00"),
+        plays_on: true,
     });
     assert!(Arc::ptr_eq(&old.unwrap(), &first) && none.is_none());
     assert_eq!(
@@ -872,15 +873,22 @@ fn a_shorter_length_takes_a_paused_track_back_to_its_end_as_a_jump() {
     render(&mut core, 1, SR as usize * 2);
     core.apply(Command::Pause { seq: 3 });
     let paused = core.snapshot();
-    core.apply(Command::Retime { track: long(1) });
+    core.apply(Command::Retime {
+        track: long(1),
+        plays_on: false,
+    });
     let now = core.snapshot();
     assert_eq!((now.status, now.position), (Status::Paused, i64::from(SR)));
     assert_ne!(now.generation, paused.generation);
 }
 
 #[test]
-fn a_longer_length_just_after_the_end_plays_on_but_not_where_a_chase_holds() {
-    for (hold, then) in [(false, Status::Playing), (true, Status::Stopped)] {
+fn a_longer_length_just_after_the_end_plays_on_but_not_once_paused_or_where_a_chase_holds() {
+    for (plays_on, hold, then) in [
+        (true, false, Status::Playing),
+        (false, false, Status::Stopped),
+        (true, true, Status::Stopped),
+    ] {
         let mut core = core(SR, &[Left]);
         core.apply(Command::Load {
             seq: 1,
@@ -890,7 +898,10 @@ fn a_longer_length_just_after_the_end_plays_on_but_not_where_a_chase_holds() {
         render(&mut core, 1, SR as usize + 100);
         assert_eq!(core.snapshot().status, Status::Stopped);
         core.apply(Command::HoldAtEnd(hold));
-        core.apply(Command::Retime { track: long(3) });
+        core.apply(Command::Retime {
+            track: long(3),
+            plays_on,
+        });
         let now = core.snapshot();
         assert_eq!((now.status, now.position), (then, i64::from(SR)));
     }
@@ -917,6 +928,7 @@ fn a_retime_for_another_track_is_handed_back() {
     });
     let [back, none] = core.apply(Command::Retime {
         track: other.clone(),
+        plays_on: true,
     });
     assert!(Arc::ptr_eq(&back.unwrap(), &other) && none.is_none());
     assert_eq!(Arc::strong_count(&current), 2, "still the current track");

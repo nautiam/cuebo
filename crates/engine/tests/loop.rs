@@ -311,10 +311,12 @@ fn a_new_timing_keeps_the_loop_and_holds_b_before_a_shorter_end() {
     });
     core.apply(Command::Retime {
         track: track("a", 30_000),
+        plays_on: true,
     });
     assert_eq!(core.snapshot().loop_span, Some((9_600, 30_000)));
     core.apply(Command::Retime {
         track: track("a", 10_000),
+        plays_on: true,
     });
     assert_eq!(core.snapshot().loop_span, None);
 }
