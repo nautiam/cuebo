@@ -126,6 +126,11 @@ impl TimecodeSource for Source {
 
 type Events = Arc<Mutex<Vec<(Instant, EngineEvent)>>>;
 
+fn unix_ms() -> f64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    now.as_secs_f64() * 1e3
+}
+
 fn silence() -> Loader {
     gated(Arc::new(AtomicBool::new(true)))
 }
@@ -681,29 +686,27 @@ fn a_chase_whose_device_will_not_open_plays_on_the_silent_clock_without_waiting(
         let sender = Sender::new(START + 125, FrameRate::F25, 1.0);
         chase(&engine, &sender, ChaseMode::Chase);
         wait_status(&engine, Status::Playing);
-        // By when the engine told each, not when this thread woke to see it.
-        let told = |of: &dyn Fn(&EngineEvent) -> bool| {
-            let events = events.lock().unwrap();
-            events
-                .iter()
-                .find(|(_, event)| of(event))
-                .map(|(at, _)| *at)
-        };
-        let locked = told(&|event| {
-            matches!(event, EngineEvent::Status(status) if status.timecode_in.as_ref()
-                .is_some_and(|input| matches!(input.state, ChaseState::Locked { .. })))
-        })
-        .expect("the lock was not told");
-        let played = told(&|event| {
-            matches!(event, EngineEvent::Transport(state) if state.status == Status::Playing)
-        })
-        .expect("the play was not told");
-        let took = played.saturating_duration_since(locked);
+        // By when the engine told the lock, not when this thread woke to see it, and when the
+        // play is heard, not when an engine that woke late told it.
+        let told = events.lock().unwrap().clone();
+        let locked = (told.iter())
+            .find(|(_, event)| {
+                matches!(event, EngineEvent::Status(status) if status.timecode_in.as_ref()
+                    .is_some_and(|input| matches!(input.state, ChaseState::Locked { .. })))
+            })
+            .map(|(at, _)| unix_ms() - at.elapsed().as_secs_f64() * 1e3)
+            .expect("the lock was not told");
+        let heard = (told.iter())
+            .find_map(|(_, event)| match event {
+                EngineEvent::Transport(state) if state.status == Status::Playing => {
+                    state.heard_at_unix_ms
+                }
+                _ => None,
+            })
+            .expect("the play was not told");
+        let took = heard - locked;
         // A try that failed leaves the silent clock, whose lead is known: nothing to wait for.
-        assert!(
-            took < Duration::from_millis(150),
-            "played {took:?} after the lock"
-        );
+        assert!(took < 150.0, "heard {took:.0} ms after the lock");
         assert!(engine.status().device.is_none());
     });
 }

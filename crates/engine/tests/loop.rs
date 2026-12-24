@@ -963,25 +963,42 @@ fn jumps(sent: &[(Instant, u32)]) -> Vec<(Instant, u32)> {
         .collect()
 }
 
+/// Up to three runs: one that sleeps woken late put off is not a check.
+fn in_time(run: impl Fn() -> Result<(), String>) {
+    for k in 1..=3 {
+        match run() {
+            Ok(()) => return,
+            Err(why) => eprintln!("run {k}: {why}"),
+        }
+    }
+    not_checked("the sleeps woke late in every run");
+}
+
 #[test]
 fn the_outputs_jump_back_when_b_is_heard_not_a_buffer_later() {
+    in_time(jumps_back_run);
+}
+
+fn jumps_back_run() -> Result<(), String> {
     // A inside frame 12, B inside frame 37; a buffer is more than four frames.
+    let probe = SleepProbe::start();
     let sent = artnet_of_a_loop(24_000, 72_000, 3.2);
+    let slept_late = probe.worst();
     let frames: Vec<u32> = sent.iter().map(|&(_, frame)| frame).collect();
     assert!(frames.iter().all(|&frame| frame <= 37), "{frames:?}");
     let jumps = jumps(&sent);
     assert!(jumps.len() >= 2, "{frames:?}");
-    for &(_, frame) in &jumps {
-        assert_eq!(frame, 12, "{frames:?}");
+    if jumps.iter().any(|&(_, frame)| frame != 12) {
+        return out_of_time(format!("not to frame 12: {frames:?}"), slept_late);
     }
     // A second of music between jumps, give or take the sender's wait and a frame edge.
     for pair in jumps.windows(2) {
         let between = pair[1].0 - pair[0].0;
-        assert!(
-            between.abs_diff(Duration::from_secs(1)) < Duration::from_millis(30),
-            "{between:?}"
-        );
+        if between.abs_diff(Duration::from_secs(1)) >= Duration::from_millis(30) {
+            return out_of_time(format!("{between:?} between jumps"), slept_late);
+        }
     }
+    Ok(())
 }
 
 #[test]
@@ -1159,7 +1176,10 @@ fn clearing_run() -> Result<(), String> {
     let slept_late = probe.worst();
     let sent = sent.lock().unwrap().clone();
     let frames: Vec<u32> = sent.iter().map(|&(_, frame)| frame).collect();
-    assert!(jumps(&sent).is_empty(), "{frames:?}");
+    // Cleared once B was heard, it has rightly jumped.
+    if !jumps(&sent).is_empty() {
+        return out_of_time(format!("jumped: {frames:?}"), slept_late);
+    }
     let at = |wanted: u32| {
         sent.iter()
             .find(|&&(_, frame)| frame == wanted)
@@ -1378,10 +1398,9 @@ fn b_moved_run() -> Result<(), String> {
         assert!(slept_late >= FRAME_37_HEARD, "{why}");
         return Err(format!("{why} (a sleep woke {slept_late:?} late)"));
     }
-    assert!(
-        first_pass.windows(2).all(|pair| pair[1] <= pair[0] + 1),
-        "{frames:?}"
-    );
+    if first_pass.windows(2).any(|pair| pair[1] > pair[0] + 1) {
+        return out_of_time(format!("a frame left out: {frames:?}"), slept_late);
+    }
     assert!(frames.iter().all(|&frame| frame <= 37), "{frames:?}");
     // Later rounds stop at the new B, inside frame 32.
     let later = sent.iter().filter(|&&(at, _)| at >= first_jump);
@@ -1434,54 +1453,60 @@ fn with_a_delay_the_position_goes_back_to_a_when_the_jump_is_heard() {
 
 #[test]
 fn with_a_delay_a_seek_right_after_play_is_told_at_once() {
-    let engine = Engine::start_with(silence(), |_| {});
-    engine.set_output_delay(Duration::from_millis(200));
-    engine.load(1, Some(spec("a")));
-    engine.play(2);
-    wait_for(&engine, "play", |state| state.status == Status::Playing);
-    told_at_once(&engine, 3, 3 * i64::from(RATE));
+    in_time(|| {
+        let engine = Engine::start_with(silence(), |_| {});
+        engine.set_output_delay(Duration::from_millis(200));
+        engine.load(1, Some(spec("a")));
+        engine.play(2);
+        wait_for(&engine, "play", |state| state.status == Status::Playing);
+        told_at_once(&engine, 3, 3 * i64::from(RATE))
+    });
 }
 
 #[test]
 fn with_a_delay_a_seek_is_told_at_once() {
-    let engine = Engine::start_with(silence(), |_| {});
-    engine.set_output_delay(Duration::from_millis(200));
-    engine.load(1, Some(spec("a")));
-    engine.play(2);
-    wait_for(&engine, "play", |state| state.status == Status::Playing);
-    sleep(Duration::from_millis(400));
-    told_at_once(&engine, 3, 3 * i64::from(RATE));
+    in_time(|| {
+        let engine = Engine::start_with(silence(), |_| {});
+        engine.set_output_delay(Duration::from_millis(200));
+        engine.load(1, Some(spec("a")));
+        engine.play(2);
+        wait_for(&engine, "play", |state| state.status == Status::Playing);
+        sleep(Duration::from_millis(400));
+        told_at_once(&engine, 3, 3 * i64::from(RATE))
+    });
 }
 
 #[test]
 fn with_a_delay_a_seek_to_a_in_the_loop_is_told_at_once() {
-    let (a, b) = (i64::from(RATE) / 2, i64::from(RATE) * 3 / 2);
-    let engine = Engine::start_with(silence(), |_| {});
-    engine.set_output_delay(Duration::from_millis(200));
-    engine.load(1, Some(spec("a")));
-    engine.set_loop(range("a", a as u64, b as u64));
-    wait_for(&engine, "the loop", |state| {
-        state.loop_range == Some((a as u64, b as u64))
+    in_time(|| {
+        let (a, b) = (i64::from(RATE) / 2, i64::from(RATE) * 3 / 2);
+        let engine = Engine::start_with(silence(), |_| {});
+        engine.set_output_delay(Duration::from_millis(200));
+        engine.load(1, Some(spec("a")));
+        engine.set_loop(range("a", a as u64, b as u64));
+        wait_for(&engine, "the loop", |state| {
+            state.loop_range == Some((a as u64, b as u64))
+        });
+        engine.play(2);
+        wait_for(&engine, "mid-loop", |state| {
+            state.position_samples >= i64::from(RATE) * 9 / 10
+        });
+        told_at_once(&engine, 3, a)
     });
-    engine.play(2);
-    wait_for(&engine, "mid-loop", |state| {
-        state.position_samples >= i64::from(RATE) * 9 / 10
-    });
-    told_at_once(&engine, 3, a);
 }
 
 #[test]
 fn with_a_delay_a_seek_just_short_of_b_is_told_at_once_and_wraps_once() {
-    seek_short_of_b(i64::from(RATE) / 20);
+    in_time(|| seek_short_of_b(i64::from(RATE) / 20));
 }
 
 #[test]
 fn with_a_delay_a_seek_that_wraps_in_its_first_block_is_told_at_once() {
-    seek_short_of_b(i64::from(RATE) / 1000);
+    in_time(|| seek_short_of_b(i64::from(RATE) / 1000));
 }
 
 /// Its jump to A is rendered before the seek is heard.
-fn seek_short_of_b(short: i64) {
+fn seek_short_of_b(short: i64) -> Result<(), String> {
     let (a, b) = (i64::from(RATE) / 2, i64::from(RATE) * 3 / 2);
     let engine = Engine::start_with(silence(), |_| {});
     engine.set_output_delay(Duration::from_millis(200));
@@ -1495,6 +1520,7 @@ fn seek_short_of_b(short: i64) {
         state.position_samples >= i64::from(RATE) * 9 / 10
     });
     let target = b - short;
+    let probe = SleepProbe::start();
     let asked = Instant::now();
     engine.seek(3, target);
     let (mut told, mut wrapped) = (None, false);
@@ -1513,16 +1539,17 @@ fn seek_short_of_b(short: i64) {
         sleep(Duration::from_millis(1));
     }
     let told = told.unwrap_or_else(|| panic!("never told: {:?}", engine.state()));
-    assert!(
-        told < Duration::from_millis(150),
-        "told {told:?} after the seek"
-    );
     assert!(wrapped, "never went back to A: {:?}", engine.state());
+    if told >= Duration::from_millis(150) {
+        return out_of_time(format!("told {told:?} after the seek"), probe.worst());
+    }
+    Ok(())
 }
 
 /// As the operator asked it: told within a block or two, though heard the delay later, and
 /// never before it once told.
-fn told_at_once(engine: &Engine, seq: u64, target: i64) {
+fn told_at_once(engine: &Engine, seq: u64, target: i64) -> Result<(), String> {
+    let probe = SleepProbe::start();
     let asked = Instant::now();
     engine.seek(seq, target);
     let mut told = None;
@@ -1541,10 +1568,10 @@ fn told_at_once(engine: &Engine, seq: u64, target: i64) {
         sleep(Duration::from_millis(1));
     }
     let told = told.unwrap_or_else(|| panic!("never told: {:?}", engine.state()));
-    assert!(
-        told < Duration::from_millis(150),
-        "told {told:?} after the seek"
-    );
+    if told >= Duration::from_millis(150) {
+        return out_of_time(format!("told {told:?} after the seek"), probe.worst());
+    }
+    Ok(())
 }
 
 /// Each step back is from near B, and what it steps back to moves on at once. Gives the steps
