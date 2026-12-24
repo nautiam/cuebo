@@ -1261,20 +1261,30 @@ fn a_play_on_the_silent_clock_does_not_open_a_device_not_listed() {
     );
 }
 
+/// Woken late, the engine lets it go and opens it again at once: too soon to be seen closed.
+fn let_go(fake: &Fake, engine: &Engine, label: &str, opened: usize) {
+    let live = || fake.live.load(Ordering::SeqCst);
+    plays_on_until(engine, "let go", || {
+        live() == 0 || fake.opens_of(label) > opened
+    });
+    assert!(live() <= 1, "opened again before it was let go");
+}
+
 #[test]
 fn a_device_that_never_calls_back_is_let_go_and_looked_for_again() {
     let fake = Fake::new(&[("A", None, false)]);
     let engine = playing_without(&fake, "A");
     fake.plug("A", None).mute.store(true, Ordering::SeqCst);
     fake.plug_in("A", None);
-    plays_on_until(&engine, "opened", || fake.opens_of("A") > 0);
-    plays_on_until(&engine, "let go", || fake.live.load(Ordering::SeqCst) == 0);
+    plays_on_until(&engine, "opened", || fake.live.load(Ordering::SeqCst) > 0);
+    let opened = fake.opens_of("A");
+    let_go(&fake, &engine, "A", opened);
     assert_eq!(device(&engine), None);
     // Listed, and it did not start. Told just after it is let go.
     plays_on_until(&engine, "failed", || {
         slot_1(&engine) == MusicSlotState::Failed
     });
-    plays_on_until(&engine, "tried again", || fake.opens_of("A") > 1);
+    plays_on_until(&engine, "tried again", || fake.opens_of("A") > opened);
     fake.plug("A", None).mute.store(false, Ordering::SeqCst);
     plays_on_until(&engine, "A", || device(&engine).as_deref() == Some("A"));
 }
@@ -1327,7 +1337,7 @@ fn a_renamed_twin_found_again_after_a_failed_attach() {
         .store(true, Ordering::SeqCst);
     fake.plug_in("USB", Some("id3"));
     plays_on_until(&engine, "opened", || fake.opens_of("USB") > 0);
-    plays_on_until(&engine, "let go", || fake.live.load(Ordering::SeqCst) == 0);
+    let_go(&fake, &engine, "USB", 1);
     plays_on_until(&engine, "failed", || {
         slot_1(&engine) == MusicSlotState::Failed
     });
@@ -4537,15 +4547,20 @@ fn paused_while_held_as_it_opens_again(
 
 #[test]
 fn a_pause_while_the_device_opens_again_stays_paused_once_it_is_taken() {
-    let (paused, taken) = paused_while_it_opens_again(&Fake::new(&[("A", None, true)]), 1_000, 20);
-    assert_eq!(paused.track_id.as_deref(), Some("a"), "{paused:?}");
-    assert_eq!((taken.status, taken.seq), (Status::Paused, 4), "{taken:?}");
-    assert_eq!(taken.position_samples, paused.position_samples);
+    // The silent clock it pauses on woken late, the pause lands short of where it was told.
+    on_time(
+        || Fake::new(&[("A", None, true)]),
+        |fake| {
+            let (paused, taken) = paused_while_it_opens_again(fake, 1_000, 20);
+            assert_eq!(paused.track_id.as_deref(), Some("a"), "{paused:?}");
+            assert_eq!((taken.status, taken.seq), (Status::Paused, 4), "{taken:?}");
+            assert_eq!(taken.position_samples, paused.position_samples);
+        },
+    );
 }
 
 #[test]
 fn a_pause_past_the_end_while_the_device_opens_again_stays_paused_in_the_next_track() {
-    // The silent clock it pauses on woken late, the pause lands short of where it was told.
     on_time(
         || Fake::new(&[("A", None, true)]),
         |fake| {
