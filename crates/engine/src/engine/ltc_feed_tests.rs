@@ -59,7 +59,7 @@ fn an_ltc_slot_is_fed_for_the_new_core_only_once_it_takes_over() {
     assert_eq!(renderer.fed_rate(), Some(44_100));
 }
 
-fn spec(id: &str, frames: u64) -> TrackSpec {
+pub(super) fn spec(id: &str, frames: u64) -> TrackSpec {
     TrackSpec {
         id: id.into(),
         media: Some(format!("{id}.wav").into()),
@@ -74,7 +74,7 @@ fn spec(id: &str, frames: u64) -> TrackSpec {
     }
 }
 
-fn media(frames: u64) -> Music {
+pub(super) fn media(frames: u64) -> Music {
     Media {
         sample_rate: 48_000,
         left: vec![0.0; frames as usize].into_boxed_slice(),
@@ -193,7 +193,7 @@ fn a_load_lets_go_of_the_next_track_cleared_before_it() {
         media: None,
         ..spec(id, 48_000)
     };
-    control.load(1, Some(silent("a")), None, true);
+    control.load(1, Some(silent("a")), None, true, false);
     control.set_next(Some(silent("b")), EndAction::PlayNext);
     control.set_next(None, EndAction::Stop);
     let fed = |control: &Control| control.next_fed().map(|(spec, ..)| spec.id.clone());
@@ -203,6 +203,7 @@ fn a_load_lets_go_of_the_next_track_cleared_before_it() {
         Some(silent("c")),
         Some((silent("d"), EndAction::PlayNext)),
         true,
+        false,
     );
     assert_eq!(fed(&control).as_deref(), Some("d"));
 }

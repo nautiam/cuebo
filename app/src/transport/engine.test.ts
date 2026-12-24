@@ -169,7 +169,38 @@ test("a new offset for the playing track keeps the playhead where the engine pla
   expect(fake.transport.getState()).toMatchObject({ status: "playing", positionSamples: 48000 });
 });
 
-test("anything but a new timecode for the same music starts the playing track again from the top", () => {
+test.each([
+  { frames: 192_000, at: 48_000, play: true },
+  { frames: 24_000, at: 24_000, play: false },
+])(
+  "a new length for the playing track, $frames, never shows it stopped",
+  ({ frames, at, play }) => {
+    const fake = setup();
+    fake.transport.seek(48000);
+    playing(fake, 48000);
+    const shown: string[] = [];
+    fake.transport.subscribe((state) => shown.push(state.status));
+    const resume = { positionSamples: 48000, play: true };
+    fake.transport.load({ ...track, frames }, undefined, resume);
+    // What stands there is for an engine that had stopped: one that plays goes on.
+    expect(fake.sent.at(-1)).toMatchObject(["edit", 5, { id: "a", frames }, { ...resume, play }]);
+    fake.transport.tick();
+    expect(fake.transport.getState()).toMatchObject({ status: "playing", positionSamples: at });
+    expect(shown).not.toContain("stopped");
+    expect(shown).not.toContain("starting");
+  },
+);
+
+test("a new length for a paused track loads it again where it stands", () => {
+  const fake = setup();
+  playing(fake, 48000);
+  fake.transport.pause();
+  const resume = { positionSamples: 48000, play: false };
+  fake.transport.load({ ...track, frames: 192_000 }, undefined, resume);
+  expect(fake.transport.getState()).toMatchObject({ status: "stopped", positionSamples: 48000 });
+});
+
+test("anything but a new timecode or length for the same music starts the playing track again from the top", () => {
   const aux = { path: "/music/b.wav", offsetSeconds: 0, gainDb: 0, muted: false };
   // The same track again, or another mix only, is loaded again as the engine does.
   const others: Partial<LoadedTrack>[] = [
@@ -179,7 +210,6 @@ test("anything but a new timecode for the same music starts the playing track ag
     { mediaPath: "/music/other.wav" },
     { ltcChannels: [2] },
     { sampleRate: 44100 },
-    { frames: 48000 },
     { preRollSamples: 0 },
     { aux: [null, aux] },
   ];

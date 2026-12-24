@@ -2484,11 +2484,14 @@ fn plays(music: bool, view: Option<&View>) -> bool {
 
 /// Same track and music, so only its timecode may differ.
 fn same_music(a: &TrackSpec, b: &TrackSpec) -> bool {
+    a.frames == b.frames && same_but_length(a, b)
+}
+
+fn same_but_length(a: &TrackSpec, b: &TrackSpec) -> bool {
     a.id == b.id
         && a.media == b.media
         && a.ltc_channels == b.ltc_channels
         && a.sample_rate == b.sample_rate
-        && a.frames == b.frames
         && a.pre_roll_samples == b.pre_roll_samples
         && aux_paths(a) == aux_paths(b)
 }
@@ -2827,6 +2830,16 @@ impl SentNext {
     /// The core waits at its start: told to, or with no music to play, nor any it knows to come.
     fn stands(&self) -> bool {
         self.end != EndAction::PlayNext || (self.music.is_none() && !self.coming)
+    }
+
+    /// The very music `next` has now, not another read of its file.
+    fn plays(&self, next: &NextTrack) -> bool {
+        let sent = self.music.as_ref().map(|music| &music.media);
+        match (sent, next.cached.as_ref().map(|cached| &cached.media)) {
+            (Some(WeakMusic::Memory(a)), Some(Music::Memory(b))) => a.as_ptr() == Arc::as_ptr(b),
+            (Some(WeakMusic::Stream(a)), Some(Music::Stream(b))) => a.as_ptr() == Arc::as_ptr(b),
+            _ => false,
+        }
     }
 }
 
@@ -3361,7 +3374,9 @@ impl Control {
                 let enabled = self.return_to_start;
                 self.send(Command::ReturnToStart { seq, enabled });
             }
-            Message::Load(seq, spec, next) => self.load(seq, spec, next.map(|next| *next), true),
+            Message::Load(seq, spec, next) => {
+                self.load(seq, spec, next.map(|next| *next), true, false);
+            }
             Message::Edit(seq, spec, next, resume) => {
                 let number = resume.map_or(0, |(_, number)| number);
                 self.edit(seq, spec, next.map(|next| *next), resume);
@@ -5615,20 +5630,23 @@ impl Control {
         if (self.spec.as_ref()).is_some_and(|current| current.id != spec.id) {
             // One change can edit the track it is on too, and the app sends that only here.
             if let Some((next, _)) = &next {
-                self.retime(next);
+                self.retime(next, self.new_length(next));
             }
             self.answer(seq);
             return;
         }
         let again = !same_file(self.spec.as_ref(), Some(&spec));
-        // A chase puts it at the timecode itself.
-        let Some((resume, number)) = resume.filter(|_| self.driver == Driver::App) else {
-            self.load(seq, Some(spec), next, again);
+        // Asked once: the core may reach its end at any moment.
+        let new_length = self.new_length(&spec);
+        // A chase puts it at the timecode itself; one that plays on needs no putting back.
+        let stays = self.driver == Driver::Chase || new_length;
+        let Some((resume, number)) = resume.filter(|_| !stays) else {
+            self.load(seq, Some(spec), next, again, new_length);
             return;
         };
         // Only what comes last answers `seq`: the app must not take the stop before it for it.
         let before = seq.saturating_sub(1);
-        self.load(before, Some(spec), next, again);
+        self.load(before, Some(spec), next, again, false);
         let sought = if resume.play { before } else { seq };
         self.obey(Message::Seek(sought, resume.position_samples, number));
         if resume.play {
@@ -5644,19 +5662,22 @@ impl Control {
     }
 
     /// `again`: files that changed on disk are read again. Not for an edit of the track loaded,
-    /// which may be playing.
+    /// which may be playing. `new_length`: what `new_length` says of `spec`.
     fn load(
         &mut self,
         seq: u64,
         spec: Option<TrackSpec>,
         next: Option<(TrackSpec, EndAction)>,
         again: bool,
+        new_length: bool,
     ) {
         // The same music with another timecode: retimed where it plays. Anything else is loaded
         // again, the same track too: the core may have run on from it already.
         let new_timecode = matches!((&spec, &self.spec), (Some(a), Some(b))
             if (a.rate, a.offset_frames) != (b.rate, b.offset_frames));
-        if new_timecode && spec.as_ref().is_some_and(|spec| self.retime(spec)) {
+        if (new_timecode || new_length)
+            && (spec.as_ref()).is_some_and(|spec| self.retime(spec, new_length))
+        {
             self.answer(seq);
             // Without one, the app's next command follows and the next track's music waits for it.
             if let Some((next, end)) = next {
@@ -6396,7 +6417,7 @@ impl Control {
     fn set_next(&mut self, spec: Option<TrackSpec>, end: EndAction) {
         // The app's edit of a next track that the audio side has already moved on to.
         if let Some(spec) = &spec {
-            if self.retime(spec) {
+            if self.retime(spec, self.new_length(spec)) {
                 return;
             }
         }
@@ -6744,11 +6765,15 @@ impl Control {
         self.loop_range = None;
         self.loop_sent = None;
         let next = self.next.take();
-        // A newer timing for the same music came too late for the audio side; it applies now.
+        // A newer timing or length for the same music came too late for the audio side; it
+        // applies now.
         let mut retimed = None;
         let (mine, other): (Option<NextTrack>, Option<NextTrack>) = match next {
             Some(next) if next.spec == sent.spec => (Some(next), None),
-            Some(next) if same_music(&next.spec, &sent.spec) => {
+            Some(next)
+                if same_music(&next.spec, &sent.spec)
+                    || same_but_length(&next.spec, &sent.spec) && sent.plays(&next) =>
+            {
                 retimed = Some(next.spec.clone());
                 (Some(next), None)
             }
@@ -6884,7 +6909,7 @@ impl Control {
             }
         }
         if let Some(spec) = retimed {
-            self.retime(&spec);
+            self.retime(&spec, spec.frames != sent.spec.frames);
         }
         self.aux_loop();
         self.prepare_aux();
@@ -6892,13 +6917,24 @@ impl Control {
         self.publish_status();
     }
 
-    /// New offset or frame rate for the current track, its music kept. False when `spec` is
-    /// not the current track's music.
-    fn retime(&mut self, spec: &TrackSpec) -> bool {
+    /// Whether `spec` is the current track with another length only, its file changed, to be
+    /// taken where it plays. What stands is loaded again, but under a chase: that may go on at
+    /// any moment.
+    fn new_length(&self, spec: &TrackSpec) -> bool {
+        self.spec
+            .as_ref()
+            .is_some_and(|current| current.frames != spec.frames && same_but_length(current, spec))
+            && self.main_media(spec).is_some()
+            && (self.driver == Driver::Chase || self.playing())
+    }
+
+    /// New offset, frame rate or length for the current track, its music kept. False when
+    /// `spec` is not the current track's music. `new_length`: what `new_length` says of `spec`.
+    fn retime(&mut self, spec: &TrackSpec, new_length: bool) -> bool {
         let Some(current) = &self.spec else {
             return false;
         };
-        if !same_music(current, spec) {
+        if !new_length && !same_music(current, spec) {
             return false;
         }
         if current == spec {
@@ -6907,12 +6943,19 @@ impl Control {
         let rate = self.engine_rate;
         let old_mix = engine_mix(current, rate);
         self.spec = Some(spec.clone());
+        if new_length {
+            self.view = Some(self.view_for(spec));
+            if let Some((_, view)) = self.views.iter_mut().find(|(n, _)| *n == self.current) {
+                *view = self.view.clone();
+            }
+        }
         // Music still decoding is loaded later from `self.spec`, so with this timing.
         if let (Some(media), Some(view)) = (self.main_media(spec), self.view.clone()) {
             let track = self.loaded_track(spec, &view, Some(media), aux_music(&self.aux));
             let mix = track.mix;
             self.send(Command::Retime {
                 track: Arc::new(track),
+                plays_on: self.plays_on,
             });
             if old_mix != mix {
                 let loads = self.current;
@@ -8285,6 +8328,9 @@ mod report_tests;
 
 #[cfg(test)]
 mod ltc_feed_tests;
+
+#[cfg(test)]
+mod next_length_tests;
 
 #[cfg(test)]
 mod disk_tests;

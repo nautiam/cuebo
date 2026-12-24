@@ -208,7 +208,7 @@ test("a file that did not change is not read again", async () => {
   expect([reads(A), reads(B)]).toEqual([1, 1]);
 });
 
-test("a play before the engine has told plays on, and the pause brings the new length", async () => {
+test("a play before the engine has told takes the new length while it plays", async () => {
   const { disk, first, second, select, play, heard, reads, loads, transport } = await opened([
     A,
     B,
@@ -218,16 +218,20 @@ test("a play before the engine has told plays on, and the pause brings the new l
   act(() => useDocument.getState().selectTrack(first));
   play(first);
   const before = loads().length;
+  const shown = new Set<string>();
+  const stop = transport.subscribe((state) => shown.add(state.status));
   await settle();
-  expect(loads().slice(before)).toEqual([]);
-  expect(transport.getState()).toMatchObject({ status: "playing", trackId: first });
-  expect(trackLength(first)?.frames).toBe(60 * RATE);
-  act(() => transport.pause());
-  heard(first, "paused");
-  await settle();
+  stop();
   expect(trackLength(first)?.frames).toBe(90 * RATE);
   // The engine has the new music already: it is told the length, and reads nothing again.
   expect(loads().slice(before)).toEqual([["edit", first, 90]]);
+  expect(transport.getState()).toMatchObject({ status: "playing", trackId: first });
+  // OSC status out would tell of a stop.
+  expect([...shown].filter((status) => status !== "playing")).toEqual([]);
+  act(() => transport.pause());
+  heard(first, "paused");
+  await settle();
+  expect(loads().slice(before)).toHaveLength(1);
   expect(transport.getState().positionSamples).toBe(RATE);
   expect(reads(A)).toBe(2);
 });
@@ -272,6 +276,62 @@ test("a changed file read ahead for the next track is measured before the engine
   expect(loads().slice(before)).toEqual([]);
 });
 
+test("a file shorter than where it plays by then goes on to the next track", async () => {
+  const show = await opened([A, B]);
+  const { backend, disk, first, second, select, transport } = show;
+  await select(second);
+  disk.write(A, 20);
+  const release = backend.holdAnalyses();
+  await select(first);
+  act(() => transport.seek(30 * RATE));
+  act(() => transport.play());
+  act(() =>
+    backend.audio.emitTransport({
+      trackId: first,
+      status: "playing",
+      positionSamples: 30 * RATE,
+    }),
+  );
+  release();
+  await settle();
+  const [, , track, promise, resume] =
+    backend.audio.sent.filter(([name]) => name === "edit").at(-1) ?? [];
+  expect(track).toMatchObject({ id: first, frames: 20 * RATE });
+  expect(promise).toMatchObject({ next: { id: second }, endAction: "playNext" });
+  // The engine plays, and does not need it; one that had stopped is not to start over.
+  expect(resume).toEqual({ positionSamples: 30 * RATE, play: false });
+  expect(transport.getState().status).toBe("playing");
+  show.heard(second);
+  await settle();
+  expect(transport.getState()).toMatchObject({ status: "playing", trackId: second });
+  expect(useDocument.getState().selectedTrackId).toBe(second);
+});
+
+test("a play still waiting past the new end of its file stands there", async () => {
+  const { backend, disk, first, second, select, transport } = await opened([A, B]);
+  await select(second);
+  disk.write(A, 20);
+  const release = backend.holdAnalyses();
+  await select(first);
+  act(() => transport.seek(30 * RATE));
+  act(() => transport.play());
+  act(() =>
+    backend.audio.emitTransport({
+      trackId: first,
+      status: "stopped",
+      positionSamples: 30 * RATE,
+      playPending: true,
+    }),
+  );
+  release();
+  await settle();
+  expect(backend.audio.sent.filter(([name]) => name === "edit").at(-1)?.[4]).toEqual({
+    positionSamples: 20 * RATE,
+    play: false,
+  });
+  expect(transport.getState()).toMatchObject({ status: "stopped", positionSamples: 20 * RATE });
+});
+
 test("a read that ends once the engine went on to its track does not stop it", async () => {
   const { backend, disk, first, second, play, heard, select, loads, transport } = await opened([
     A,
@@ -287,12 +347,13 @@ test("a read that ends once the engine went on to its track does not stop it", a
   await settle();
   release();
   await settle();
-  expect(loads().slice(before)).toEqual([]);
+  // The engine plays the new file already, and takes its length without a stop.
+  expect(loads().slice(before)).toEqual([["edit", second, 90]]);
   expect(transport.getState()).toMatchObject({ status: "playing", trackId: second });
+  expect(trackLength(second)?.frames).toBe(90 * RATE);
   heard(second, "stopped");
   await settle();
-  expect(trackLength(second)?.frames).toBe(90 * RATE);
-  expect(loads().slice(before)).toEqual([["edit", second, 90]]);
+  expect(loads().slice(before)).toHaveLength(1);
 });
 
 test("the playing file, read again for another track, is loaded once when its track stops", async () => {
@@ -668,8 +729,8 @@ test("under a chase, a chosen track whose file has another sample rate plays: no
   expect(transport.getState().sampleRate).toBe(44_100);
 });
 
-test("a track chosen under a chase keeps its length until the chase ends", async () => {
-  const { backend, disk, first, second, select, loads } = await opened([A, B]);
+test("a track chosen under a chase has its changed file's length at once", async () => {
+  const { backend, disk, first, second, select, loads, transport } = await opened([A, B]);
   const emit = async (trackId: string, driver: "chase" | "app") => {
     act(() =>
       backend.audio.emitTransport({ trackId, status: "paused", positionSamples: 0, driver }),
@@ -680,9 +741,13 @@ test("a track chosen under a chase keeps its length until the chase ends", async
   await emit(second, "chase");
   disk.write(A, 90);
   await select(first);
-  expect(loads().at(-1)).toEqual(["load", first, 60]);
-  await emit(first, "app");
   expect(loads().at(-1)).toEqual(["edit", first, 90]);
+  expect(trackLength(first)?.frames).toBe(90 * RATE);
+  expect(transport.getState().driver).toBe("chase");
+  expect(backend.audio.stopChasingCount()).toBe(0);
+  const before = loads().length;
+  await emit(first, "app");
+  expect(loads().slice(before)).toEqual([]);
 });
 
 test("a pause that loads a file of another sample rate leaves the playhead at its time", async () => {
@@ -732,10 +797,7 @@ test("a play while the chosen track's changed file is read again is not lost", a
   release();
   await settle();
   expect(transport.getState().status).toBe("playing");
-  expect(loads().slice(before)).toEqual([]);
-  act(() => transport.pause());
-  heard(first, "paused");
-  await settle();
+  expect(loads().slice(before)).toEqual([["edit", first, 90]]);
   expect(trackLength(first)?.frames).toBe(90 * RATE);
 });
 
