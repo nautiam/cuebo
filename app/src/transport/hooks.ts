@@ -207,6 +207,24 @@ export function useTransportSync(): void {
       transport.load(timing, upcoming.current, resume, again);
       return;
     }
+    if (
+      before.driver !== "chase" &&
+      timing?.mediaPath &&
+      previous?.id === timing.id &&
+      before.trackId === timing.id &&
+      previous.mediaPath === timing.mediaPath &&
+      previous.sampleRate !== timing.sampleRate
+    ) {
+      // Its file changed: the playhead keeps its time.
+      promised.current = [];
+      const sample = Math.round((before.positionSamples / before.sampleRate) * timing.sampleRate);
+      const resume = {
+        positionSamples: nearestFrameSample(sample, timing.sampleRate, timing.frameRate),
+        play: before.status === "playing" || before.status === "starting",
+      };
+      transport.load(timing, upcoming.current, resume, again);
+      return;
+    }
     if (before.driver === "chase") {
       // The timecode places the new track; a seek would end the chase.
       carried.current = null;
@@ -214,17 +232,6 @@ export function useTransportSync(): void {
       carried.current = useSettings.getState().settings.tracks.skipToStartOnChange
         ? null
         : { trackId: timing.id, seconds: before.positionSamples / before.sampleRate };
-    } else if (
-      timing?.mediaPath &&
-      previous?.id === timing.id &&
-      previous.mediaPath === timing.mediaPath &&
-      previous.sampleRate !== timing.sampleRate
-    ) {
-      // Its file changed: the playhead keeps its time.
-      carried.current = {
-        trackId: timing.id,
-        seconds: before.positionSamples / before.sampleRate,
-      };
     } else if (carried.current?.trackId !== timing?.id) {
       carried.current = null;
     }

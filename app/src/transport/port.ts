@@ -10,6 +10,8 @@ export interface TransportState {
   /** Relative to the start of the audio; negative in the pre-roll. */
   positionSamples: number;
   sampleRate: number;
+  /** Starting, but the engine could not: it waits for the changed file to be read again. */
+  refused?: boolean;
   engine: "none" | "mock" | "audio";
   /** "chase" while the engine moves the playhead by the incoming timecode. */
   driver: TransportDriver;
@@ -70,7 +72,7 @@ export interface Transport {
    * timecode keeps it where it is. `next` comes with it so the engine keeps the next track's
    * cache from the start of the load. `resume` is where the loaded track goes on when it loads
    * again with other music. `again` has the engine look at the files of the loaded track, and read
-   * those that changed; only for a track that does not play, and it does not start it.
+   * those that changed; only for a track that does not play.
    */
   load(track: LoadedTrack | null, next?: NextPromise, resume?: Resume, again?: boolean): void;
   play(): void;
