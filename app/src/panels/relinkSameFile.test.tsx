@@ -37,7 +37,7 @@ class ShowBackend extends MemoryBackend {
   override readonly audio: MemoryAudio = new MemoryAudio();
 }
 
-const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 60)));
 
 /** The project opened with its first track playing. */
 async function playing(paths: string[]) {
@@ -57,6 +57,7 @@ async function playing(paths: string[]) {
   heard(first);
   expect(transport.getState()).toMatchObject({ status: "playing", trackId: first });
   const from = backend.audio.sent.length;
+  const edits = backend.audio.sent.filter(([name]) => name === "edit").length;
   /** What the engine was told to load since the track plays: the track and its file. */
   const loads = () =>
     backend.audio.sent.slice(from).flatMap(([name, , track]) => {
@@ -64,7 +65,7 @@ async function playing(paths: string[]) {
       const { id, mediaPath, frames } = track as EngineTrack;
       return [[id, mediaPath, frames]];
     });
-  return { ...app, backend, transport, first, second, heard, loads };
+  return { ...app, backend, transport, first, second, heard, loads, edits };
 }
 
 type Show = Awaited<ReturnType<typeof playing>>;
@@ -124,12 +125,11 @@ test("a file that changed is new for the track given it, and for the one playing
   expect(trackLength(show.second)?.frames).toBe(30 * 48_000);
   show.heard(show.first, "stopped");
   await settle();
-  // Without music first: that is how the engine is made to look at the file again.
-  expect(show.loads()).toEqual([
-    [show.first, null, 0],
-    [show.first, A, 30 * 48_000],
-  ]);
+  // Loaded, not edited: that is how the engine is made to look at the file again.
+  expect(show.loads()).toEqual([[show.first, A, 30 * 48_000]]);
+  expect(show.backend.audio.sent.filter(([name]) => name === "edit")).toHaveLength(show.edits);
   expect(trackLength(show.first)?.frames).toBe(30 * 48_000);
+  expect(show.transport.getState()).toMatchObject({ status: "stopped", positionSamples: 48_000 });
 });
 
 test("an edit that loads the playing track again keeps the music it has", async () => {

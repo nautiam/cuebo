@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { EngineAux, Track, VideoSlot } from "../backend/port";
 import { endOfTrackFor, nextTrackOf } from "../document/nextTrack";
 import { useDocument } from "../document/store";
-import { useTrackMedia } from "../project/mediaCache";
+import { useMediaLoads, useTrackMedia } from "../project/mediaCache";
 import { useSession } from "../project/session";
 import { useServices } from "../services";
 import { useSettings } from "../settings/store";
@@ -74,6 +74,8 @@ export function useTrackTiming(track: Track | undefined) {
   const unverified = useSession((state) => state.unverifiedPaths);
   const aux1 = playablePath(track, "aux1", unverified);
   const aux2 = playablePath(track, "aux2", unverified);
+  // A track loaded again is sent with the mix it has now.
+  const loads = useMediaLoads();
   // The mix is read here but is no dependency: a new timing reloads the track, and a mix change
   // must not move the playhead. `useSlotMix` sends it instead.
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above
@@ -104,6 +106,7 @@ export function useTrackTiming(track: Track | undefined) {
       ltcKey,
       aux1,
       aux2,
+      loads,
     ],
   );
   return { timing, settled: media.status !== "loading" };
@@ -144,6 +147,8 @@ export function useTransportSync(): void {
   const selected = useDocument((state) =>
     state.document.tracks.find((track) => track.id === state.selectedTrackId),
   );
+  const loads = useMediaLoads();
+  const loadsDone = useRef(loads);
   const settings = useSettings((state) => state.settings);
   const endAction = selected ? endOfTrackFor(selected, settings) : "stop";
   // Read by the load below without being its dependency: a new promise must not load again.
@@ -179,15 +184,19 @@ export function useTransportSync(): void {
     const before = transport.getState();
     const previous = loaded.current;
     loaded.current = timing;
+    const again = loadsDone.current !== loads;
+    loadsDone.current = loads;
     // The transport moved on to this track itself: it has it loaded and playing already.
     if (timing && before.trackId === timing.id && previous?.id !== timing.id) return;
-    // The engine needs the new frame rate or offset, but the playhead stays where it was.
+    // The engine needs the new frame rate or offset, but the playhead stays where it was; so it
+    // does when the file changed and has another length.
     if (
       timing &&
       previous?.id === timing.id &&
       before.trackId === timing.id &&
       previous.sampleRate === timing.sampleRate &&
-      previous.frames === timing.frames &&
+      (previous.frames === timing.frames ||
+        (timing.mediaPath !== null && previous.mediaPath === timing.mediaPath)) &&
       previous.preRollSamples === timing.preRollSamples
     ) {
       promised.current = [];
@@ -195,7 +204,7 @@ export function useTransportSync(): void {
       // A chase puts it at the timecode itself.
       const resume =
         before.driver === "chase" ? undefined : { positionSamples: before.positionSamples, play };
-      transport.load(timing, upcoming.current, resume);
+      transport.load(timing, upcoming.current, resume, again);
       return;
     }
     if (before.driver === "chase") {
@@ -218,7 +227,7 @@ export function useTransportSync(): void {
     const sample = Math.round(keep.seconds * timing.sampleRate);
     transport.seek(nearestFrameSample(sample, timing.sampleRate, frameRate));
     if (settled) carried.current = null;
-  }, [transport, timing, settled]);
+  }, [transport, timing, settled, loads]);
   // After the load above: what it carried is not sent again, a load without it is.
   // biome-ignore lint/correctness/useExhaustiveDependencies: each load needs the promise again
   useEffect(() => {

@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { create } from "zustand";
-import type { Backend, BackendError, MediaAnalysis, Track } from "../backend/port";
+import type { Backend, BackendError, MediaAnalysis, ReadFile, Track } from "../backend/port";
 import { useDocument } from "../document/store";
+import { useEngineStatus } from "../transport/engineStatus";
 import type { Transport } from "../transport/port";
 import { useSession } from "./session";
 
@@ -26,12 +27,18 @@ interface Cache {
   byPath: Record<string, MediaState>;
   /** What the playing track keeps while its file is read again: losing it would stop the music. */
   held: Held | null;
+  /** Each step up has the loaded track loaded again, for the engine to look at its files. */
+  loads: number;
 }
 
-const useCache = create<Cache>(() => ({ byPath: {}, held: null }));
+const useCache = create<Cache>(() => ({ byPath: {}, held: null, loads: 0 }));
 
 let backend: Backend | null = null;
 let transport: Transport | null = null;
+/** The playing track that is to be loaded again once it no longer plays. */
+let owed: string | null = null;
+/** What the engine had said before the file was read again here: that is no news any more. */
+let outdated: ReadFile | null = null;
 // Reads under way, by cache key; one dropped from here is cancelled and its result thrown away.
 const running = new Map<string, AbortController>();
 let unwatch: (() => void) | null = null;
@@ -54,7 +61,7 @@ export function initMediaCache(target: Backend, playing: Transport): void {
   });
   // An edit that plays on goes through "stopped" for a moment, so what is left after it counts.
   const stopTransport = playing.subscribe(() => {
-    if (useCache.getState().held) queueMicrotask(letGo);
+    if (useCache.getState().held || owed) queueMicrotask(settle);
   });
   unwatch = () => {
     stopDocument();
@@ -73,15 +80,37 @@ function shown(cache: Cache, trackId: string | null, key: string): MediaState | 
   return held?.trackId === trackId && held.key === key ? held.state : cache.byPath[key];
 }
 
-function letGo(): void {
-  const { held } = useCache.getState();
-  if (!held || !transport) return;
+/** Once the track no longer plays: what it kept gives way to its file as it is now. */
+function settle(): void {
+  if (!transport) return;
   const { trackId, status } = transport.getState();
-  if (trackId === held.trackId && status !== "stopped") return;
-  useCache.setState({ held: null });
-  // Still loaded: only a track that loses its music and gets it back has the engine look at the
-  // file again. Loading another track does that by itself.
-  if (trackId === held.trackId) drop([held.key]);
+  let { held, loads, byPath } = useCache.getState();
+  // Another track is loaded: loading this one again will look at its files by itself.
+  if (held?.trackId !== trackId) held = null;
+  if (owed !== trackId) owed = null;
+  if (status !== "playing" && status !== "starting") {
+    const now = held && byPath[held.key];
+    if (now?.status === "loading") return;
+    if (held && now?.status === "ready" && !engineRead(held.key, now.analysis)) owed = trackId;
+    held = null;
+    if (owed) {
+      outdated = engineFile();
+      loads += 1;
+    }
+    owed = null;
+  }
+  const before = useCache.getState();
+  if (held !== before.held || loads !== before.loads) useCache.setState({ held, loads });
+}
+
+/** Whether the engine has the version of the file that `analysis` was made of. */
+function engineRead(key: string, analysis: MediaAnalysis): boolean {
+  const file = engineFile();
+  return !!file && key.startsWith(`${file.path}\u0000`) && file.stamp === analysis.stamp;
+}
+
+function engineFile(): ReadFile | null {
+  return useEngineStatus.getState().status?.files?.[0] ?? null;
 }
 
 function sameAnalysis(a: MediaAnalysis, b: MediaAnalysis): boolean {
@@ -125,6 +154,8 @@ function dropUnused(tracks: readonly Track[]): void {
 
 export function clearMediaCache(): void {
   for (const key of [...running.keys()]) stop(key);
+  owed = null;
+  outdated = null;
   useCache.setState({ byPath: {}, held: null });
 }
 
@@ -134,8 +165,42 @@ export function clearMediaCache(): void {
  */
 export function forgetMedia(path: string): void {
   hold(path);
-  const prefix = `${path}\u0000`;
-  drop(Object.keys(useCache.getState().byPath).filter((key) => key.startsWith(prefix)));
+  const file = engineFile();
+  if (file?.path === path) outdated = file;
+  drop(keysOf(path));
+}
+
+/** The same, but what is known stays until the new read ends: the next track stays promised. */
+export function readMediaAgain(path: string): void {
+  for (const key of keysOf(path)) {
+    if (useCache.getState().byPath[key]?.status !== "ready") continue;
+    stop(key);
+    read(key);
+  }
+}
+
+function keysOf(path: string): string[] {
+  return Object.keys(useCache.getState().byPath).filter((key) => key.startsWith(`${path}\u0000`));
+}
+
+/** The versions of a file that are shown for tracks other than what the playing one keeps. */
+export function stampsOf(path: string): string[] {
+  return keysOf(path).flatMap((key) => stampOf(useCache.getState().byPath[key]) ?? []);
+}
+
+/** Whether the engine plays another version of the track's music than the one shown. */
+export function otherVersionPlays(trackId: string | null): boolean {
+  const track = useDocument.getState().document.tracks.find((other) => other.id === trackId);
+  const key = mainKey(track);
+  const stamp = key && stampOf(shown(useCache.getState(), trackId, key));
+  const file = engineFile();
+  if (!stamp || file?.path !== track?.media.main?.absolutePath) return false;
+  if (file?.path === outdated?.path && file?.stamp === outdated?.stamp) return false;
+  return file?.stamp !== stamp;
+}
+
+function stampOf(state: MediaState | undefined): string | null {
+  return state?.status === "ready" ? (state.analysis.stamp ?? null) : null;
 }
 
 function hold(path: string): void {
@@ -149,13 +214,25 @@ function hold(path: string): void {
 }
 
 function put(key: string, state: MediaState): void {
-  const { byPath, held } = useCache.getState();
+  const { byPath } = useCache.getState();
+  let { held } = useCache.getState();
+  held ??= heldBy(key, byPath[key]);
   const same =
     held?.key === key &&
     held.state.status === "ready" &&
     state.status === "ready" &&
     sameAnalysis(held.state.analysis, state.analysis);
-  useCache.setState({ byPath: { ...byPath, [key]: state }, held: same ? null : held });
+  if (same) held = null;
+  useCache.setState({ byPath: { ...byPath, [key]: state }, held });
+  if (held) queueMicrotask(settle);
+}
+
+/** A read that ends after the engine moved on to its track must not change what is playing. */
+function heldBy(key: string, state: MediaState | undefined): Held | null {
+  const { trackId = null, status = "stopped" } = transport?.getState() ?? {};
+  if (!trackId || status === "stopped" || state?.status !== "ready") return null;
+  const track = useDocument.getState().document.tracks.find((other) => other.id === trackId);
+  return mainKey(track) === key ? { trackId, key, state } : null;
 }
 
 // The hooks below ask again whenever what they show is gone from the cache: a project opened
@@ -163,9 +240,15 @@ function put(key: string, state: MediaState): void {
 function ensure(path: string, channels: string): void {
   const key = cacheKey(path, channels);
   if (!backend || useCache.getState().byPath[key]) return;
+  put(key, LOADING);
+  read(key);
+}
+
+function read(key: string): void {
+  if (!backend) return;
+  const [path = "", channels = ""] = key.split("\u0000");
   const reading = new AbortController();
   running.set(key, reading);
-  put(key, LOADING);
   const current = () => {
     if (running.get(key) !== reading) return false;
     running.delete(key);
@@ -193,6 +276,11 @@ export function readMediaWindow(
 ): Promise<Float32Array> {
   if (!backend) return Promise.reject({ code: "io", message: "no backend" } satisfies BackendError);
   return backend.readWindow(path, channelsOf(channelsKey(channels)), startFrame, frames, signal);
+}
+
+/** Steps up when the loaded track is to be loaded again; see `useTransportSync`. */
+export function useMediaLoads(): number {
+  return useCache((cache) => cache.loads);
 }
 
 export function onMediaChange(listener: () => void): () => void {
