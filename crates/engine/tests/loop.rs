@@ -1398,10 +1398,9 @@ fn b_moved_run() -> Result<(), String> {
         assert!(slept_late >= FRAME_37_HEARD, "{why}");
         return Err(format!("{why} (a sleep woke {slept_late:?} late)"));
     }
-    assert!(
-        first_pass.windows(2).all(|pair| pair[1] <= pair[0] + 1),
-        "{frames:?}"
-    );
+    if first_pass.windows(2).any(|pair| pair[1] > pair[0] + 1) {
+        return out_of_time(format!("a frame left out: {frames:?}"), slept_late);
+    }
     assert!(frames.iter().all(|&frame| frame <= 37), "{frames:?}");
     // Later rounds stop at the new B, inside frame 32.
     let later = sent.iter().filter(|&&(at, _)| at >= first_jump);
@@ -1454,40 +1453,46 @@ fn with_a_delay_the_position_goes_back_to_a_when_the_jump_is_heard() {
 
 #[test]
 fn with_a_delay_a_seek_right_after_play_is_told_at_once() {
-    let engine = Engine::start_with(silence(), |_| {});
-    engine.set_output_delay(Duration::from_millis(200));
-    engine.load(1, Some(spec("a")));
-    engine.play(2);
-    wait_for(&engine, "play", |state| state.status == Status::Playing);
-    told_at_once(&engine, 3, 3 * i64::from(RATE));
+    in_time(|| {
+        let engine = Engine::start_with(silence(), |_| {});
+        engine.set_output_delay(Duration::from_millis(200));
+        engine.load(1, Some(spec("a")));
+        engine.play(2);
+        wait_for(&engine, "play", |state| state.status == Status::Playing);
+        told_at_once(&engine, 3, 3 * i64::from(RATE))
+    });
 }
 
 #[test]
 fn with_a_delay_a_seek_is_told_at_once() {
-    let engine = Engine::start_with(silence(), |_| {});
-    engine.set_output_delay(Duration::from_millis(200));
-    engine.load(1, Some(spec("a")));
-    engine.play(2);
-    wait_for(&engine, "play", |state| state.status == Status::Playing);
-    sleep(Duration::from_millis(400));
-    told_at_once(&engine, 3, 3 * i64::from(RATE));
+    in_time(|| {
+        let engine = Engine::start_with(silence(), |_| {});
+        engine.set_output_delay(Duration::from_millis(200));
+        engine.load(1, Some(spec("a")));
+        engine.play(2);
+        wait_for(&engine, "play", |state| state.status == Status::Playing);
+        sleep(Duration::from_millis(400));
+        told_at_once(&engine, 3, 3 * i64::from(RATE))
+    });
 }
 
 #[test]
 fn with_a_delay_a_seek_to_a_in_the_loop_is_told_at_once() {
-    let (a, b) = (i64::from(RATE) / 2, i64::from(RATE) * 3 / 2);
-    let engine = Engine::start_with(silence(), |_| {});
-    engine.set_output_delay(Duration::from_millis(200));
-    engine.load(1, Some(spec("a")));
-    engine.set_loop(range("a", a as u64, b as u64));
-    wait_for(&engine, "the loop", |state| {
-        state.loop_range == Some((a as u64, b as u64))
+    in_time(|| {
+        let (a, b) = (i64::from(RATE) / 2, i64::from(RATE) * 3 / 2);
+        let engine = Engine::start_with(silence(), |_| {});
+        engine.set_output_delay(Duration::from_millis(200));
+        engine.load(1, Some(spec("a")));
+        engine.set_loop(range("a", a as u64, b as u64));
+        wait_for(&engine, "the loop", |state| {
+            state.loop_range == Some((a as u64, b as u64))
+        });
+        engine.play(2);
+        wait_for(&engine, "mid-loop", |state| {
+            state.position_samples >= i64::from(RATE) * 9 / 10
+        });
+        told_at_once(&engine, 3, a)
     });
-    engine.play(2);
-    wait_for(&engine, "mid-loop", |state| {
-        state.position_samples >= i64::from(RATE) * 9 / 10
-    });
-    told_at_once(&engine, 3, a);
 }
 
 #[test]
@@ -1543,7 +1548,8 @@ fn seek_short_of_b(short: i64) -> Result<(), String> {
 
 /// As the operator asked it: told within a block or two, though heard the delay later, and
 /// never before it once told.
-fn told_at_once(engine: &Engine, seq: u64, target: i64) {
+fn told_at_once(engine: &Engine, seq: u64, target: i64) -> Result<(), String> {
+    let probe = SleepProbe::start();
     let asked = Instant::now();
     engine.seek(seq, target);
     let mut told = None;
@@ -1562,10 +1568,10 @@ fn told_at_once(engine: &Engine, seq: u64, target: i64) {
         sleep(Duration::from_millis(1));
     }
     let told = told.unwrap_or_else(|| panic!("never told: {:?}", engine.state()));
-    assert!(
-        told < Duration::from_millis(150),
-        "told {told:?} after the seek"
-    );
+    if told >= Duration::from_millis(150) {
+        return out_of_time(format!("told {told:?} after the seek"), probe.worst());
+    }
+    Ok(())
 }
 
 /// Each step back is from near B, and what it steps back to moves on at once. Gives the steps
