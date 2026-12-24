@@ -875,6 +875,7 @@ dependencies = [
  "cuebo-osc",
  "cuebo-project",
  "getrandom 0.3.4",
+ "glib",
  "keepawake",
  "serde",
  "serde_json",

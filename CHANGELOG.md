@@ -7,6 +7,12 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
+### Fixed
+
+- Linux: while the file dialog shows an error of its own, for example after a path that does not
+  exist was typed, Cuebo now acts at once on commands that come in over OSC, and its window goes on
+  to the next track. Before, both waited until that error was closed.
+
 ## [0.4.1] - 2026-12-24
 
 Fixes only, most of them about music files that change on disk while the project is open. Still

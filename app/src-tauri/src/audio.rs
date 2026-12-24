@@ -22,6 +22,7 @@ use timecode::{FrameRate, Timecode};
 use crate::awake::Awake;
 use crate::commands::CommandError;
 use crate::osc_in::{self, OscIn, OscPayload, OutStatus};
+use crate::post::post;
 use crate::settings::{self, ArtnetMode, InMode, InSource, Settings, TimecodeIn};
 use crate::video::window::VideoFeedState;
 
@@ -1926,6 +1927,13 @@ fn cache_cap_bytes(settings: &Settings) -> u64 {
     (gib * f64::from(1u32 << 30)) as u64
 }
 
+fn send(app: &AppHandle, event: &'static str, payload: impl Serialize + Clone + Send + 'static) {
+    let app = app.clone();
+    post(move || {
+        let _ = app.emit(event, payload);
+    });
+}
+
 /// Starts the engine, its events going to the window, and applies the saved settings.
 pub fn start(app: &AppHandle, settings: Settings) {
     let data_dir = app
@@ -1949,22 +1957,22 @@ pub fn start(app: &AppHandle, settings: Settings) {
             if let Some(host) = &host {
                 host.on_event(&event);
             }
-            let _ = match &event {
+            match &event {
                 EngineEvent::Transport(state) => {
                     let payload = transport_payload(state);
                     if let Some(video) = events.try_state::<VideoFeedState>() {
                         video.remember_transport(&payload);
                     }
-                    events.emit("transport://state", payload)
+                    send(&events, "transport://state", payload);
                 }
                 EngineEvent::Status(status) => {
                     let payload = match &host {
                         Some(host) => host.with_shell(status),
                         None => status_payload(status),
                     };
-                    events.emit("engine://status", payload)
+                    send(&events, "engine://status", payload);
                 }
-            };
+            }
         },
     );
     let host = AudioHost::new(Arc::new(engine), Awake::system());
@@ -1978,17 +1986,17 @@ pub fn start(app: &AppHandle, settings: Settings) {
     }
     let emitter = app.clone();
     host.on_status_change(Box::new(move |payload| {
-        let _ = emitter.emit("engine://status", payload);
+        send(&emitter, "engine://status", payload);
     }));
     let told = app.clone();
     let heard = app.clone();
     host.osc_in().connect(
         Box::new(move |command| {
-            let _ = heard.emit("osc://command", command);
+            send(&heard, "osc://command", command);
         }),
         Box::new(move || {
             if let Some(host) = told.try_state::<AudioHost>() {
-                let _ = told.emit("engine://status", host.status());
+                send(&told, "engine://status", host.status());
             }
         }),
     );
