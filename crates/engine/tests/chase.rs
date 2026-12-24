@@ -1708,6 +1708,7 @@ fn no_loop_while_chasing() {
     let range = || {
         Some(LoopRange {
             track_id: "a".into(),
+            sample_rate: SR,
             // The sender starts 5 s into the track.
             start_sample: u64::from(SR) * 11 / 2,
             end_sample: u64::from(SR) * 6,

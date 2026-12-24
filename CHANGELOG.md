@@ -17,6 +17,8 @@ builds of `main` come from CI.
   gone, or for each file of a slow one: when a track is loaded or the next one changes, Cuebo
   looks for changed files for 200 ms at most in all, then goes on with the music it has. The
   files it did not get to come first the next time.
+- An A–B loop stays at its times when the music file of its track is replaced by one of another
+  sample rate: before, a loop from 4 to 8 s at 48 kHz went to 4.35 to 8.71 s at 44.1 kHz.
 
 ## [0.4.0] - 2026-12-24
 

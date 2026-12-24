@@ -466,9 +466,18 @@ fn spec(id: &str) -> TrackSpec {
     }
 }
 
+fn at_rate(rate: u32, seconds: u64) -> TrackSpec {
+    TrackSpec {
+        sample_rate: rate,
+        frames: seconds * u64::from(rate),
+        ..spec("a")
+    }
+}
+
 fn range(track_id: &str, start_sample: u64, end_sample: u64) -> Option<LoopRange> {
     Some(LoopRange {
         track_id: track_id.into(),
+        sample_rate: RATE,
         start_sample,
         end_sample,
     })
@@ -640,15 +649,13 @@ fn a_new_loop_is_told_to_the_app_while_stopped() {
 #[test]
 fn a_track_at_another_rate_loops_where_it_was_asked() {
     let engine = Engine::start_with(silence_at(44_100), |_| {});
-    let at_44k = TrackSpec {
-        sample_rate: 44_100,
-        frames: SECONDS * 44_100,
-        ..spec("a")
-    };
-    engine.load(1, Some(at_44k));
+    engine.load(1, Some(at_rate(44_100, SECONDS)));
     // Neither end falls on a sample of the engine's 48 kHz.
     let (a, b) = (4_801, 9_601);
-    engine.set_loop(range("a", a, b));
+    engine.set_loop(Some(LoopRange {
+        sample_rate: 44_100,
+        ..range("a", a, b).unwrap()
+    }));
     engine.play(2);
     wait_for(&engine, "the loop", |state| {
         state.loop_range == Some((a, b)) && state.status == Status::Playing
@@ -764,6 +771,50 @@ fn the_loop_of_a_track_comes_back_with_it() {
     engine.load(4, Some(spec("a")));
     wait_for(&engine, "the loop of a", |state| {
         state.track_id.as_deref() == Some("a") && state.loop_range == Some((4_800, 9_600))
+    });
+}
+
+#[test]
+fn a_loop_stays_where_it_is_heard_when_the_file_has_another_sample_rate() {
+    let told = |engine: &Engine, seq, range| {
+        wait_for(
+            engine,
+            &format!("{range:?} once {seq} is loaded"),
+            |state| state.seq == seq && state.loop_range == Some(range),
+        );
+    };
+    let engine = Engine::start_with(silence(), |_| {});
+    engine.load(1, Some(spec("a")));
+    // From 1 to 3 s.
+    engine.set_loop(range("a", 48_000, 144_000));
+    told(&engine, 1, (48_000, 144_000));
+    engine.load(2, Some(at_rate(44_100, SECONDS)));
+    told(&engine, 2, (44_100, 132_300));
+    engine.load(3, Some(at_rate(96_000, SECONDS)));
+    told(&engine, 3, (96_000, 288_000));
+    // Another track between, and a file that ends before B.
+    engine.load(4, Some(spec("b")));
+    wait_for(&engine, "track b", |state| state.seq == 4);
+    engine.load(5, Some(at_rate(44_100, 2)));
+    told(&engine, 5, (44_100, 88_200));
+    engine.load(6, Some(spec("a")));
+    told(&engine, 6, (48_000, 144_000));
+}
+
+#[test]
+fn a_loop_asked_for_at_the_new_rate_before_the_load_is_not_moved_by_it() {
+    let engine = Engine::start_with(silence(), |_| {});
+    engine.load(1, Some(spec("a")));
+    engine.set_loop(Some(LoopRange {
+        sample_rate: 44_100,
+        ..range("a", 44_100, 132_300).unwrap()
+    }));
+    wait_for(&engine, "1 to 3 s at 48 kHz", |state| {
+        state.loop_range == Some((48_000, 144_000))
+    });
+    engine.load(2, Some(at_rate(44_100, SECONDS)));
+    wait_for(&engine, "1 to 3 s at 44.1 kHz", |state| {
+        state.seq == 2 && state.loop_range == Some((44_100, 132_300))
     });
 }
 
