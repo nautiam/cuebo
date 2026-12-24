@@ -395,6 +395,10 @@ fn assert_runs_on(engine: &Engine, before: &TransportState, seconds: f64) {
         moved >= seconds && (moved - elapsed).abs() < 0.1,
         "moved {moved:.3} s in {elapsed:.3} s"
     );
+    // A slow clock stamps what it plays in the past.
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let behind = now.as_secs_f64() - heard(&after);
+    assert!(behind < 0.4, "{behind:.3} s behind the clock");
 }
 
 #[test]
@@ -458,8 +462,8 @@ fn lost_by_the_watchdog_does_not_stand_still_for_2_s() {
     let engine = playing_long(&fake, &rates);
     sleep(Duration::from_millis(500));
     fake.stalled.store(true, Ordering::SeqCst);
-    let before = seconds_in(&engine);
-    let mut last = (before, Instant::now());
+    let before = engine.state();
+    let mut last = (seconds_in(&engine), Instant::now());
     let mut longest = Duration::ZERO;
     let from = Instant::now();
     while from.elapsed() < Duration::from_secs(4) {
@@ -473,11 +477,7 @@ fn lost_by_the_watchdog_does_not_stand_still_for_2_s() {
     assert!(engine.status().device.is_none(), "not lost after 4 s");
     assert_eq!(engine.state().status, Status::Playing);
     assert!(longest < Duration::from_millis(500), "stood {longest:?}");
-    let moved = seconds_in(&engine) - before;
-    assert!(
-        (moved - from.elapsed().as_secs_f64()).abs() < 0.1,
-        "moved {moved:.3} s, not with the clock"
-    );
+    assert_runs_on(&engine, &before, 4.0);
 }
 
 /// The sound died, and the operator paused: the transport stays paused.
