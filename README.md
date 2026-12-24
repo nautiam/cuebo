@@ -14,7 +14,7 @@ Tiếng Việt: [README.vi.md](README.vi.md).
 
 ## Status
 
-Early, and not ready for a show. The newest release, 0.3.0, is a pre-release on the
+Early, and not ready for a show. The newest release, 0.4.0, is a pre-release on the
 [Releases](https://github.com/nautiam/cuebo/releases) page; test builds of `main` come from CI.
 
 | Part | State |
@@ -25,16 +25,20 @@ Early, and not ready for a show. The newest release, 0.3.0, is a pre-release on 
 | Keyboard shortcuts (the playback and cue keys can be reassigned), undo and redo, settings, English and Vietnamese | Works |
 | Sound: the music on up to three audio devices (slot 1, and slots 2 and 3 with **Play music**), each channel assigned to the music or LTC, and level meters for every output channel | In the code; not yet tried on real Windows, Mac or Linux hardware |
 | Tracks up to 4 hours: one longer than 90 minutes is read once into a cache on disk and plays from it, with a cache limit and **Clear cache** | In the code; not yet tried on real hardware |
-| Timecode output (LTC, MIDI Timecode, Art-Net) | In the code; not yet tried on real Windows, Mac or Linux hardware |
+| Timecode output (LTC, MIDI Timecode, Art-Net) | In the code; read back on one Windows 11 computer, not yet tried with real receivers, nor on a real Mac or Linux machine |
 | Cue types and cues: drop, drag, label, number, fade, solo, lock, hide, cut and paste, Go to Cue, Timeline Breakdown | Works |
 | Typing a cue's TIME in the cue list, selecting cues with a box, cue types shown or hidden per track, **Edit All Tracks…** | Works |
 | The A–B loop for rehearsing a part of a track | In the code; the jump of the timecode at each loop not yet tried on a real receiver |
 | Templates of cue types, CSV and TAB import and export, automatic backups | Works |
 | Follow-on cues: a cue goes a set time after another cue, or after its fade, wherever that cue is (TRIGGER and TRIGDELAY columns; project file version 3) | Works |
-| Export an audio file with LTC (LTC only, LTC on the left, LTC on the right; 24-bit WAV) | In the code; not yet measured on real Windows, Mac or Linux hardware |
+| Export an audio file with LTC (LTC only, LTC on the left, LTC on the right; 24-bit WAV) | In the code; the files were read back by Cuebo on Windows, not yet by another LTC reader |
 | Export markers for Reaper (CSV) | In the code; not yet tried on REAPER itself |
 | Export cues for ChamSys MagicQ (CSV, imported with Import TC Timings) | In the code; the file layout was measured on MagicQ 1.9.8.3, but timecode from a live source has not been tried |
-| What a track does at its end (stop, play the next, go to the next and wait), the next track read ahead, Show Mode | In the code; not yet tried on real Windows, Mac or Linux hardware |
+| Export a timecode for grandMA3 (XML, one Goto per cue; the cues are recorded on the console first), and import one it exported | In the code; the file layout was tried on grandMA3 onPC 2.5.1.1, and the import on files it exported |
+| Export a sequence and a timecode for grandMA2 (XML), and import a timecode it exported | In the code; tried on grandMA2 onPC 3.9.63.11 with its own clock and on files it exported, but not with timecode from an outside source |
+| Send cues to ETC Eos over the network, as event lists (the cues are recorded on the console) | In the code; tried on ETCnomad 3.3.11.29 on Windows, not yet on an Eos console |
+| Export a cue sheet to print (HTML) | In the code |
+| What a track does at its end (stop, play the next, go to the next and wait), the next track read ahead, Show Mode | In the code; tried by script on one Windows 11 computer, not yet on a real Mac or Linux machine |
 | Read LTC already recorded in an audio file: the frame rate and offset from it, and the channel left out of the music | In the code; not yet tried on real files from a show |
 | Receive timecode (LTC from an audio input, MIDI Timecode, Art-Net) and follow it, or chase it with the music | In the code; not yet tried with real equipment |
 | Send an OSC message from each cue (OSC column, a default per cue type, up to five destinations), take transport, A–B loop, volume, Notes Overlay and save commands over OSC, answer ping and version, and send the state back | In the code; not yet tried with QLab or a console |
@@ -54,7 +58,7 @@ What comes next is in the [roadmap](docs/roadmap.md).
 
 Open the [Releases](https://github.com/nautiam/cuebo/releases) page and, under the newest
 release, download the file for your machine (`<version>` is the release's number, for
-example `0.3.0`):
+example `0.4.0`):
 
 | For | File |
 |---|---|
@@ -80,8 +84,8 @@ Cuebo needs a 64-bit computer with one of these:
   22.04), or Fedora, with WebKitGTK 4.1.
 
 A track longer than 90 minutes is read into a cache on disk, which can take up to 20 GB at
-first; **Settings > Audio Output** sets the limit. Cuebo has not been tried on real Windows,
-Mac or Linux machines yet.
+first; **Settings > Audio Output** sets the limit. Cuebo has been tried by script on one
+Windows 11 computer, without show equipment, and not yet on a real Mac or Linux machine.
 
 These builds have no code-signing certificate: the Windows ones are not signed, and the
 macOS ones are signed ad hoc only, with no Apple Developer ID and no notarization. Windows

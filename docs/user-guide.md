@@ -5,8 +5,9 @@ Tiếng Việt: [vi/huong-dan-su-dung.md](vi/huong-dan-su-dung.md).
 This guide covers the test builds from `main`. Cuebo is early and not ready for a show: it
 plays tracks through one audio device, and on a second or third device if you ask, places
 cues on them, carries on from one track to the next, locks the project while a show runs,
-and sends timecode as LTC, MIDI Timecode and Art-Net, but these builds have not yet been
-tried on real Windows or Mac hardware. What comes next is in the [roadmap](roadmap.md).
+and sends timecode as LTC, MIDI Timecode and Art-Net, but it has only been tried by script
+on one Windows 11 computer, not with show equipment nor on a real Mac. What comes next is in
+the [roadmap](roadmap.md).
 
 - [Install](#install)
 - [The start screen](#the-start-screen)
@@ -47,7 +48,7 @@ it goes wrong is in the README, for each system:
 
 The `.msi` installs Cuebo for every user of the computer, so it needs administrator rights. To
 install it silently, run it with those rights, for example in PowerShell:
-`Start-Process msiexec -Verb RunAs -ArgumentList '/i Cuebo_0.2.0_x64_en-US.msi /qn'`. Run with `/qn` and without
+`Start-Process msiexec -Verb RunAs -ArgumentList '/i Cuebo_0.4.0_x64_en-US.msi /qn'`. Run with `/qn` and without
 them, it fails with code 1603 (Error 1925), and Windows shows no UAC prompt.
 
 ### What the system asks the first time

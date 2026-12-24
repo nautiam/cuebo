@@ -5,8 +5,9 @@ English: [../user-guide.md](../user-guide.md).
 Hướng dẫn này viết cho các bản dựng thử từ `main`. Cuebo còn sớm và chưa sẵn sàng cho show:
 nó phát các track qua một thiết bị âm thanh, và qua thiết bị thứ hai hay thứ ba nếu bạn
 muốn, đặt cue trên track, chuyển từ track này sang track kế, khóa dự án trong lúc chạy show,
-và phát timecode ra LTC, MIDI Timecode và Art-Net, nhưng các bản dựng này chưa được thử trên
-máy Windows hay Mac thật. Việc sắp làm nằm ở [lộ trình](../roadmap.md) (tiếng Anh).
+và phát timecode ra LTC, MIDI Timecode và Art-Net, nhưng mới được thử bằng script trên một máy
+Windows 11, chưa thử với thiết bị show hay trên máy Mac thật. Việc sắp làm nằm ở
+[lộ trình](../roadmap.md) (tiếng Anh).
 
 Tên nút và tên trường dưới đây viết đúng như trên giao diện tiếng Việt.
 
@@ -47,7 +48,7 @@ cài đặt và xử lý trục trặc của từng hệ điều hành có trong
 
 Bộ cài `.msi` cài Cuebo cho mọi người dùng trên máy nên cần quyền quản trị (admin). Muốn cài
 im lặng thì chạy nó với quyền admin, ví dụ trong PowerShell:
-`Start-Process msiexec -Verb RunAs -ArgumentList '/i Cuebo_0.2.0_x64_en-US.msi /qn'`. Chạy `/qn` mà không có
+`Start-Process msiexec -Verb RunAs -ArgumentList '/i Cuebo_0.4.0_x64_en-US.msi /qn'`. Chạy `/qn` mà không có
 quyền admin thì bộ cài thất bại với mã 1603 (Error 1925), và Windows không hiện hộp UAC.
 
 Gỡ Cuebo không xóa dự án và template của bạn; các chỗ Cuebo giữ file có trong

@@ -1,6 +1,6 @@
 [package]
 name = "cuebo-exchange"
-version = "0.3.0"
+version = "0.4.0"
 edition.workspace = true
 license.workspace = true
 description = "Reads and writes CSV and TAB tables for importing and exporting cues in Cuebo."
