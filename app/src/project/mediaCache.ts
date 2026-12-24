@@ -100,8 +100,9 @@ export function mayPlay(playing: Transport): boolean {
 }
 
 /**
- * Gives each track the new read of its file: the playing one only once it no longer plays, and the
- * next one only when the engine has read that version ahead, since it goes on with what it has.
+ * Gives each track the new read of its file: the playing one once the engine has that version or
+ * the track no longer plays, and the next one only when the engine has read that version ahead,
+ * since it goes on with what it has.
  */
 function settle(): void {
   if (!transport) return;
@@ -117,8 +118,9 @@ function settle(): void {
     if (!now || now.status === "loading") kept[id] = one;
     else if (id === nextId && otherVersionNext(one.key, now)) kept[id] = one;
     else if (id !== trackId || sameRead(one.state, now)) continue;
-    else if (plays && !cannotPlay(one, now)) kept[id] = one;
-    else if (now.status === "ready" && !engineRead(one.key, now.analysis)) owed = id;
+    else if (now.status === "ready" && engineRead(one.key, now.analysis)) continue;
+    else if (plays) kept[id] = one;
+    else if (now.status === "ready") owed = id;
   }
   const again = owed !== null && !plays && !kept[owed];
   if (again) {
@@ -142,12 +144,6 @@ export function rereads(trackId: string): boolean {
 /** Whether a track keeps what it had while its file is read again. */
 export function keepsVersion(trackId: string | null): boolean {
   return trackId !== null && !!useCache.getState().held[trackId];
-}
-
-/** The engine has the new file and refuses it at the old sample rate: no sound is cut. */
-function cannotPlay({ key, state }: Held, now: MediaState): boolean {
-  if (state.status !== "ready" || now.status !== "ready") return false;
-  return state.analysis.sampleRate !== now.analysis.sampleRate && engineRead(key, now.analysis);
 }
 
 /** Whether the engine has the version of the file that `analysis` was made of. */

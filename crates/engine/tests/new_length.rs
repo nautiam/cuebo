@@ -553,6 +553,29 @@ fn a_file_shorter_than_where_it_plays_stops_at_its_new_end() {
 }
 
 #[test]
+fn a_file_shorter_than_where_it_plays_goes_on_to_the_next_track() {
+    let rig = rig(counting(1.0, open()));
+    let next = || Some((track("b", 1.0), EndAction::PlayNext));
+    rig.play_a(4.0, 1.5);
+    rig.engine
+        .set_next(Some(track("b", 1.0)), EndAction::PlayNext);
+    sleep(Duration::from_millis(100));
+    rig.new_length_with(1.0, next());
+    wait_until("b", || {
+        let state = rig.engine.state();
+        state.track_id.as_deref() == Some("b") && state.position_samples > samples(0.3)
+    });
+    let of_b: Vec<i64> = rig.heard().into_iter().filter(|&s| s < 0).collect();
+    assert_eq!(of_b[0], -1);
+    assert!(of_b.windows(2).all(|pair| pair[1] == pair[0] - 1));
+    let states = rig.states();
+    assert!(
+        states.iter().all(|(status, _)| *status == Status::Playing),
+        "{states:?}"
+    );
+}
+
+#[test]
 fn a_file_shorter_than_where_its_play_began_does_not_return_past_its_new_end() {
     let rig = rig(counting(1.0, open()));
     rig.engine.set_return_to_start(1, true);

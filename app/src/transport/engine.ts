@@ -11,6 +11,7 @@ import { useEngineStatus } from "./engineStatus";
 import {
   type LoadedTrack,
   MAX_PROMISED_TRACKS,
+  newLength,
   retimes,
   type Transport,
   type TransportState,
@@ -320,6 +321,8 @@ export function createEngineTransport(
     load(next, promise, resume, again = false) {
       const retimed = !again && retimes(track, next);
       const edits = !again && track !== null && track.id === next?.id;
+      const moves = state.status === "playing" || state.driver === "chase";
+      const playsOn = !again && moves && newLength(track, next);
       track = next;
       heard = null;
       pauseSeq = null;
@@ -338,6 +341,14 @@ export function createEngineTransport(
         endAction: carried.endAction,
       };
       sent = wanted?.next ? wanted : null;
+      if (next && playsOn) {
+        // For an engine that stopped at the old end just now; past the new end, a play would start
+        // the track over.
+        const play = !!resume?.play && resume.positionSamples < next.frames;
+        nextSeq();
+        audio.edit(nextSeq(), engineTrack(next), wanted, resume && { ...resume, play });
+        return;
+      }
       set({
         status: "stopped",
         trackId: next?.id ?? null,

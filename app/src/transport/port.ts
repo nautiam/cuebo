@@ -43,11 +43,22 @@ export function retimes(a: LoadedTrack | null, b: LoadedTrack | null): boolean {
     !!a &&
     !!b &&
     (a.frameRate !== b.frameRate || a.offsetFrames !== b.offsetFrames) &&
+    a.frames === b.frames &&
+    sameButLength(a, b)
+  );
+}
+
+/** Another length, its file changed: the engine takes it where the track plays. */
+export function newLength(a: LoadedTrack | null, b: LoadedTrack | null): boolean {
+  return !!a && !!b && a.frames !== b.frames && sameButLength(a, b);
+}
+
+function sameButLength(a: LoadedTrack, b: LoadedTrack): boolean {
+  return (
     a.id === b.id &&
     a.mediaPath === b.mediaPath &&
     a.ltcChannels.join() === b.ltcChannels.join() &&
     a.sampleRate === b.sampleRate &&
-    a.frames === b.frames &&
     a.preRollSamples === b.preRollSamples &&
     a.aux.every((aux, slot) => aux?.path === b.aux[slot]?.path)
   );
