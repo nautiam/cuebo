@@ -103,7 +103,7 @@ function settle(): void {
     const now = byPath[one.key];
     if (!now || now.status === "loading") kept[id] = one;
     else if (id !== trackId || sameRead(one.state, now)) continue;
-    else if (plays) kept[id] = one;
+    else if (plays && !cannotPlay(one, now)) kept[id] = one;
     else if (now.status === "ready" && !engineRead(one.key, now.analysis)) owed = id;
   }
   const again = owed !== null && !plays && !kept[owed];
@@ -114,6 +114,12 @@ function settle(): void {
   if (again || Object.keys(kept).length < Object.keys(held).length) {
     useCache.setState({ held: kept, loads: again ? loads + 1 : loads });
   }
+}
+
+/** The engine has the new file and refuses it at the old sample rate: no sound is cut. */
+function cannotPlay({ key, state }: Held, now: MediaState): boolean {
+  if (state.status !== "ready" || now.status !== "ready") return false;
+  return state.analysis.sampleRate !== now.analysis.sampleRate && engineRead(key, now.analysis);
 }
 
 /** Whether the engine has the version of the file that `analysis` was made of. */

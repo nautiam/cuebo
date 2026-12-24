@@ -613,3 +613,73 @@ test("an A-B loop plays on while its file is read again, and fits the new length
   expect(loops().at(-1)).toEqual(range(20, 30));
   expect(loopFor(first)).toEqual({ a: 20, b: 50, on: true });
 });
+
+test("under a chase, a chosen track whose file has another sample rate plays: nothing else would", async () => {
+  const { backend, disk, first, second, select, loads, transport } = await opened([A, B]);
+  const chase = async (trackId: string) => {
+    act(() =>
+      backend.audio.emitTransport({
+        trackId,
+        status: "paused",
+        positionSamples: 0,
+        driver: "chase",
+      }),
+    );
+    await settle();
+  };
+  await select(second);
+  await chase(second);
+  disk.rates.set(A, 44_100);
+  disk.write(A, 60);
+  await select(first);
+  expect(trackLength(first)?.sampleRate).toBe(44_100);
+  expect(loads().at(-1)).toEqual(["edit", first, (60 * 44_100) / RATE]);
+  // The engine still has the version before, and may play it at any moment.
+  disk.rates.set(A, RATE);
+  disk.write(A, 60);
+  const before = loads().length;
+  act(() => forgetMedia(A));
+  await settle();
+  expect(loads().slice(before)).toEqual([]);
+  expect(transport.getState().sampleRate).toBe(44_100);
+});
+
+test("a track chosen under a chase keeps its length until the chase ends", async () => {
+  const { backend, disk, first, second, select, loads } = await opened([A, B]);
+  const emit = async (trackId: string, driver: "chase" | "app") => {
+    act(() =>
+      backend.audio.emitTransport({ trackId, status: "paused", positionSamples: 0, driver }),
+    );
+    await settle();
+  };
+  await select(second);
+  await emit(second, "chase");
+  disk.write(A, 90);
+  await select(first);
+  expect(loads().at(-1)).toEqual(["load", first, 60]);
+  await emit(first, "app");
+  expect(loads().at(-1)).toEqual(["edit", first, 90]);
+});
+
+test("a pause that loads a file of another sample rate leaves the playhead at its time", async () => {
+  const { backend, disk, first, play, transport } = await opened([A, B]);
+  play(first);
+  disk.rates.set(A, 44_100);
+  disk.write(A, 60);
+  act(() => forgetMedia(A));
+  await settle();
+  act(() => transport.pause());
+  act(() =>
+    backend.audio.emitTransport({
+      trackId: first,
+      status: "paused",
+      positionSamples: 30 * RATE,
+    }),
+  );
+  await settle();
+  expect(transport.getState()).toMatchObject({
+    sampleRate: 44_100,
+    positionSamples: 30 * 44_100,
+  });
+  expect(backend.audio.sent.filter(([name]) => name === "seek").at(-1)?.[2]).toBe(30 * 44_100);
+});

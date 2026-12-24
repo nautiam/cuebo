@@ -214,6 +214,17 @@ export function useTransportSync(): void {
       carried.current = useSettings.getState().settings.tracks.skipToStartOnChange
         ? null
         : { trackId: timing.id, seconds: before.positionSamples / before.sampleRate };
+    } else if (
+      timing?.mediaPath &&
+      previous?.id === timing.id &&
+      previous.mediaPath === timing.mediaPath &&
+      previous.sampleRate !== timing.sampleRate
+    ) {
+      // Its file changed: the playhead keeps its time.
+      carried.current = {
+        trackId: timing.id,
+        seconds: before.positionSamples / before.sampleRate,
+      };
     } else if (carried.current?.trackId !== timing?.id) {
       carried.current = null;
     }
