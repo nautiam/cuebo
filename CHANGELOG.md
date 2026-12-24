@@ -7,6 +7,11 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: uninstalling what `setup.exe` installed no longer leaves `.cuebo` files tied to a
+  file type that is gone, and leaves them alone when another program opens them by then.
+
 ## [0.4.0] - 2026-12-24
 
 Still early and not yet ready for a show: read *Not yet tried* and *Known limits* in the
