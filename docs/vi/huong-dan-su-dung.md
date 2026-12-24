@@ -791,8 +791,8 @@ dựng không có lõi phát âm thanh, như khi giao diện chạy trong trình
 định tuyến, âm lượng **OUT**, mức LTC, **Tắt** và **Mono**. Dùng nó để thấy nhạc và timecode
 ra đúng kênh bạn định, và không kênh nào bị cắt.
 
-- **Thanh dưới cùng:** một đồng hồ mảnh cho khe 1, mỗi kênh một vạch, ở bên phải, sau các nút
-  tắt tiếng. Đồng hồ này không ghi tên kênh.
+- **Thanh dưới cùng:** một đồng hồ mảnh cho khe 1, mỗi kênh có phát gì đó một vạch, ở bên phải,
+  sau các nút tắt tiếng. Đồng hồ này không ghi tên kênh và bỏ qua các kênh **Tắt**.
 - **Cài đặt > Đầu ra âm thanh:** một đồng hồ cho khe 1 dưới các kênh của nó, có tên thứ mỗi
   kênh phát (*Trái*, *Phải*, *Mono*, *LTC*, *Tắt*), và một đồng hồ cho **Khe 2** và **Khe 3**
   dưới các kênh của khe khi khe đang bật.
@@ -805,7 +805,7 @@ Cách đọc:
   tụt cùng tốc độ.
 - Đèn tròn ở bên phải vạch chuyển đỏ khi một đỉnh chạm 0 dBFS, đỉnh thang: tiếng ở kênh đó bị
   cắt. Đèn đỏ tới khi bạn bấm vào nó. Mỗi kênh có đèn riêng.
-- Kênh **Tắt** luôn trống. Kênh **Mono** hiện nhạc như lúc ra dây, trái và phải cộng lại rồi
+- Trong Cài đặt, kênh **Tắt** luôn trống. Kênh **Mono** hiện nhạc như lúc ra dây, trái và phải cộng lại rồi
   chia đôi.
 - Khe chưa mở được thiết bị thì đồng hồ mờ đi và ghi *Không có thiết bị*. Khi ấy khe 1 vẫn
   chạy, vì Cuebo phát im lặng theo đồng hồ riêng: có thể kiểm định tuyến trước khi cắm thiết
