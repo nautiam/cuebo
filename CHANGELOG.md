@@ -34,6 +34,7 @@ builds of `main` come from CI.
   timecode stands: in a show, sound without a gap matters more. A track chosen while **Chase** is
   on plays the changed file, but keeps the waveform and length it had, so a longer file is cut
   short. Turn **Chase** off, or choose another track and then this one again, to put that right.
+  The same holds for a track played before its changed file is read, until it is paused.
   When the changed file has another sample rate, such a track has all of it at once.
 - A changed file that cannot be read, such as one another program is still writing, leaves its
   track with the waveform and length it had. Choosing the track again reads the file once more,
