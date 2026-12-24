@@ -68,6 +68,7 @@ export function Timeline(props: TimelineProps) {
   return (
     <DrawGuard
       key={track.id}
+      drawn={media.analysis}
       fallback={<div className="center-hint">{t("timeline.notDrawn")}</div>}
     >
       <Waveform track={track} analysis={media.analysis} {...props} />

@@ -10,7 +10,8 @@ builds of `main` come from CI.
 ### Fixed
 
 - A waveform that fails to draw no longer blanks the whole window: only its place says so, and the
-  transport buttons and the cue list stay. Choosing another track draws again.
+  transport buttons and the cue list stay. Cuebo tries again once the music file is read again, or
+  once another track is chosen.
 
 ## [0.4.1] - 2026-12-24
 

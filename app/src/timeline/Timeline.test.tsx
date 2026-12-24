@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MemoryBackend } from "../backend/memory";
 import type { MediaAnalysis, ProjectDocument } from "../backend/port";
 import { useDocument } from "../document/store";
+import { forgetMedia } from "../project/mediaCache";
 import { boot } from "../services";
 import { openApp, sampleProject, startApp } from "../test/app";
 import { type CanvasCall, pinLines, recordCanvas } from "../test/canvas";
@@ -377,4 +378,21 @@ test("a waveform that fails to draw takes nothing else away, is logged, and is t
   vi.stubGlobal("devicePixelRatio", 1);
   await user.click(within(screen.getByTestId("track-panel")).getByText("b"));
   await screen.findByTestId("timeline-wave");
+});
+
+test("a waveform that failed to draw is tried again once its file is read again", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const logged = vi.fn();
+  vi.stubGlobal("reportError", logged);
+  vi.stubGlobal("devicePixelRatio", -1);
+  await openApp(sampleProject(["/music/a.wav"]));
+  await screen.findByText("Could not draw the waveform");
+  logged.mockClear();
+  act(() => forgetMedia("/music/a.wav"));
+  await waitFor(() => expect(logged).toHaveBeenCalled());
+  screen.getByText("Could not draw the waveform");
+  vi.stubGlobal("devicePixelRatio", 1);
+  act(() => forgetMedia("/music/a.wav"));
+  await screen.findByTestId("timeline-wave");
+  expect(screen.queryByText("Could not draw the waveform")).toBeNull();
 });
