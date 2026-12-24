@@ -63,6 +63,12 @@
         "Resources/vi.lproj/InfoPlist.strings": "macos/vi.lproj/InfoPlist.strings"
       }
     },
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico"
+      }
+    },
     "linux": {
       "deb": {
         "depends": ["libasound2"],

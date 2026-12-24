@@ -156,6 +156,20 @@ test("a track whose audio is not read yet is left out, and sent when it has been
   );
 });
 
+test("the project opened again while it is open can be played, and the engine has every track", async () => {
+  const backend = new ShowBackend();
+  const { services } = await openApp(show(backend), backend);
+  const play = () => screen.getByRole("button", { name: "Play" }) as HTMLButtonElement;
+  await waitFor(() => expect(sentTracks(backend).at(-1)).toHaveLength(2));
+  await waitFor(() => expect(play().disabled).toBe(false));
+  const before = sentTracks(backend).length;
+  await act(() => services.lifecycle.openProject("/shows/a.cuebo"));
+  await waitFor(() => expect(play().disabled).toBe(false));
+  expect(screen.queryByText("Reading audio…")).toBeNull();
+  await waitFor(() => expect(sentTracks(backend).at(-1)).toHaveLength(2));
+  expect(sentTracks(backend).length).toBeGreaterThan(before);
+});
+
 test("a failed send is only logged", async () => {
   const backend = new ShowBackend();
   backend.audio.setTracks = () => {

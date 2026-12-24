@@ -62,5 +62,10 @@ export function useVideoDuration(path: string | null, url: string | null): numbe
     if (current && (current.url === url || current.seconds !== null)) return;
     probe(path, url);
   }, [path, url]);
+  // Forgotten while it is shown, with the address as it was. Apart from the effect above: with
+  // the same file in both slots, that one would answer each other's reads without end.
+  useEffect(() => {
+    if (path && url && !known && !useDurations.getState().byPath[path]) probe(path, url);
+  }, [path, url, known]);
   return known?.seconds ?? null;
 }

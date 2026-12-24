@@ -71,17 +71,15 @@ export function clearMediaCache(): void {
 /** Drops what is known about one file, so it is read again (after relinking). */
 export function forgetMedia(path: string): void {
   const prefix = `${path}\u0000`;
-  const keys = Object.keys(useCache.getState().byPath).filter((key) => key.startsWith(prefix));
-  const reading = keys.filter((key) => running.has(key));
-  drop(keys);
-  // A track is waiting on these, and its view asks only once.
-  for (const key of reading) ensure(path, key.slice(prefix.length));
+  drop(Object.keys(useCache.getState().byPath).filter((key) => key.startsWith(prefix)));
 }
 
 function put(key: string, state: MediaState): void {
   useCache.setState({ byPath: { ...useCache.getState().byPath, [key]: state } });
 }
 
+// The hooks below ask again whenever what they show is gone from the cache: a project opened
+// again, or a file linked again, may leave the path as it was.
 function ensure(path: string, channels: string): void {
   const key = cacheKey(path, channels);
   if (!backend || useCache.getState().byPath[key]) return;
@@ -146,8 +144,8 @@ export function useTrackMedia(trackId: string | null): MediaState {
   const path = media && !missing ? media.absolutePath : null;
   const state = useCache((cache) => (path ? cache.byPath[cacheKey(path, channels)] : undefined));
   useEffect(() => {
-    if (path) ensure(path, channels);
-  }, [path, channels]);
+    if (path && !state) ensure(path, channels);
+  }, [path, channels, state]);
 
   if (!media) return NONE;
   if (missing) return MISSING;
@@ -171,7 +169,7 @@ export function useTracksMedia(tracks: readonly Track[]): MediaState[] {
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` is what `wanted` says
   useEffect(() => {
     for (const one of wanted) if (one) ensure(one.path, one.channels);
-  }, [key]);
+  }, [key, byPath]);
   return tracks.map((track, index) => {
     const one = wanted[index];
     if (!track.media.main) return NONE;
@@ -184,8 +182,8 @@ export function useTracksMedia(tracks: readonly Track[]): MediaState[] {
 export function useFileMedia(path: string | null): MediaState {
   const state = useCache((cache) => (path ? cache.byPath[cacheKey(path, "")] : undefined));
   useEffect(() => {
-    if (path) ensure(path, "");
-  }, [path]);
+    if (path && !state) ensure(path, "");
+  }, [path, state]);
   if (!path) return NONE;
   return state ?? LOADING;
 }
