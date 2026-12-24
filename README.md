@@ -34,6 +34,10 @@ Early, and not ready for a show. The newest release, 0.4.0, is a pre-release on 
 | Export an audio file with LTC (LTC only, LTC on the left, LTC on the right; 24-bit WAV) | In the code; the files were read back by Cuebo on Windows, not yet by another LTC reader |
 | Export markers for Reaper (CSV) | In the code; not yet tried on REAPER itself |
 | Export cues for ChamSys MagicQ (CSV, imported with Import TC Timings) | In the code; the file layout was measured on MagicQ 1.9.8.3, but timecode from a live source has not been tried |
+| Export a timecode for grandMA3 (XML, one Goto per cue; the cues are recorded on the console first), and import one it exported | In the code; the file layout was tried on grandMA3 onPC 2.5.1.1, and the import on files it exported |
+| Export a sequence and a timecode for grandMA2 (XML), and import a timecode it exported | In the code; tried on grandMA2 onPC 3.9.63.11 with its own clock and on files it exported, but not with timecode from an outside source |
+| Send cues to ETC Eos over the network, as event lists (the cues are recorded on the console) | In the code; tried on ETCnomad 3.3.11.29 on Windows, not yet on an Eos console |
+| Export a cue sheet to print (HTML) | In the code |
 | What a track does at its end (stop, play the next, go to the next and wait), the next track read ahead, Show Mode | In the code; tried by script on one Windows 11 computer, not yet on a real Mac or Linux machine |
 | Read LTC already recorded in an audio file: the frame rate and offset from it, and the channel left out of the music | In the code; not yet tried on real files from a show |
 | Receive timecode (LTC from an audio input, MIDI Timecode, Art-Net) and follow it, or chase it with the music | In the code; not yet tried with real equipment |

@@ -34,6 +34,10 @@ Còn sớm, chưa dùng cho show được. Bản phát hành mới nhất, 0.4.0
 | Xuất file âm thanh có LTC (chỉ LTC, LTC bên trái, LTC bên phải; WAV 24 bit) | Đã có trong mã; Cuebo đã đọc lại được các file này trên Windows, chưa thử với máy đọc LTC khác |
 | Xuất marker cho Reaper (CSV) | Đã có trong mã; chưa thử trên chính REAPER |
 | Xuất cue cho ChamSys MagicQ (CSV, nhập bằng Import TC Timings) | Đã có trong mã; bố cục file đã đo trên MagicQ 1.9.8.3, nhưng chưa thử với timecode từ nguồn đang chạy |
+| Xuất timecode cho grandMA3 (XML, mỗi cue một Goto; cue phải ghi sẵn trên bàn), và nhập timecode do bàn xuất ra | Đã có trong mã; bố cục file đã thử trên grandMA3 onPC 2.5.1.1, và việc nhập đã thử với file do nó xuất ra |
+| Xuất sequence và timecode cho grandMA2 (XML), và nhập timecode do bàn xuất ra | Đã có trong mã; đã thử trên grandMA2 onPC 3.9.63.11 bằng đồng hồ của chính nó và với file do nó xuất ra, nhưng chưa thử với timecode từ nguồn ngoài |
+| Gửi cue sang ETC Eos qua mạng, thành event list (cue phải ghi trên bàn) | Đã có trong mã; đã thử trên ETCnomad 3.3.11.29 trên Windows, chưa thử trên bàn Eos |
+| Xuất bảng cue để in (HTML) | Đã có trong mã |
 | Việc track làm khi hết (dừng, phát track kế, chuyển sang track kế rồi chờ), đọc trước track kế, Show Mode | Đã có trong mã; đã thử bằng script trên một máy Windows 11, chưa thử trên máy Mac hay Linux thật |
 | Đọc LTC ghi sẵn trong file âm thanh: lấy frame rate và offset từ đó, và bỏ kênh LTC ra khỏi nhạc | Đã có trong mã; chưa thử với file thật của một show |
 | Nhận timecode (LTC từ đầu vào âm thanh, MIDI Timecode, Art-Net) rồi theo dõi, hoặc chạy theo với nhạc | Đã có trong mã; chưa thử với thiết bị thật |
