@@ -4,7 +4,7 @@ import { MemoryBackend } from "../backend/memory";
 import type { MediaAnalysis, ProjectDocument } from "../backend/port";
 import { useDocument } from "../document/store";
 import { boot } from "../services";
-import { sampleProject, startApp } from "../test/app";
+import { openApp, sampleProject, startApp } from "../test/app";
 import { type CanvasCall, pinLines, recordCanvas } from "../test/canvas";
 import { Timeline } from "./Timeline";
 
@@ -359,4 +359,22 @@ test("a deep view reads the samples under it, without the track's LTC channels",
   render(<Timeline positionSamples={0} onSeek={vi.fn()} />);
   await screen.findByTestId("timeline-wave");
   await waitFor(() => expect(backend.windows()).toEqual([["/music/song.wav", [1, 3], 0, 96_000]]));
+});
+
+test("a waveform that fails to draw takes nothing else away, is logged, and is tried again on the next track", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const logged = vi.fn();
+  vi.stubGlobal("reportError", logged);
+  vi.stubGlobal("devicePixelRatio", -1);
+  const { user, services } = await openApp(sampleProject(["/music/a.wav", "/music/b.wav"]));
+  await screen.findByText("Could not draw the waveform");
+  expect(logged).toHaveBeenCalledWith(expect.objectContaining({ name: "RangeError" }));
+  screen.getByRole("grid");
+  await user.click(screen.getByRole("button", { name: /^Play/ }));
+  expect(services.transport.getState().status).toBe("playing");
+  await user.click(screen.getByRole("button", { name: /^Pause/ }));
+  expect(services.transport.getState().status).toBe("paused");
+  vi.stubGlobal("devicePixelRatio", 1);
+  await user.click(within(screen.getByTestId("track-panel")).getByText("b"));
+  await screen.findByTestId("timeline-wave");
 });

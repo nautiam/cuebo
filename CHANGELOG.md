@@ -7,6 +7,11 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
+### Fixed
+
+- A waveform that fails to draw no longer blanks the whole window: only its place says so, and the
+  transport buttons and the cue list stay. Choosing another track draws again.
+
 ## [0.4.1] - 2026-12-24
 
 Fixes only, most of them about music files that change on disk while the project is open. Still
