@@ -1,6 +1,6 @@
 [package]
 name = "tc-probe"
-version = "0.4.0"
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 description = "Phase 0 hardware probe: plays music plus LTC on chosen output channels and reports what happened. Throwaway code."

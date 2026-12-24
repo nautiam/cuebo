@@ -48,7 +48,7 @@ cài đặt và xử lý trục trặc của từng hệ điều hành có trong
 
 Bộ cài `.msi` cài Cuebo cho mọi người dùng trên máy nên cần quyền quản trị (admin). Muốn cài
 im lặng thì chạy nó với quyền admin, ví dụ trong PowerShell:
-`Start-Process msiexec -Verb RunAs -ArgumentList '/i Cuebo_0.4.0_x64_en-US.msi /qn'`. Chạy `/qn` mà không có
+`Start-Process msiexec -Verb RunAs -ArgumentList '/i Cuebo_0.4.1_x64_en-US.msi /qn'`. Chạy `/qn` mà không có
 quyền admin thì bộ cài thất bại với mã 1603 (Error 1925), và Windows không hiện hộp UAC.
 
 Gỡ Cuebo không xóa dự án và template của bạn; các chỗ Cuebo giữ file có trong

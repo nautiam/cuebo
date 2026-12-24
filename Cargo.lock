@@ -867,7 +867,7 @@ dependencies = [
 
 [[package]]
 name = "cuebo"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "cuebo-engine",
  "cuebo-exchange",
@@ -888,7 +888,7 @@ dependencies = [
 
 [[package]]
 name = "cuebo-engine"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "audio_thread_priority",
  "cpal",
@@ -907,7 +907,7 @@ dependencies = [
 
 [[package]]
 name = "cuebo-exchange"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "csv",
  "cuebo-project",
@@ -917,7 +917,7 @@ dependencies = [
 
 [[package]]
 name = "cuebo-media"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "symphonia",
  "timecode",
@@ -925,11 +925,11 @@ dependencies = [
 
 [[package]]
 name = "cuebo-osc"
-version = "0.4.0"
+version = "0.4.1"
 
 [[package]]
 name = "cuebo-project"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -4319,7 +4319,7 @@ dependencies = [
 
 [[package]]
 name = "tc-probe"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "clap",
  "cpal",
@@ -4439,7 +4439,7 @@ dependencies = [
 
 [[package]]
 name = "timecode"
-version = "0.4.0"
+version = "0.4.1"
 
 [[package]]
 name = "tinystr"

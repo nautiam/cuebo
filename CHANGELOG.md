@@ -7,58 +7,75 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-24
+
+Fixes only, most of them about music files that change on disk while the project is open. Still
+early and not yet ready for a show: read *Not yet tried* and *Known limits* in the notes of 0.1.0
+before you rely on it.
+
 ### Fixed
 
-- OSC cues no longer go out early when the audio device stalls right after OSC is turned on
-  while playing, or right after the audio stream is reopened while playing.
+- **A music or video file that changed on disk**, for example one exported again over the old
+  one: choosing its track again now gives the new sound, waveform and length together. In 0.4.0
+  only the sound was new, so a longer file was cut short at its old length and a shorter one ended
+  in silence.
+  - You can play at once, also under **Chase**: the new waveform and length follow as soon as
+    Cuebo has read them, without a gap in the sound. If the track is then already past the end of
+    a shorter file, it ends there as at any end, with the playhead at the new end, and the next
+    track follows.
+  - With **Go to the start when changing tracks** off, the playhead comes along to its time in the
+    new file, also past the old end.
+  - Cues past the end of a shorter file stay in the project.
+  - A changed file that cannot be read, such as one another program is still writing, leaves the
+    track with the waveform and length it had. Choosing the track again reads the file once more.
+- Picking the same file again in the track dialog, for the music or for Media 2 and Media 3, reads
+  it as it is now, both its sound and its length. So does adding a new track with a file another
+  track has. The loaded track takes it once it no longer plays and **Chase** is off, and the
+  playhead stays at its time, or goes to the end of a file that is shorter than that.
+- Giving another track the music file that is playing, or the next track's, in the track dialog or
+  with **Locate File…**, no longer stops the music, at once or at the end of the playing track. If
+  the file changed on disk, the other track has it as it is now. The playing track takes it once
+  it pauses or stops; the next track plays and shows the version read ahead for it, and takes the
+  new one once it is chosen, or once it pauses or stops.
+- A file added to Media 2 or 3 of the loaded track is read as it is on disk, also when it changed
+  after the next track had read it ahead.
+- Play, Pause and seek no longer wait for a drive that hangs, such as a network drive that is gone,
+  or for each file of a slow one. When a track is loaded or the next one changes, Cuebo looks for
+  changed files for 200 ms at most in all, then goes on with the music it has. The files it did
+  not get to come first the next time.
+- An A–B loop stays at its times when the music file of its track is replaced by one of another
+  sample rate. Before, a loop from 4 to 8 s at 48 kHz went to 4.35 to 8.71 s at 44.1 kHz.
+- OSC cues no longer go out early when the audio device stalls right after OSC is turned on while
+  playing, or right after the audio stream is reopened while playing.
 - Turning OSC on, or adding an OSC destination, while the audio device stalls no longer loses the
   cues heard right after the device goes on.
-- A file added to Media 2 or 3 of the loaded track is read as it is on disk, also when it
-  changed after the next track had read it ahead.
-- Play, Pause and seek no longer wait for a drive that hangs, such as a network drive that is
-  gone, or for each file of a slow one: when a track is loaded or the next one changes, Cuebo
-  looks for changed files for 200 ms at most in all, then goes on with the music it has. The
-  files it did not get to come first the next time.
-- Giving another track the music file that is playing, in the track dialog or with
-  **Locate File…**, no longer stops the music. If the file changed on disk, the other track has
-  it as it is now, and the playing track takes it once it pauses or stops.
-- Giving another track the next track's music file no longer makes Cuebo stop at the end of the
-  playing track while that file is read again. If the file changed on disk, the next track plays
-  and shows the version read ahead for it; it has the changed file once it is chosen, or once it
-  pauses or stops.
-- When a music or video file changed on disk while the project is open, choosing its track again
-  gives its waveform and length as they are now, together with the sound. Before, the sound was
-  the new file's and the waveform and length the old one's, so a longer file was cut short and
-  a shorter one ended in silence. Cuebo looks for a changed file when a track is loaded, not
-  while it plays: a track whose file changes while it plays keeps what it has, also after a
-  pause, until it is chosen again or the file is picked again in the track dialog. Cues past the
-  end of a shorter file stay in the project.
-- While **Chase** is on, the loaded track is not loaded again when its file changes, also when the
-  timecode stands: in a show, sound without a gap matters more. A track chosen while **Chase** is
-  on plays the changed file.
-- A track that plays its changed file before Cuebo has read it, also under **Chase**, takes the
-  new waveform and length as soon as they are read, without a gap in the sound. Before, a longer
-  file was cut short. A file shorter than where the track plays by then ends there, and the
-  playhead goes to its new end; the next track follows as at any end. A file that Media 2 or 3
-  of the same track has too is read once the track no longer plays.
-- A changed file that cannot be read, such as one another program is still writing, leaves its
-  track with the waveform and length it had. Choosing the track again reads the file once more,
-  also when it could not be read the first time.
-- Picking the same file again in the track dialog, for the track's music or for Media 2 and
-  Media 3, reads it as it is now: its length and its sound. So does adding a new track with a
-  file another track has. The loaded track takes it once it no longer plays and **Chase** is off,
-  and the playhead stays at its time, or goes to the end of a file that is shorter than that.
-- A music file that changed twice is followed also when only a file of Media 2 or 3 is picked
-  again, for the loaded track and for the next one.
-- With **Go to the start when changing tracks** off, a track whose changed file is longer takes
-  the playhead at its time, also past the end the track had before.
-- Windows: uninstalling what `setup.exe` installed no longer leaves `.cuebo` files tied to a
-  file type that is gone, and leaves them alone when another program opens them by then.
-- An A–B loop stays at its times when the music file of its track is replaced by one of another
-  sample rate: before, a loop from 4 to 8 s at 48 kHz went to 4.35 to 8.71 s at 44.1 kHz.
+- Windows: uninstalling what `setup.exe` installed no longer leaves `.cuebo` files tied to a file
+  type that is gone, and leaves them alone when another program opens them by then.
 - The level meter of the bottom bar no longer covers the cue list with a device of many channels,
   such as the default device of Ubuntu, which offers 64: it shows only the channels that play
   something. In Settings, the meter of such a device scrolls.
+
+### Known limits
+
+- Cuebo looks for a changed file when a track is loaded, not while it plays. A track whose file
+  changes while it plays keeps what it has, also after a pause, until it is chosen again or the
+  file is picked again in the track dialog. A next track read ahead before its file changed plays
+  the version read ahead.
+- While **Chase** is on, the loaded track is not loaded again when its file changes, also when the
+  timecode stands: in a show, sound without a gap matters more. A track chosen while **Chase** is
+  on plays the changed file.
+- When Media 2 or 3 of a track has the same file as its music, the new waveform and length of that
+  file come once the track no longer plays.
+- A file that changes but keeps its size and its modification date is not seen as changed.
+- While a drive does not answer, a changed file may go unnoticed, also on another drive. A file
+  picked again just then can show its new waveform and length with the old sound: choose the track
+  again once the drive answers.
+- When OSC is turned on just as an audio device with long buffers stalls, the cues of about one
+  buffer can still go out early.
+- Linux: while the file dialog shows an error of its own, for example after a path that does not
+  exist was typed, Cuebo does not act on commands from outside, such as Pause over OSC, and its
+  window does not go on to the next track, until that error is closed. The sound and the cues go on.
+  Commands that came meanwhile then run all at once.
 
 ## [0.4.0] - 2026-12-24
 
@@ -1520,7 +1537,8 @@ that were never released. It is kept for reference; a new user does not need it.
   address and whose URL holds the token made at that start, and only for the files the open
   project registered. A URL holds no file path.
 
-[Unreleased]: https://github.com/nautiam/cuebo/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/nautiam/cuebo/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/nautiam/cuebo/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/nautiam/cuebo/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/nautiam/cuebo/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/nautiam/cuebo/compare/v0.1.0...v0.2.0

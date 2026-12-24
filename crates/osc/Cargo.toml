@@ -1,6 +1,6 @@
 [package]
 name = "cuebo-osc"
-version = "0.4.0"
+version = "0.4.1"
 edition.workspace = true
 license.workspace = true
 description = "Writes and reads OSC 1.0 messages, with fixed limits for packets from the network. Pure, no I/O."
