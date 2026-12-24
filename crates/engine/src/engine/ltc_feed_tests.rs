@@ -59,7 +59,7 @@ fn an_ltc_slot_is_fed_for_the_new_core_only_once_it_takes_over() {
     assert_eq!(renderer.fed_rate(), Some(44_100));
 }
 
-fn spec(id: &str, frames: u64) -> TrackSpec {
+pub(super) fn spec(id: &str, frames: u64) -> TrackSpec {
     TrackSpec {
         id: id.into(),
         media: Some(format!("{id}.wav").into()),
@@ -74,7 +74,7 @@ fn spec(id: &str, frames: u64) -> TrackSpec {
     }
 }
 
-fn media(frames: u64) -> Music {
+pub(super) fn media(frames: u64) -> Music {
     Media {
         sample_rate: 48_000,
         left: vec![0.0; frames as usize].into_boxed_slice(),

@@ -2831,6 +2831,16 @@ impl SentNext {
     fn stands(&self) -> bool {
         self.end != EndAction::PlayNext || (self.music.is_none() && !self.coming)
     }
+
+    /// The very music `next` has now, not another read of its file.
+    fn plays(&self, next: &NextTrack) -> bool {
+        let sent = self.music.as_ref().map(|music| &music.media);
+        match (sent, next.cached.as_ref().map(|cached| &cached.media)) {
+            (Some(WeakMusic::Memory(a)), Some(Music::Memory(b))) => a.as_ptr() == Arc::as_ptr(b),
+            (Some(WeakMusic::Stream(a)), Some(Music::Stream(b))) => a.as_ptr() == Arc::as_ptr(b),
+            _ => false,
+        }
+    }
 }
 
 /// A Next's music, not kept alive by it: the audio side holds it once it moves on.
@@ -6755,11 +6765,15 @@ impl Control {
         self.loop_range = None;
         self.loop_sent = None;
         let next = self.next.take();
-        // A newer timing for the same music came too late for the audio side; it applies now.
+        // A newer timing or length for the same music came too late for the audio side; it
+        // applies now.
         let mut retimed = None;
         let (mine, other): (Option<NextTrack>, Option<NextTrack>) = match next {
             Some(next) if next.spec == sent.spec => (Some(next), None),
-            Some(next) if same_music(&next.spec, &sent.spec) => {
+            Some(next)
+                if same_music(&next.spec, &sent.spec)
+                    || same_but_length(&next.spec, &sent.spec) && sent.plays(&next) =>
+            {
                 retimed = Some(next.spec.clone());
                 (Some(next), None)
             }
@@ -6895,7 +6909,7 @@ impl Control {
             }
         }
         if let Some(spec) = retimed {
-            self.retime(&spec, false);
+            self.retime(&spec, spec.frames != sent.spec.frames);
         }
         self.aux_loop();
         self.prepare_aux();
@@ -8313,6 +8327,9 @@ mod report_tests;
 
 #[cfg(test)]
 mod ltc_feed_tests;
+
+#[cfg(test)]
+mod next_length_tests;
 
 #[cfg(test)]
 mod disk_tests;
