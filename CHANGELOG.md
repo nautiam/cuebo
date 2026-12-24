@@ -7,16 +7,7 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
-### Fixed
-
-- Linux: while the file dialog shows an error of its own, for example after a path that does not
-  exist was typed, Cuebo now acts at once on commands that come in over OSC, and its window goes on
-  to the next track. Before, both waited until that error was closed.
-- A waveform that fails to draw no longer blanks the whole window: only its place says so, and the
-  transport buttons and the cue list stay. Cuebo tries again once the music file is read again, or
-  once another track is chosen.
-
-## [0.4.1] - 2026-12-24
+## [0.4.1] - 2026-12-25
 
 Fixes only, most of them about music files that change on disk while the project is open. Still
 early and not yet ready for a show: read *Not yet tried* and *Known limits* in the notes of 0.1.0
@@ -63,6 +54,12 @@ before you rely on it.
 - The level meter of the bottom bar no longer covers the cue list with a device of many channels,
   such as the default device of Ubuntu, which offers 64: it shows only the channels that play
   something. In Settings, the meter of such a device scrolls.
+- Linux: while the file dialog shows an error of its own, for example after a path that does not
+  exist was typed, Cuebo now acts at once on commands that come in over OSC, and its window goes on
+  to the next track. Before, both waited until that error was closed.
+- A waveform that fails to draw no longer blanks the whole window: only its place says so, and the
+  transport buttons and the cue list stay. Cuebo tries again once the music file is read again, or
+  once another track is chosen.
 
 ### Known limits
 
@@ -70,6 +67,9 @@ before you rely on it.
   changes while it plays keeps what it has, also after a pause, until it is chosen again or the
   file is picked again in the track dialog. A next track read ahead before its file changed plays
   the version read ahead.
+- With **Go to the start when changing tracks** off, a **Play** pressed past the old end of a longer
+  file, before Cuebo has read its new length, starts the track over and stays there. Wait for the new
+  waveform before you press **Play**, or seek to the place again.
 - While **Chase** is on, the loaded track is not loaded again when its file changes, also when the
   timecode stands: in a show, sound without a gap matters more. A track chosen while **Chase** is
   on plays the changed file.
@@ -81,10 +81,8 @@ before you rely on it.
   again once the drive answers.
 - When OSC is turned on just as an audio device with long buffers stalls, the cues of about one
   buffer can still go out early.
-- Linux: while the file dialog shows an error of its own, for example after a path that does not
-  exist was typed, Cuebo does not act on commands from outside, such as Pause over OSC, and its
-  window does not go on to the next track, until that error is closed. The sound and the cues go on.
-  Commands that came meanwhile then run all at once.
+- Linux: while the file dialog shows an error of its own, the progress of an export stands still,
+  and a `.cuebo` file opened from the file manager is not opened, until that error is closed.
 
 ## [0.4.0] - 2026-12-24
 
