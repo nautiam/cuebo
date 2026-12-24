@@ -49,7 +49,7 @@ notes of 0.1.0 before you rely on it.
   leaves its tracks at *Reading audio…* with **Play** off. The same held for a music file put
   back in its place and found again with **Locate File…**. A video changed on disk also shows its
   new length in *Media Line-Up* once the project is opened again.
-- The Windows `setup.exe` has the Cuebo icon.
+- The Windows `setup.exe` and its uninstaller have the Cuebo icon.
 - Changing the cues or an OSC destination's **Offset (ms)** while playing no longer loses a
   cue. Before, one due in the few milliseconds the change came in was sometimes not sent, and
   one already heard but still waiting for the offset never was when the offset was lowered.
