@@ -7,6 +7,11 @@ builds of `main` come from CI.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
+Still early and not yet ready for a show: read *Not yet tried* and *Known limits* in the
+notes of 0.1.0 before you rely on it.
+
 ### Added
 
 - **Export Cues** can write a timecode for grandMA2: for each track a sequence file and a
@@ -40,19 +45,18 @@ builds of `main` come from CI.
 
 ### Fixed
 
-- Changing the cues or an OSC Offset while playing no longer loses a cue: one due in the few
-  milliseconds the change came in was sometimes not sent.
+- Changing the cues or an OSC destination's **Offset (ms)** while playing no longer loses a
+  cue. Before, one due in the few milliseconds the change came in was sometimes not sent, and
+  one already heard but still waiting for the offset never was when the offset was lowered.
 - Pressing on the edge between the waveform and the lower panel gives it the keyboard, so
   the up and down arrow keys then change the height of the waveform, as the guide says.
 - In the cue list, pointing at a cell shows all of its text, so a long label, note, OSC
   message or cue type name can be read when its column is too narrow.
 - Sending cues to ETC Eos at `localhost` works when the console listens on IPv4 only, as
   ETCnomad does on Windows: Cuebo tries each address the name resolves to.
-- A MIDI port that appears after Cuebo starts, such as a loopMIDI port, now sends MIDI
-  Timecode once **Refresh** lists it: before, MTC stayed failed until it was turned off and
-  on again.
-- Timecode in from such a MIDI port opens once **Refresh** lists it, instead of staying
-  unopened until its settings change.
+- A MIDI port that appears after Cuebo starts, such as a loopMIDI port, works once **Refresh**
+  lists it. Before, MTC stayed failed until it was turned off and on again, and timecode in
+  stayed unopened until its settings changed.
 - On Windows the loopMIDI hint shows only while no MIDI port is listed besides the built-in
   Microsoft GS Wavetable Synth (for MTC in: no port at all), not while a port works.
 - A MIDI port that goes away while nothing plays, such as a loopMIDI port removed and made
@@ -60,9 +64,8 @@ builds of `main` come from CI.
   Timecode settings, opens the port again, or shows that it failed when the port is gone.
   While MTC sends during playback, neither touches it.
 - MTC or Art-Net that fails is told on the bottom bar, not only in the Timecode settings:
-  *MTC not sent: see Settings > Timecode*. When both fail, one line names both.
-- MTC or Art-Net that fails on and off stays *Failed*, and its alert on the bottom bar stays,
-  until sending has gone well for 5 seconds: before, the alert flashed with each failure.
+  *MTC not sent: see Settings > Timecode*. When both fail, one line names both. One that fails
+  on and off stays *Failed* until sending has gone well for 5 seconds.
 - A settings file from a newer Cuebo with an Art-Net mode this version does not know turns
   Art-Net off, and keeps its other settings: before, Art-Net broadcast to the whole network,
   which nobody had chosen.
@@ -73,10 +76,11 @@ builds of `main` come from CI.
   before a pause or a seek no longer only the first. Art-Net and MTC likewise send their last
   frame before a next track with another frame rate or start timecode.
 - A cue exactly at the end of a track that stops there is no longer sent, and one just before
-  the end, a pause or a seek no longer lost, when the audio device reports its time up to 3 ms
-  late or early. After the device stood still for a moment, a seek no longer sends the cues of
-  the time it stood, which nobody heard. Nor is a cue exactly at B sent when the A–B loop is
-  turned on or moved just before B.
+  the end, a pause or a seek no longer lost, when the audio device reports its time a little
+  late or early. Nor is a cue or a timecode frame right at a pause, a seek or the end of a song
+  sent when the device reports its last buffers more than 4 ms late. After the device stood
+  still for a moment, a seek no longer sends the cues of the time it stood, which nobody heard.
+  Nor is a cue exactly at B sent when the A–B loop is turned on or moved just before B.
 - An OSC destination with an **Offset (ms)** that sends later gets every cue heard before a
   stop, a pause, the next track, a jump of the A–B loop or a seek, and those heard before you
   ask for another track: before, the ones still waiting for their time were lost. One that sends
@@ -88,16 +92,15 @@ builds of `main` come from CI.
 - A cue added or moved inside a playing loop sends its OSC on that pass even when another cue
   stands at or past the end of the loop, and that other cue is no longer sent twice when the
   loop is then turned off.
-- Opening a `.cuebo` file that no longer exists, from the command line or the system, now
-  says so instead of doing nothing.
 - Commands to the player always take effect in the order they were given. Before, a Play right
   after a Pause, from OSC for example, could reach the player first: Cuebo then stood still
   while its window showed it playing. The same held for a seek, a loop or a change of track.
 - The transport, volume and loop states sent over OSC go out in the order they came about, and
   the last edit of the cues is the one whose OSC messages are sent: before, an older one could
   arrive last and stay.
-- Pause pressed just as the next track begins, while its music is still being prepared, holds
-  there: before, the track could start again from its beginning and play once the music came.
+- Pause, Play or a seek right as the next track begins, while its music is still loading, is no
+  longer lost, also when that track waits at its start. Before, the track could play after a
+  Pause, stay paused or go back to its start, and the window could stay on the track before.
 - Copying cues with an Alt/Option-drag shows only the copies that will be made, and
   says how many cues were not copied, as pasting does.
 - A **Save As…** that ends after another project was opened or started now puts the saved file
@@ -106,15 +109,9 @@ builds of `main` come from CI.
   dropped in silence: Settings > OSC shows it and says what each entry must be.
 - When a next track begins before its music is prepared, Media 2 and 3 come in with Media 1
   where the track is, not a moment later.
-- Changing what follows a track just after the next one began no longer breaks the LTC of slots 2
-  and 3 off for a moment there.
-- The LTC of slots 2 and 3 runs on unbroken into the next track when that track's music is
-  ready only just before the switch; it could fall silent for a moment there.
-- Pause, then Play or a seek, just as the next track begins is no longer lost while music is
-  still loading: the track could stay paused, or go back to its start.
-- When the end of a track goes to the next one and waits there, Play or a seek right then acts on
-  that next track. While music was still loading it was lost, and the window could stay on the
-  track before.
+- The LTC of slots 2 and 3 runs on unbroken into the next track, also when that track's music is
+  ready only just before the switch, or when what follows it is changed just after. It could
+  fall silent for a moment there.
 - Chase turned on just as the next track begins stands and plays at the timecode in that next
   track. It could stay at the track's start, or play a few frames off for a moment.
 - While chasing, the playhead in the window moves to the timecode when that is moved with the
@@ -126,26 +123,23 @@ builds of `main` come from CI.
   stops the chase, as the guide says. Before, the playhead in the window jumped for a moment, and
   the music could jump there too.
 - Changing the LTC channels, the music file, or Media 2 or 3 of a track while chasing keeps the
-  chase on, and the track goes back to the timecode once it is loaded. Before, the chase could
-  turn off.
+  chase on, and the track comes back right on the timecode. Before, the chase could turn off, or
+  the track came back up to 0.16 s late, for half a second or for the rest of the run. Changed
+  just as the chase began to play, it also stayed silent about 0.2 s longer than it had to.
 - Selecting another track while Cuebo chases keeps **Chase** on, also with **Go to the start when
   changing tracks** off.
 - Chase turned on again right after it was stopped stays on. Before, a stop still on its way to the
   engine could turn it off again while the settings said **Chase**. So could a Play, a Pause or a
   move of the playhead made right before Chase was turned on.
-- Play and Pause pressed after dragging the playhead or a volume no longer wait for every step of
-  the drag to reach the engine, only for the last one.
 - A move of the playhead made just as the music of the next track, or of Media 2 or 3, is ready no
   longer leaves a short silence at the new place. Nor does moving Media 2 or 3 right after it.
 - Changing a track just as the next one begins (its offset, frame rate, pre-roll, LTC channel,
   music or Media 2/3 file) no longer stops the music or goes back to the track before.
 - An A–B loop shorter than half a second sends its cues over OSC each round. Before, they went out
   in the first round only.
-- A cue already heard and waiting for its OSC destination's offset still goes out when that offset
-  is lowered in the middle of a song. Before, it was never sent.
-- Such a waiting cue also goes out, on time, when the audio device stalls or another one is chosen,
-  and when the address or interface of a destination changes. Before, it was held until the device
-  ran again, or lost.
+- A cue already heard and waiting for its OSC destination's offset also goes out, on time, when
+  the audio device stalls or another one is chosen, and when the address or interface of a
+  destination changes. Before, it was held until the device ran again, or lost.
 - While an audio device stands or is slow to begin, the playhead and a video wait for the music.
   Before, the playhead ran on and jumped back at each report, in a chase above all, and a video
   could go back a little when the music began.
@@ -154,11 +148,6 @@ builds of `main` come from CI.
   show it. An Art-Net timecode packet could be lost the same way.
 - When a stalled audio device plays on, the cues and the timecode of the time it stood still no
   longer go out all at once: each waits until its sound is heard.
-- A cue or a timecode frame right at a pause, a seek or the end of a song is no longer sent when the
-  audio device reports its last buffers more than 4 ms late.
-- Changing a track's music or LTC channel during a chase brings it back right on the timecode.
-  Before, it came back up to 0.16 s late, for half a second or for the rest of the run.
-  Changed just as the chase began to play, it also stayed silent about 0.2 s longer than it had to.
 - On Windows, sending cues to ETC Eos no longer now and then says that it failed although Eos had
   the cues.
 
@@ -1470,7 +1459,8 @@ that were never released. It is kept for reference; a new user does not need it.
   address and whose URL holds the token made at that start, and only for the files the open
   project registered. A URL holds no file path.
 
-[Unreleased]: https://github.com/nautiam/cuebo/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/nautiam/cuebo/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/nautiam/cuebo/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/nautiam/cuebo/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/nautiam/cuebo/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/nautiam/cuebo/releases/tag/v0.1.0

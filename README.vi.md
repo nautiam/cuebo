@@ -14,7 +14,7 @@ English: [README.md](README.md).
 
 ## Tình trạng
 
-Còn sớm, chưa dùng cho show được. Bản phát hành mới nhất, 0.3.0, là bản pre-release trên trang
+Còn sớm, chưa dùng cho show được. Bản phát hành mới nhất, 0.4.0, là bản pre-release trên trang
 [Releases](https://github.com/nautiam/cuebo/releases); bản thử của `main` lấy từ CI.
 
 | Phần | Tình trạng |
@@ -25,16 +25,16 @@ Còn sớm, chưa dùng cho show được. Bản phát hành mới nhất, 0.3.0
 | Phím tắt (gán lại được phím của nhóm phát và cue), undo và redo, cài đặt, tiếng Anh và tiếng Việt | Dùng được |
 | Âm thanh: nhạc trên tối đa ba thiết bị (khe 1, và khe 2 và 3 khi bật **Phát nhạc**), mỗi kênh gán cho nhạc hoặc LTC, và đồng hồ mức cho mọi kênh ra | Đã có trong mã; chưa thử trên máy Windows, Mac hay Linux thật |
 | Track dài tới 4 giờ: track dài hơn 90 phút được đọc một lần vào cache trên đĩa rồi phát từ đó, có giới hạn cache và **Xóa cache** | Đã có trong mã; chưa thử trên máy thật |
-| Phát timecode (LTC, MIDI Timecode, Art-Net) | Đã có trong mã; chưa thử trên máy Windows, Mac hay Linux thật |
+| Phát timecode (LTC, MIDI Timecode, Art-Net) | Đã có trong mã; đã đọc lại được trên một máy Windows 11, chưa thử với máy thu thật, cũng chưa thử trên máy Mac hay Linux thật |
 | Loại cue và cue: thả, kéo, đặt nhãn, đánh số, fade, solo, khóa, ẩn, cắt và dán, Tới cue, Timeline Breakdown | Dùng được |
 | Gõ TIME của cue trong bảng cue, chọn cue bằng khung kéo, ẩn hiện loại cue theo từng track, **Sửa mọi track…** | Dùng được |
 | Vòng lặp A–B để tập một đoạn của track | Đã có trong mã; chưa thử bước nhảy timecode ở mỗi vòng trên máy thu thật |
 | Template loại cue, nhập và xuất CSV và TAB, tự sao lưu | Dùng được |
 | Cue nối tiếp: một cue chạy sau một cue khác một khoảng đặt trước, hoặc sau fade của nó, dù cue đó nằm ở đâu (cột TRIGGER và TRIGDELAY; file dự án phiên bản 3) | Dùng được |
-| Xuất file âm thanh có LTC (chỉ LTC, LTC bên trái, LTC bên phải; WAV 24 bit) | Đã có trong mã; chưa đo trên máy Windows, Mac hay Linux thật |
+| Xuất file âm thanh có LTC (chỉ LTC, LTC bên trái, LTC bên phải; WAV 24 bit) | Đã có trong mã; Cuebo đã đọc lại được các file này trên Windows, chưa thử với máy đọc LTC khác |
 | Xuất marker cho Reaper (CSV) | Đã có trong mã; chưa thử trên chính REAPER |
 | Xuất cue cho ChamSys MagicQ (CSV, nhập bằng Import TC Timings) | Đã có trong mã; bố cục file đã đo trên MagicQ 1.9.8.3, nhưng chưa thử với timecode từ nguồn đang chạy |
-| Việc track làm khi hết (dừng, phát track kế, chuyển sang track kế rồi chờ), đọc trước track kế, Show Mode | Đã có trong mã; chưa thử trên máy Windows, Mac hay Linux thật |
+| Việc track làm khi hết (dừng, phát track kế, chuyển sang track kế rồi chờ), đọc trước track kế, Show Mode | Đã có trong mã; đã thử bằng script trên một máy Windows 11, chưa thử trên máy Mac hay Linux thật |
 | Đọc LTC ghi sẵn trong file âm thanh: lấy frame rate và offset từ đó, và bỏ kênh LTC ra khỏi nhạc | Đã có trong mã; chưa thử với file thật của một show |
 | Nhận timecode (LTC từ đầu vào âm thanh, MIDI Timecode, Art-Net) rồi theo dõi, hoặc chạy theo với nhạc | Đã có trong mã; chưa thử với thiết bị thật |
 | Gửi thông điệp OSC từ mỗi cue (cột OSC, OSC mặc định cho từng loại cue, tối đa năm đích), nhận lệnh phát, vòng lặp A–B, âm lượng, Notes Overlay và lưu qua OSC, trả lời ping và phiên bản, và gửi trạng thái đi | Đã có trong mã; chưa thử với QLab hay bàn điều khiển |
@@ -53,7 +53,7 @@ Việc sắp làm nằm ở [lộ trình](docs/roadmap.md) (tiếng Anh).
 ### Tải và kiểm file
 
 Mở trang [Releases](https://github.com/nautiam/cuebo/releases), rồi ở bản phát hành mới
-nhất, tải file hợp với máy (`<version>` là số phiên bản, ví dụ `0.3.0`):
+nhất, tải file hợp với máy (`<version>` là số phiên bản, ví dụ `0.4.0`):
 
 | Dành cho | File |
 |---|---|
@@ -80,7 +80,8 @@ Cuebo cần máy 64-bit chạy một trong các hệ sau:
   22.04), hoặc Fedora, có WebKitGTK 4.1.
 
 Track dài hơn 90 phút được đọc vào cache trên đĩa, lúc đầu tới 20 GB; giới hạn đặt trong
-**Cài đặt > Đầu ra âm thanh**. Cuebo chưa được chạy thử trên máy Windows, Mac hay Linux thật.
+**Cài đặt > Đầu ra âm thanh**. Cuebo mới được thử bằng script trên
+một máy Windows 11, không có thiết bị show, và chưa thử trên máy Mac hay Linux thật.
 
 Các bản dựng này chưa có chứng chỉ ký mã: bản Windows không được ký, bản macOS chỉ được ký ad
 hoc, không có Apple Developer ID và không được notarize. Vì vậy Windows và macOS cảnh báo ở
