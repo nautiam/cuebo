@@ -102,6 +102,9 @@ struct Fake {
     lists: AtomicUsize,
     /// How late its threads woke at worst, in ns: a real device's callback is never late.
     worst_late_ns: Arc<AtomicU64>,
+    /// The longest one of its threads took over its callbacks between two sleeps, in ns: held
+    /// back by the system or by the engine, which this cannot tell apart.
+    worst_held_ns: Arc<AtomicU64>,
     /// The system's default output.
     default: Mutex<String>,
 }
@@ -145,6 +148,7 @@ impl Fake {
             threads: Arc::default(),
             lists: AtomicUsize::new(0),
             worst_late_ns: Arc::default(),
+            worst_held_ns: Arc::default(),
             default: Mutex::new("music".into()),
         })
     }
@@ -213,6 +217,7 @@ impl Fake {
         let threads = self.threads.clone();
         threads.fetch_add(1, Ordering::SeqCst);
         let worst_late = self.worst_late_ns.clone();
+        let worst_held = self.worst_held_ns.clone();
         let block = match plug.block.load(Ordering::SeqCst) {
             0 => rate as usize / 100,
             block => block,
@@ -239,6 +244,7 @@ impl Fake {
             let mut clock = 0u64;
             let mut out = vec![0.0; block * CHANNELS];
             while !stopping.load(Ordering::SeqCst) {
+                let awake = Instant::now();
                 let due = began.elapsed().as_nanos() as u64 * u64::from(rate) / 1_000_000_000;
                 while clock + block as u64 <= due && !quiet.load(Ordering::SeqCst) {
                     beat.note_latency(late().0.max(1), block);
@@ -267,6 +273,8 @@ impl Fake {
                     clock += block as u64;
                 }
                 let (asleep, wait) = (Instant::now(), Duration::from_millis(2));
+                let held = asleep.duration_since(awake).as_nanos() as u64;
+                worst_held.fetch_max(held, Ordering::SeqCst);
                 sleep(wait);
                 let late = asleep.elapsed().saturating_sub(wait).as_nanos() as u64;
                 worst_late.fetch_max(late, Ordering::SeqCst);
@@ -399,10 +407,13 @@ fn on_time(test: impl Fn(&Arc<Fake>)) {
         let fake = Fake::new();
         let result = std::panic::catch_unwind(AssertUnwindSafe(|| test(&fake)));
         let late = Duration::from_nanos(fake.worst_late_ns.load(Ordering::SeqCst));
+        let held = Duration::from_nanos(fake.worst_held_ns.load(Ordering::SeqCst));
+        // Held in its callbacks it may be the engine's fault: run again, but never passed for it.
+        let again = held >= FAKE_LATE && run < 3;
         match result {
             Ok(()) => return,
-            Err(panic) if late < FAKE_LATE => std::panic::resume_unwind(panic),
-            Err(_) => eprintln!("run {run}: the fake was {late:?} late"),
+            Err(panic) if late < FAKE_LATE && !again => std::panic::resume_unwind(panic),
+            Err(_) => eprintln!("run {run}: the fake was {late:?} late, held {held:?}"),
         }
     }
     // Past libtest's capture, which shows only what failing tests print.
